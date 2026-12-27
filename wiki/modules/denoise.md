@@ -25,6 +25,9 @@ fine grey grain.
 It works on Fujifilm's **X-Trans** sensors too, in blocks of 3 × 3 photosites instead of 2 × 2. It
 takes about twice as long there for the same number of megapixels.
 
+It is not used on files without a mosaic, linear DNGs and monochrome sensors: the noise there is
+no longer the one it knows how to read. The row says so.
+
 ## When to use it
 
 - **Switch it on** for photos taken at ISO 800 and above, or with dark areas you brighten a

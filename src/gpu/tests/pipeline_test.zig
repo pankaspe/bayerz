@@ -91,6 +91,55 @@ test "X-Trans: the device's picture and the CPU's agree, whole, a part, at half 
     try testing.expectEqual(@as(u32, 0), c.validationErrors());
 }
 
+test "linear raw and a monochrome sensor: the device's picture and the CPU's agree, whole, a part, at half size and smaller" {
+    var c = try k.openOrSkip();
+    defer c.deinit();
+    var pipeline = try Pipeline.init(&c, testing.io);
+    defer pipeline.deinit();
+    const w = 263;
+    const h = 181;
+    for ([_]u8{ 3, 1 }) |channels| {
+        var image = try photoSensor(testing.allocator, w, h, "RGGB", .rotate_90_cw);
+        defer image.deinit(testing.allocator);
+        const pixels = try testing.allocator.alloc(u16, @as(usize, w * h) * channels);
+        for (pixels, 0..) |*p, i| p.* = image.pixels[(i * 31 / channels) % image.pixels.len];
+        // Lights clipped in one colour, in all.
+        for (60..80) |y| @memset(pixels[(y * w + 90) * channels ..][0 .. 30 * @as(usize, channels)], 4095);
+        for (0..60) |n| pixels[(n * 7919) % pixels.len] = 4095;
+        testing.allocator.free(image.pixels);
+        image.pixels = pixels;
+        image.cfa = null;
+        image.channels = channels;
+        // A level per colour and place, and per row and column.
+        const levels = try testing.allocator.alloc(f32, 4 * @as(usize, channels));
+        for (levels, 0..) |*l, i| l.* = 240 + @as(f32, @floatFromInt(i));
+        testing.allocator.free(image.black.levels);
+        image.black.levels = levels;
+        image.black.rows = 2;
+        image.black.columns = 2;
+        if (channels == 1) image.color = .grey;
+        const crop = image.crop;
+        const spots = [_]kernels.retouch.Spot{.{ .shape = .{ .circle = .{ .centre = .{ 0.4, 0.4 }, .radius = 0.05 } }, .source = .{ 0.2, 0.1 }, .feather = 0.02 }};
+        for ([_]kernels.develop.Options{ .{ .denoise = .{}, .retouch = &spots }, .{ .highlights = .clip, .false_colour = .high }, .{ .highlights = null, .false_colour = .off, .fringe = .off } }) |options| {
+            for ([_]Pipeline.View{
+                .{},
+                .{ .area = .{ .x = 37, .y = 41, .width = 101, .height = 90 } },
+                .{ .width = crop.width / 2, .height = crop.height / 2 },
+                .{ .width = crop.width / 3, .height = crop.height / 3 },
+            }) |view| {
+                var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, options);
+                defer want.deinit(testing.allocator);
+                var got = try pipeline.developView(testing.allocator, image, view, options);
+                defer got.deinit(testing.allocator);
+                try testing.expectEqual(want.width, got.width);
+                try testing.expect(k.maxDifference(want.pixels, got.pixels) <= 1e-4);
+            }
+        }
+        try testing.expectError(error.NotMosaic, pipeline.developUpTo(testing.allocator, image, .{}, .normalize));
+    }
+    try testing.expectEqual(@as(u32, 0), c.validationErrors());
+}
+
 test "AgX's look: the device's picture and the CPU's agree, and the kept base serves both" {
     var c = try k.openOrSkip();
     defer c.deinit();
@@ -189,9 +238,13 @@ test "a file that cannot be developed is refused before the device is touched" {
     var no_matrix = image;
     no_matrix.color = .{};
     try testing.expectError(error.NoCalibration, pipeline.develop(testing.allocator, no_matrix, .{}));
-    var linear = image;
-    linear.cfa = null;
-    try testing.expectError(error.NotMosaic, pipeline.develop(testing.allocator, linear, .{}));
+    var two = image;
+    two.cfa = null;
+    two.channels = 2;
+    two.width /= 2;
+    two.active_area = .sized(33, 40);
+    two.crop = .sized(33, 40);
+    try testing.expectError(error.NotMosaic, pipeline.develop(testing.allocator, two, .{}));
     var odd = image;
     odd.cfa = .bayer("RGBG");
     try testing.expectError(error.NotBayer, pipeline.develop(testing.allocator, odd, .{}));

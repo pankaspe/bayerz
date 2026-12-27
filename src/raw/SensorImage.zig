@@ -47,6 +47,11 @@ pub fn deinitTables(s: *SensorImage, gpa: std.mem.Allocator) void {
     s.shading = .{};
 }
 
+/// A monochrome sensor's picture: one value per pixel, no colour filters.
+pub fn isGrey(s: SensorImage) bool {
+    return s.cfa == null and s.channels == 1;
+}
+
 /// The values of row `y`.
 pub fn row(s: SensorImage, y: u32) []u16 {
     const n = @as(usize, s.width) * s.channels;
@@ -403,6 +408,18 @@ pub const Color = struct {
         const rb = c.white_presets[@backingInt(p)] orelse return null;
         return .{ rb[0], 1, rb[1] };
     }
+
+    /// Of a monochrome sensor: greys are grey, there is no light to balance for. As a camera
+    /// whose colours are sRGB's.
+    pub const grey: Color = .{
+        .calibrations = .{ .{ .illuminant = .d65, .color_matrix = .{
+            3.2404542,  -1.5371385, -0.4985314,
+            -0.9692660, 1.8760108,  0.0415560,
+            0.0556434,  -0.2040259, 1.0572252,
+        } }, null },
+        .source = .file,
+        .as_shot_neutral = .{ 1, 1, 1 },
+    };
 
     /// Largest default exposure change taken as real, in stops.
     pub const max_baseline_exposure = 16;

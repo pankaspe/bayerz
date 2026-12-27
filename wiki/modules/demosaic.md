@@ -19,6 +19,11 @@ branches, fabric, fences) leaves a few **false colours**: small red and blue dot
 not in the scene. Sensors without a low-pass filter, such as the OM-1's, make more of them.
 **False colours** takes them out.
 
+Some files hold no mosaic. A **linear DNG**, as phones and some converters write, has its pixels
+already in full colour: the demosaic was done by whoever made the file, and only False colours still
+works here. A **monochrome sensor** (Leica's Monochrom, the Pentax K-3 Mark III Monochrome) has no
+filters at all: every photosite is a pixel of grey. The row then says *Already done* or *Monochrome*.
+
 ## When to use it
 
 Leave **False colours** on **Low**, the default. Choose **High** if you still see red or blue
@@ -33,7 +38,7 @@ In the darkroom these are lines of the **Sensor** row in DEVELOP.
 | Control | Key | Range | Default | What it does |
 | --- | --- | --- | --- | --- |
 | False colours | `false_colour` | Off, Low, High | Low | Low takes out the red and blue dots in one pass; High in three, for the stubborn ones; Off leaves the demosaic as it is |
-| Demosaic | — | RCD, X-Trans | from the photo | The method, shown only: the photo's sensor decides it |
+| Demosaic | — | RCD, X-Trans, Already done, Monochrome | from the photo | The method, shown only: the photo's sensor decides it |
 
 ## How it works
 

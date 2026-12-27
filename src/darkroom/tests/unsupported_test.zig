@@ -125,6 +125,6 @@ test "a develop that failed for what the file is can be reported" {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const url = try (unsupported.Missing{ .kind = .linear, .format = "dng", .camera = "samsung SM-S908U1" }).url(arena.allocator(), "tradotto");
-    try testing.expect(std.mem.indexOf(u8, url, "Reason%3A%20linear%20raw%3A%20already%20demosaiced") != null);
+    try testing.expect(std.mem.indexOf(u8, url, "Reason%3A%20linear%20raw%20of%20two%20or%20four%20colours") != null);
     try testing.expectEqual(null, std.mem.indexOf(u8, url, "tradotto"));
 }

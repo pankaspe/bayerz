@@ -4,6 +4,30 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.14] - 2026-12-27
+
+### Added
+- **Linear DNGs develop**: files whose pixels are already demosaiced, as Apple's ProRAW, Samsung's Expert RAW and Adobe's converter write them. They have a
+  path of their own, on the card and on the processor: levels, white balance and burnt highlights in one pass, then false colours, purple fringe, retouch,
+  lens and everything after as ever.
+- **Monochrome sensors develop**, as a grey photo: Leica M Monochrom (the first and the Typ 246), Pentax K-3 Mark III Monochrome (DNG and PEF).
+- What needs the sensor's mosaic is not used on these photos and says why in its row: hot pixels, lateral chromatic aberration, raw denoise and
+  capture sharpening's auto radius (Radius is used); on a monochrome sensor also white balance, purple fringe and false colours. The Sensor row reads
+  *Already done* or *Monochrome* where it names the demosaic.
+- Automatic white balance, the neutral picker, and the count of burnt photosites work on linear files too.
+
+### Fixed
+- Shutter speeds phones write as a long decimal read as a fraction: 1/120 s, no longer 0.008333333 s.
+
+### Notes
+- Six files compared with LibRaw, every sample identical: iPhone 12 Pro, Galaxy S22 Ultra, both Monochroms, the K-3 III Monochrome's DNG and PEF. Card and
+  processor differ by one step of 255 at most on all.
+- An OM-1 photo converted by Adobe both ways, linear and Bayer: the two develops are 50 dB apart (Adobe's demosaic against Bayerz's).
+- 20 MP, on the RX 6650 XT: 17 ms for the linear pass with its false colours and purple fringe.
+- Not read yet: DNGs compressed as JPEG XL (a Galaxy S22's sample), as lossy JPEG, or in floating point. The local brightening some phones ask for
+  (ProfileGainTableMap) is not followed: those photos open darker and flatter than on the phone.
+- To cover at the close of 0.15.0: what 0.14.13 left, linear files on the laptop, a bench of the linear pass.
+
 ## [0.14.13] - 2026-12-27
 
 ### Fixed

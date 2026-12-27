@@ -27,7 +27,7 @@ pub const Missing = struct {
         format,
         /// It is read; the camera's colours are not known.
         colours,
-        /// It is read; it holds a picture already demosaiced (a linear DNG).
+        /// It is read; its pixels hold neither one value nor three colours.
         linear,
         /// It is read; its sensor's colours are not laid out as Bayer's.
         pattern,
@@ -61,7 +61,7 @@ pub const Missing = struct {
         }, switch (m.kind) {
             .format => why,
             .colours => "no colour matrix for this camera",
-            .linear => "linear raw: already demosaiced",
+            .linear => "linear raw of two or four colours",
             .pattern => "neither a Bayer nor an X-Trans sensor",
         }, core.version, samples });
         var out: Writer.Allocating = .init(arena);

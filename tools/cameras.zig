@@ -311,7 +311,7 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
         \\
         \\A camera that is not here was not tried. An ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW or RAF of another model may be read, but
         \\does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
-        \\Bayer or an X-Trans sensor open. The formats are in [Supported files](supported-files.md).
+        \\Bayer, an X-Trans or a monochrome sensor open, and so do the linear DNGs of phones and converters. The formats are in [Supported files](supported-files.md).
         \\
     );
     const sorted = try arena.dupe(Tested, list);

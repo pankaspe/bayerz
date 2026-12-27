@@ -482,12 +482,11 @@ fn finished(gpa: Allocator, pixels: Allocator, decoded: SensorImage, m: Metadata
     };
     image.white = @splat(white);
     // By pattern position from the active area's corner.
-    const c = image.cfa.?.shifted(s.active.x, s.active.y);
     const levels = try gpa.alloc(f32, 4);
-    for (levels, 0..) |*l, k| l.* = black[quadSite(c, k)];
+    for (levels, 0..) |*l, k| l.* = black[if (image.cfa) |c| quadSite(c.shifted(s.active.x, s.active.y), k) else k];
     image.black = .{ .rows = 2, .columns = 2, .levels = levels };
     if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
-    fromDatabase(&image.color, m.exif);
+    if (image.isGrey()) image.color = .grey else fromDatabase(&image.color, m.exif);
     if (camera) |cam| if (cam.baseline_exposure) |b| {
         image.color.baseline_exposure = b;
     };
@@ -557,7 +556,11 @@ fn fromDng(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
         image.shading = o.shading;
     }
     image.color = dngColor(m.ifd0);
-    fromDatabase(&image.color, m.exif);
+    if (image.isGrey()) {
+        const baseline = image.color.baseline_exposure;
+        image.color = .grey;
+        image.color.baseline_exposure = baseline;
+    } else fromDatabase(&image.color, m.exif);
     image.orientation = orientationOf(m.exif);
     return image;
 }

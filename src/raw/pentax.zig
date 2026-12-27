@@ -102,7 +102,8 @@ pub const Raw = struct {
     bits: u4,
     layout: Layout,
     endian: std.builtin.Endian,
-    cfa: Cfa,
+    /// Null: a monochrome sensor.
+    cfa: ?Cfa,
     data: []const u8,
     /// The table of `compressed`.
     codes: Codes = .{},
@@ -153,8 +154,9 @@ pub fn open(m: Metadata, n: ?Tiff.Ifd, diag: ?*Diagnostic) Error!Raw {
     }
     const bits = ifd.int(T.bits_per_sample) orelse 0;
     if (bits != 12 and bits != 14 and bits != 16) return unsupported(diag, "pef bits per sample not 12, 14 or 16", bits);
-    const cfa = m.exif.cfa_pattern orelse return unsupported(diag, "pef without a colour filter pattern (monochrome sensor?)", null);
-    if (!cfa.isBayer()) return unsupported(diag, "pef colour filter pattern not bayer", null);
+    const cfa = if (ifd.int(T.photometric) == linear_photometric) null else m.exif.cfa_pattern orelse
+        return unsupported(diag, "pef without a colour filter pattern", null);
+    if (cfa) |c| if (!c.isBayer()) return unsupported(diag, "pef colour filter pattern not bayer", null);
     const offsets = ifd.ints(T.strip_offsets, 1) orelse return unsupported(diag, "pef not in one strip", null);
     const counts = ifd.ints(T.strip_byte_counts, 1) orelse return unsupported(diag, "pef not in one strip", null);
     if (offsets.len() != 1 or counts.len() != 1) return unsupported(diag, "pef not in one strip", offsets.len());
@@ -275,13 +277,15 @@ pub const Levels = struct {
     saved_highlights: bool = false,
 };
 
-pub fn levels(n: ?Tiff.Ifd, cfa: Cfa) Levels {
+pub fn levels(n: ?Tiff.Ifd, cfa: ?Cfa) Levels {
     const ifd = n orelse return .{};
     var out: Levels = .{};
     if (four(ifd, tag.black)) |b| {
         // Written by place in the pattern, row by row.
         out.black = b;
-        if (cfa.at(0, 0) == 2) out.black = .{ b[3], b[2], b[1], b[0] };
+        if (cfa) |c| if (c.at(0, 0) == 2) {
+            out.black = .{ b[3], b[2], b[1], b[0] };
+        };
     }
     if (four(ifd, tag.white_balance)) |v| {
         if (v[0] != 0 and v[1] != 0 and v[2] != 0 and v[3] != 0) {

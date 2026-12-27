@@ -77,7 +77,8 @@ const max_cells = 1 << 16;
 /// The raw samples read as cells: camera RGB, 0 black, 1 white.
 const Cells = struct {
     image: *const SensorImage,
-    cfa: SensorImage.Cfa,
+    /// Null: linear raw, a cell is a pixel.
+    cfa: ?SensorImage.Cfa,
     /// In sensor coordinates.
     area: core.Rect,
     step: u32,
@@ -85,13 +86,12 @@ const Cells = struct {
     side: u32,
 
     fn init(image: *const SensorImage, area: core.Rect) ?Cells {
-        const cfa = image.cfa orelse return null;
-        if (image.channels != 1) return null;
-        const side = cfa.cell() orelse return null;
+        const side = if (image.cfa) |cfa| cfa.cell() orelse return null else 1;
+        if (image.channels != if (image.cfa == null) @as(u8, 3) else 1) return null;
         if (area.width < side or area.height < side or !image.active_area.contains(area)) return null;
         const n = @as(u64, area.width / side) * (area.height / side);
         const step: u32 = @intCast(std.math.sqrt(n / max_cells) + 1);
-        return .{ .image = image, .cfa = cfa, .area = area, .step = step, .side = side };
+        return .{ .image = image, .cfa = image.cfa, .area = area, .step = step, .side = side };
     }
 
     fn columns(c: Cells) u32 {
@@ -107,6 +107,7 @@ const Cells = struct {
         var out: std.ArrayList(Reading) = try .initCapacity(gpa, @as(usize, c.rows()) * c.columns());
         errdefer out.deinit(gpa);
         switch (c.side) {
+            1 => c.collectSide(1, &out),
             2 => c.collectSide(2, &out),
             else => c.collectSide(3, &out),
         }
@@ -127,6 +128,8 @@ const Cells = struct {
         // How often the pattern repeats, known when compiling: no divisions (`Cfa.at` makes two).
         const period = if (side == 2) 2 else 6;
         const img = c.image;
+        if (side == 1) return pixel(img, c.area.x + i * c.step, c.area.y + j * c.step);
+        const cfa = &c.cfa.?;
         const x0 = c.area.x + side * i * c.step;
         const y0 = c.area.y + side * j * c.step;
         var sum: [3]f32 = @splat(0);
@@ -138,22 +141,34 @@ const Cells = struct {
             // One white level for every colour, as `prepare` normalises.
             const v = (@as(f32, @floatFromInt(img.pixels[@as(usize, y) * img.width + x])) - black) / (img.white[0] - black);
             if (!(v < clipped)) return null;
-            const k = c.cfa.colors[(y % period) * period + x % period];
+            const k = cfa.colors[(y % period) * period + x % period];
             sum[k] += v;
             count[k] += 1;
         };
         return .{ sum[0] / count[0], sum[1] / count[1], sum[2] / count[2] };
     }
+
+    /// Pixel (x, y) of linear raw; null when a colour of it clipped.
+    fn pixel(img: *const SensorImage, x: u32, y: u32) ?[3]f32 {
+        var rgb: [3]f32 = undefined;
+        for (&rgb, 0..) |*o, k| {
+            const black = img.black.at(x - img.active_area.x, y - img.active_area.y, @intCast(k), 3);
+            o.* = (@as(f32, @floatFromInt(img.pixels[(@as(usize, y) * img.width + x) * 3 + k])) - black) / (img.white[k] - black);
+            if (!(o.* < clipped)) return null;
+        }
+        return rgb;
+    }
 };
 
 /// The camera values of a neutral grey that the cells of `area` (sensor coordinates) average
-/// to, clipped and dark cells left out; null when none is left or the image is not a mosaic of a
-/// pattern known.
+/// to, clipped and dark cells left out; null when none is left, or the image has no colours
+/// known.
 pub fn picked(image: SensorImage, area: core.Rect) ?[3]f64 {
     const cells = Cells.init(&image, area) orelse return null;
     var sum: [3]f64 = @splat(0);
     for (0..cells.rows()) |j| for (0..cells.columns()) |i| {
         const rgb = (switch (cells.side) {
+            1 => cells.at(1, @intCast(i), @intCast(j)),
             2 => cells.at(2, @intCast(i), @intCast(j)),
             else => cells.at(3, @intCast(i), @intCast(j)),
         }) orelse continue;

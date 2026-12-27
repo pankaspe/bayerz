@@ -39,8 +39,7 @@ in full, as the Info tab does.
 
 ## A camera not supported yet
 
-When a RAW is of a kind Bayerz does not read yet, of a camera whose colours it does not know, or a DNG
-that holds a picture already made (a linear DNG), its tab names what it is, says what is missing and gives two buttons:
+When a RAW is of a kind Bayerz does not read yet, or of a camera whose colours it does not know, its tab names what it is, says what is missing and gives two buttons:
 
 - **Report on GitHub** opens your browser on a new issue already filled in with the camera, the
   kind of file, the reason and Bayerz's version. The photo and its name are not in it. Nothing is sent until you send it there, with

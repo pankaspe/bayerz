@@ -254,6 +254,33 @@ test "DNG: levels, areas and colour from the file" {
     try testing.expectEqual(-0.25, c.baseline_exposure);
 }
 
+test "DNG: a monochrome sensor is grey, its default exposure kept; linear raw keeps the file's colours" {
+    const gpa = testing.allocator;
+    const v = try values(gpa, 12, 10);
+    defer gpa.free(v);
+    const ifd0 = [_]raw_testing.TiffBuilder.Field{
+        .{ .tag = T.color_matrix1, .value = .{ .srationals = &cm1 } },
+        .{ .tag = T.as_shot_neutral, .value = .{ .rationals = &.{ .{ 4, 10 }, .{ 1, 1 }, .{ 6, 10 } } } },
+        .{ .tag = T.baseline_exposure, .value = .{ .srationals = &.{.{ -1, 2 }} } },
+    };
+    const grey = try raw_testing.dngFile(gpa, v, .{ .width = 12, .height = 10, .bits = 14, .grey = true, .ifd0_extra = &ifd0 });
+    defer gpa.free(grey);
+    var image = try load(gpa, grey, null);
+    defer image.deinit(gpa);
+    try testing.expect(image.isGrey());
+    try testing.expectEqualSlices(u16, v, image.pixels);
+    try testing.expectEqual([3]f64{ 1, 1, 1 }, image.color.as_shot_neutral.?);
+    try testing.expectEqual(-0.5, image.color.baseline_exposure);
+
+    const three = try raw_testing.dngFile(gpa, v, .{ .width = 4, .height = 10, .bits = 14, .samples = 3, .ifd0_extra = &ifd0 });
+    defer gpa.free(three);
+    var linear = try load(gpa, three, null);
+    defer linear.deinit(gpa);
+    try testing.expect(!linear.isGrey() and linear.cfa == null);
+    try testing.expectEqual(3, linear.channels);
+    try testing.expectEqual([3]f64{ 0.4, 1, 0.6 }, linear.color.as_shot_neutral.?);
+}
+
 test "DNG: the file's default exposure, even for a camera the database knows" {
     const gpa = testing.allocator;
     const camera = [_]raw_testing.TiffBuilder.Field{

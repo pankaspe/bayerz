@@ -147,8 +147,35 @@ fn checkFile(gpa: std.mem.Allocator, io: std.Io, bytes: []const u8, olympus_file
         }
     }
     check.color = image.color.source;
-    if (image.cfa) |cfa| if (cfa.cell() != null and image.channels == 1) try prepare(gpa, io, image, &check);
+    if (image.cfa) |cfa| {
+        if (cfa.cell() != null and image.channels == 1) try prepare(gpa, io, image, &check);
+    } else if (kernels.linear.holds(image) and image.color.source != .none) try develop(gpa, io, image);
     return check;
+}
+
+/// The whole develop, with the default look and with modules: every value in [0, 1].
+fn develop(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage) !void {
+    // The same chain as `bayerz render` runs, on the camera's crop.
+    var developed = try kernels.develop.develop(gpa, io, image, .{});
+    defer developed.deinit(gpa);
+    for (developed.pixels) |p| {
+        const v: [4]f32 = p;
+        for (v[0..3]) |x| if (!(x >= 0 and x <= 1)) return error.DevelopOutOfRange;
+    }
+    // And with the modules every photo may get: auto white, capture sharpening (everywhere,
+    // no threshold), a masked warm light, a look.
+    const stages = [_]kernels.develop.Stage{
+        .{ .sharpen = .{ .settings = .{ .amount = 2, .radius = 1.5, .threshold = 0 } } },
+        .{ .white_balance = .{ .white = .{ .preset = .tungsten }, .opacity = 0.7, .mask = .{ .parts = &.{
+            .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 0, 10, 60, 80 } } } },
+        } } } },
+    };
+    var edited = try kernels.develop.develop(gpa, io, image, .{ .white = .auto, .ev = 0.5, .stages = &stages, .look = .{ .contrast = 1.6, .saturation = 1.5 } });
+    defer edited.deinit(gpa);
+    for (edited.pixels) |p| {
+        const v: [4]f32 = p;
+        for (v[0..3]) |x| if (!(x >= 0 and x <= 1)) return error.EditedOutOfRange;
+    }
 }
 
 /// Raw prepare, white balance and demosaic on a decoded Bayer or X-Trans sensor: every value must come out finite.
@@ -192,27 +219,7 @@ fn prepare(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, check: *C
             const v: [4]f32 = p;
             for (v) |x| if (!(x >= 0 and x <= 1)) return error.AgxOutOfRange;
         }
-        // The same chain as `bayerz render` runs, on the camera's crop.
-        var developed = try kernels.develop.develop(gpa, io, image, .{});
-        defer developed.deinit(gpa);
-        for (developed.pixels) |p| {
-            const v: [4]f32 = p;
-            for (v[0..3]) |x| if (!(x >= 0 and x <= 1)) return error.DevelopOutOfRange;
-        }
-        // And with the modules every photo may get: auto white, capture sharpening (everywhere,
-        // no threshold), a masked warm light, a look.
-        const stages = [_]kernels.develop.Stage{
-            .{ .sharpen = .{ .settings = .{ .amount = 2, .radius = 1.5, .threshold = 0 } } },
-            .{ .white_balance = .{ .white = .{ .preset = .tungsten }, .opacity = 0.7, .mask = .{ .parts = &.{
-                .{ .op = .add, .source = .{ .range = .{ .channel = .luminance, .points = .{ 0, 10, 60, 80 } } } },
-            } } } },
-        };
-        var edited = try kernels.develop.develop(gpa, io, image, .{ .white = .auto, .ev = 0.5, .stages = &stages, .look = .{ .contrast = 1.6, .saturation = 1.5 } });
-        defer edited.deinit(gpa);
-        for (edited.pixels) |p| {
-            const v: [4]f32 = p;
-            for (v[0..3]) |x| if (!(x >= 0 and x <= 1)) return error.EditedOutOfRange;
-        }
+        try develop(gpa, io, image);
     }
     check.prepared = true;
 }

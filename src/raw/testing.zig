@@ -666,6 +666,8 @@ pub const DngOptions = struct {
     bits: u5 = 16,
     /// 1: a 2×2 RGGB colour filter array; 3: linear raw.
     samples: u8 = 1,
+    /// With one sample: a monochrome sensor's linear raw instead of the array.
+    grey: bool = false,
     compression: enum { none, lossless_jpeg } = .none,
     /// Tile size; strips when null.
     tile: ?[2]u32 = null,
@@ -755,10 +757,10 @@ pub fn dngFile(gpa: Allocator, values: []const u16, o: DngOptions) (Allocator.Er
         .{ .tag = 257, .value = .{ .longs = &.{o.height} } },
         .{ .tag = 258, .value = .{ .shorts = bits_values[0..s] } },
         .{ .tag = 259, .value = .{ .shorts = &.{@as(u16, if (o.compression == .none) 1 else 7)} } },
-        .{ .tag = 262, .value = .{ .shorts = &.{@as(u16, if (o.samples == 1) 32803 else 34892)} } },
+        .{ .tag = 262, .value = .{ .shorts = &.{@as(u16, if (o.samples == 1 and !o.grey) 32803 else 34892)} } },
         .{ .tag = 277, .value = .{ .shorts = &.{o.samples} } },
     });
-    if (o.samples == 1) try fields.appendSlice(gpa, &.{
+    if (o.samples == 1 and !o.grey) try fields.appendSlice(gpa, &.{
         .{ .tag = 33421, .value = .{ .shorts = &.{ 2, 2 } } },
         .{ .tag = 33422, .value = .{ .bytes = &.{ 0, 1, 1, 2 } } },
     });

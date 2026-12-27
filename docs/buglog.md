@@ -10,6 +10,11 @@ what to do if it shows again.
 
 ## Open
 
+### DNG: compressions not read, a phone's local brightening not followed (2026-12-27, 0.14.14, raw)
+JPEG XL (52546: the S901E sample), lossy JPEG (34892), deflate and floating point are refused. ProfileGainTableMap, which the iPhone 12 Pro's and the S22 Ultra's
+files carry, is not applied: Bayerz takes the default exposure (+3 EV on the Samsung) alone. Beside the JPEG in each
+file Bayerz's picture is darker and flatter (mean 0.40 against 0.50, and 0.26 against 0.45).
+
 ### Sony's low sensitivities on 13 recent bodies go by analogy (2026-12-27, 0.14.13, raw)
 Adobe reads something else than the EXIF ISO on the newer full-frame bodies, not found: changing the samples' ISO changes nothing. The database gives them
 the older ones' rule, one stop under ISO 100. To check with a file of theirs at ISO 50 to 80.

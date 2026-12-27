@@ -6,13 +6,14 @@ const raw = @import("bz_raw");
 const core = @import("bz_core");
 
 pub const Error = error{
-    /// Linear raw, or a pattern that is neither Bayer nor X-Trans.
+    /// Linear raw of two or four colours, or a pattern that is neither Bayer nor X-Trans.
     NotMosaic,
     /// A crop outside the sensor (`SensorImage.validate` refuses it).
     OutOfBounds,
 };
 
-/// Counts per colour of the pattern: red, green (both), blue.
+/// Counts per colour of the pattern (red, green, both of them, blue), or of linear raw's pixels; a
+/// monochrome sensor's all count as green.
 pub const Clipping = struct {
     sites: [3]u64 = @splat(0),
     clipped: [3]u64 = @splat(0),
@@ -36,17 +37,27 @@ pub const Clipping = struct {
 
 /// The photosites of `image`'s crop at or above its white level, by colour.
 pub fn clipping(image: raw.SensorImage) Error!Clipping {
-    const cfa = image.cfa orelse return error.NotMosaic;
-    if (image.channels != 1 or cfa.cell() == null) return error.NotMosaic;
+    if (image.cfa) |cfa| {
+        if (image.channels != 1 or cfa.cell() == null) return error.NotMosaic;
+    } else if (image.channels != 1 and image.channels != 3) return error.NotMosaic;
     const crop = image.crop;
     if (crop.isEmpty() or crop.right() > image.width or crop.bottom() > image.height) return error.OutOfBounds;
     // Samples are whole numbers: a white level of 4094.5 clips at 4095.
-    const white = image.white[0];
-    const limit: u32 = if (white <= 0) 0 else @intFromFloat(@min(@ceil(white), 65536));
-    var out: Clipping = .{ .white = white };
+    var limits: [3]u32 = undefined;
+    for (&limits, image.white[0..3]) |*l, w| l.* = if (w <= 0) 0 else @intFromFloat(@min(@ceil(w), 65536));
+    var out: Clipping = .{ .white = image.white[0] };
     var y = crop.y;
     while (y < crop.bottom()) : (y += 1) {
         const row = image.row(y);
+        const cfa = image.cfa orelse {
+            const n = image.channels;
+            for (row[@as(usize, crop.x) * n ..][0 .. @as(usize, crop.width) * n], 0..) |v, i| {
+                const colour = if (n == 1) 1 else i % 3;
+                out.sites[colour] += 1;
+                out.clipped[colour] += @intFromBool(v >= limits[if (n == 1) 0 else colour]);
+            }
+            continue;
+        };
         var x = crop.x;
         while (x < crop.right()) : (x += 1) {
             const colour: usize = switch (cfa.at(x, y)) {
@@ -55,7 +66,7 @@ pub fn clipping(image: raw.SensorImage) Error!Clipping {
                 else => 1,
             };
             out.sites[colour] += 1;
-            out.clipped[colour] += @intFromBool(row[x] >= limit);
+            out.clipped[colour] += @intFromBool(row[x] >= limits[0]);
         }
     }
     return out;

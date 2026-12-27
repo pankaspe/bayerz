@@ -301,9 +301,26 @@ pub const Seconds = struct {
             const q = @divExact(d, n);
             return if (q == 1) w.writeAll("1 s") else w.print("1/{d} s", .{q});
         }
-        return w.print("{d} s", .{s.f.value()});
+        // Phones write the speed as a long decimal: the fraction it stands for.
+        const v = s.f.value();
+        const q = @round(1 / v);
+        if (q >= 4 and @abs(q * v - 1) < 0.005) return w.print("1/{d} s", .{q});
+        return w.print("{d} s", .{if (v >= 0.01) @round(v * 1000) / 1000 else v});
     }
 };
+
+test "seconds: fractions as cameras show them, a phone's long decimals too" {
+    var buf: [32]u8 = undefined;
+    for ([_]struct { Fraction, []const u8 }{
+        .{ .{ .numerator = 1, .denominator = 125 }, "1/125 s" },
+        .{ .{ .numerator = 10, .denominator = 1250 }, "1/125 s" },
+        .{ .{ .numerator = 8333333, .denominator = 1000000000 }, "1/120 s" },
+        .{ .{ .numerator = 4, .denominator = 10 }, "0.4 s" },
+        .{ .{ .numerator = 13, .denominator = 10 }, "1.3 s" },
+        .{ .{ .numerator = 60, .denominator = 1 }, "60 s" },
+        .{ .{ .numerator = 33333333, .denominator = 100000000 }, "0.333 s" },
+    }) |c| try std.testing.expectEqualStrings(c[1], try std.fmt.bufPrint(&buf, "{f}", .{Seconds{ .f = c[0] }}));
+}
 
 /// "+0.7 EV", "0 EV".
 pub const Ev = struct {

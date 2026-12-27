@@ -15,7 +15,13 @@ The cameras whose photos Bayerz was tried on, and how each one went.
 
 A camera that is not here was not tried. An ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW or RAF of another model may be read, but
 does not develop until Bayerz has its colours. A DNG carries its own, so most cameras that write a DNG with a
-Bayer or an X-Trans sensor open. The formats are in [Supported files](supported-files.md).
+Bayer, an X-Trans or a monochrome sensor open, and so do the linear DNGs of phones and converters. The formats are in [Supported files](supported-files.md).
+
+## Apple
+
+| Camera | File | Status |
+| --- | --- | --- |
+| iPhone 12 Pro | DNG | Verified |
 
 ## Canon
 
@@ -261,7 +267,7 @@ Bayer or an X-Trans sensor open. The formats are in [Supported files](supported-
 | DIGILUX 3 | RAW | Verified |
 | LEICA CL | DNG | Verified |
 | LEICA M (Typ 240) | DNG | Verified |
-| LEICA M MONOCHROM (Typ 246) | DNG | Not supported: colours not known |
+| LEICA M MONOCHROM (Typ 246) | DNG | Verified |
 | LEICA M10 | DNG | Verified |
 | LEICA M10-R | DNG | Verified |
 | LEICA Q (Typ 116) | DNG | Verified |
@@ -269,7 +275,7 @@ Bayer or an X-Trans sensor open. The formats are in [Supported files](supported-
 | LEICA SL (Typ 601) | DNG | Verified |
 | LEICA SL2 | DNG | Verified |
 | LEICA X2 | DNG | Verified |
-| M Monochrom | DNG | Not supported: colours not known |
+| M Monochrom | DNG | Verified |
 | M8 Digital Camera | DNG | Verified |
 | M9 Digital Camera | DNG | Verified |
 | V-LUX (Typ 114) | RWL | Verified |
@@ -432,8 +438,8 @@ Bayer or an X-Trans sensor open. The formats are in [Supported files](supported-
 | PENTAX K-3 II | PEF | Verified |
 | PENTAX K-3 Mark III | DNG | Verified |
 | PENTAX K-3 Mark III | PEF | Verified |
-| PENTAX K-3 Mark III Monochrome | DNG | Not supported: colours not known |
-| PENTAX K-3 Mark III Monochrome | PEF | Not supported |
+| PENTAX K-3 Mark III Monochrome | DNG | Verified |
+| PENTAX K-3 Mark III Monochrome | PEF | Verified |
 | PENTAX K-30 | DNG | Verified |
 | PENTAX K-5 | DNG | Verified |
 | PENTAX K-5 | PEF | Verified |
@@ -510,7 +516,8 @@ Bayer or an X-Trans sensor open. The formats are in [Supported files](supported-
 | SAMSUNG GX10 | DNG | Verified |
 | SAMSUNG GX20 | DNG | Verified |
 | SAMSUNG GX20 | DNG | Verified |
-| SM-S908U1 | DNG | Not supported: read, but not developed |
+| SM-S901E | DNG | Not supported |
+| SM-S908U1 | DNG | Verified |
 | WB2000 | SRW | Verified |
 
 ## SEIKO EPSON CORP.

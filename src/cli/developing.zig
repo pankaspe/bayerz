@@ -279,7 +279,7 @@ fn isNoGpu(err: anyerror) bool {
 pub fn failure(ctx: *const cli.Context, file: []const u8, err: anyerror) cli.Error!cli.ExitCode {
     return switch (err) {
         error.OutOfMemory => error.OutOfMemory,
-        error.NotMosaic => ctx.fail(.unsupported, "{f}: linear raw is not supported yet", .{cli.text(file)}),
+        error.NotMosaic => ctx.fail(.unsupported, "{f}: linear raw of neither one nor three colours is not supported", .{cli.text(file)}),
         error.NotBayer => ctx.fail(.unsupported, "{f}: the colour filter pattern is neither Bayer nor X-Trans", .{cli.text(file)}),
         error.NoCalibration => ctx.fail(.unsupported, "{f}: no colour matrix for this camera", .{cli.text(file)}),
         error.NoWhitePoint, error.Singular => ctx.fail(.unsupported, "{f}: the colour data cannot be used ({t})", .{ cli.text(file), err }),

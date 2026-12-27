@@ -29,6 +29,8 @@ pub const mask = @import("mask.zig");
 pub const demosaic = @import("demosaic.zig");
 /// The same from an X-Trans mosaic.
 pub const xtrans = @import("xtrans.zig");
+/// The same from linear raw: no mosaic to begin with.
+pub const linear = @import("linear.zig");
 /// The capture blur undone: a deconvolution of the luminance.
 pub const sharpen = @import("sharpen.zig");
 /// The capture blur read from the photo, for capture sharpening's radius.

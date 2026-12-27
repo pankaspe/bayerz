@@ -83,6 +83,8 @@ demosaic: Kernel,
 /// `kernels.xtrans`, once a photo needed it.
 xtrans: ?XTrans = null,
 superpixel: Kernel,
+/// `kernels.linear`: the raw samples, the picture, the levels.
+linear: Kernel,
 scale: Kernel,
 /// `kernels.lens`: the developed picture, the result, the shading map (`shading_table`).
 lens: Kernel,
@@ -204,6 +206,8 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
     errdefer demosaic.deinit(c);
     var superpixel = try Kernel.init(c, spirv.superpixel, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.demosaic.SuperpixelPush) });
     errdefer superpixel.deinit(c);
+    var linear = try Kernel.init(c, spirv.linear, .{ .buffers = 3, .push_bytes = @sizeOf(kernels.linear.Push) });
+    errdefer linear.deinit(c);
     var scale = try Kernel.init(c, spirv.scale, .{ .buffers = 2, .push_bytes = @sizeOf(kernels.scale.Push) });
     errdefer scale.deinit(c);
     var lens = try Kernel.init(c, spirv.lens, .{ .buffers = 3, .push_bytes = @sizeOf(kernels.lens.Push) });
@@ -275,6 +279,7 @@ pub fn init(c: *Context, io: std.Io) Context.Error!Pipeline {
         .highlights = highlights,
         .demosaic = demosaic,
         .superpixel = superpixel,
+        .linear = linear,
         .scale = scale,
         .lens = lens,
         .shading_table = shading_table,
@@ -321,6 +326,7 @@ pub fn deinit(p: *Pipeline) void {
     p.demosaic.deinit(c);
     if (p.xtrans) |*x| x.deinit(c);
     p.superpixel.deinit(c);
+    p.linear.deinit(c);
     p.scale.deinit(c);
     p.lens.deinit(c);
     p.shading_table.deinit(c);
@@ -402,7 +408,7 @@ const Work = struct {
 /// picture before the part is cut is in `work.picture`.
 fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develop.Resolved, made: kernels.develop.Making, last: Stage, work: *Work) Error!void {
     const c = p.context;
-    const cfa = image.cfa orelse return error.NotMosaic;
+    const cfa = image.cfa orelse return p.firstLinear(gpa, image, r, made, last, work);
     if (cfa.cell() == null) return error.NotBayer;
     const six = !cfa.isBayer();
     const area = r.developed;
@@ -528,10 +534,6 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
     }
     // The purple fringes' plane of luminances: the demosaic's first (free again after the
     // false colours), or the mosaic for superpixels (read no more once they are made).
-    const fringe_push: ?kernels.fringe.Push = if (r.half)
-        kernels.fringe.Push.init(made.fringe, area.width / 2, area.height / 2, true)
-    else
-        kernels.fringe.Push.init(made.fringe, area.width, area.height, false);
     if (r.half and six) {
         const x = xtrans_kernel.?;
         const m = work.mosaic;
@@ -559,37 +561,95 @@ fn first(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develo
             }
         }
         // The false colours out, the demosaic's first two planes free again.
-        if (kernels.false_colour.Push.init(made.false_colour, mosaic.width, mosaic.height)) |fc| {
-            try p.false_colour.bind(c, 0, &.{ work.picture.?, pl[0], pl[1] });
-            for (0..made.false_colour.passes()) |_| for ([_]kernels.false_colour.Mode{ .differences, .medians }) |mode| {
-                const push = fc.with(mode);
-                try rec.dispatch(&p.false_colour, 0, std.mem.asBytes(&push), groups);
-            };
-        }
+        try p.recordFalseColours(&rec, made, work.picture.?, pl[0..2].*, area.width, area.height);
     }
-    if (fringe_push) |fp| {
-        try p.fringe.bind(c, 0, &.{ work.picture.?, if (r.half) work.mosaic else work.planes[0] });
-        for ([_]kernels.fringe.Mode{ .luminance, .fix }) |mode| {
-            const push = fp.with(mode);
-            try rec.dispatch(&p.fringe, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
-        }
-    }
-    if (reaches(last, .demosaic) and made.retouch.len != 0) {
-        const pw: u32 = if (r.half) area.width / 2 else area.width;
-        const ph: u32 = if (r.half) area.height / 2 else area.height;
-        spots = try Spots.init(c, gpa, made.retouch, kernels.develop.retouchFrame(image, r), pw, ph);
-        const sp = &spots.?;
-        if (sp.layout.pushes.len != 0) {
-            try p.retouch.bind(c, 0, &.{ work.picture.?, sp.scratch, sp.geometry, sp.diffs });
-            for (sp.layout.pushes) |q| for ([_]kernels.retouch.Pass{ .differences, .fill, .copy }) |pass| {
-                const push = q.with(pass);
-                if (push.count == 0) continue;
-                try rec.dispatchWeighted(&p.retouch, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 }, kernels.retouch.groupWeight(q, pass));
-            };
-        }
+    try p.recordFringe(&rec, made, r, work.picture.?, if (r.half) work.mosaic else work.planes[0]);
+    if (made.retouch.len != 0) {
+        spots = try p.spotsOf(gpa, image, r, made);
+        try p.recordSpots(&rec, &spots.?, work.picture.?);
     }
     try rec.submit();
     p.mark("gpu: normalize to demosaic");
+}
+
+/// `first` of linear raw (the CPU's `develop.undemosaiced`): there is no mosaic to stop at
+/// before the picture. `work.mosaic` is a plane of the picture's size for the passes on it.
+fn firstLinear(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develop.Resolved, made: kernels.develop.Making, last: Stage, work: *Work) Error!void {
+    const c = p.context;
+    if (!kernels.linear.holds(image) or !reaches(last, .demosaic)) return error.NotMosaic;
+    const area = r.developed;
+    if (area.area() > c.max_pixels) return error.TooLarge;
+    const input = try kernels.input_color.derive(image.color, .rec2020, .cat16);
+    if (area.width < 2 or area.height < 2) return error.TooSmall;
+    const rebuild = try p.survey(gpa, image, input.multipliers, made.highlights);
+    const in = try kernels.linear.inputs(gpa, image, area, input.multipliers, rebuild, r.half);
+    defer gpa.free(in.params);
+    const src = try p.source(image, in.params);
+    const n: u64 = in.push.count();
+    const grey = image.isGrey();
+    work.mosaic = try Buffer.init(c, if (grey) 4 else n * 4, .{ .storage_buffer = true }, .device);
+    errdefer work.mosaic.deinit(c);
+    work.made = 0;
+    work.picture = null;
+    work.copy = null;
+    work.extra_made = 0;
+    errdefer for (work.extra[0..work.extra_made]) |*b| b.deinit(c);
+    work.picture = try Buffer.init(c, n * @sizeOf(core.Pixel), .{ .storage_buffer = true }, .device);
+    errdefer work.picture.?.deinit(c);
+    const plane: ?Buffer = if (grey or r.half or made.false_colour == .off) null else try p.extraBuffer(work, n * 4);
+    p.mark("gpu: buffers, highlight survey (CPU)");
+
+    try p.linear.bind(c, 0, &.{ src.samples, work.picture.?, src.params });
+    var spots: ?Spots = null;
+    defer if (spots) |*sp| sp.deinit(c, gpa);
+    var rec = try c.record();
+    errdefer rec.deinit();
+    try rec.dispatch(&p.linear, 0, std.mem.asBytes(&in.push), .{ kernels.groupsFor(in.push.count()), 1, 1 });
+    if (plane) |b| try p.recordFalseColours(&rec, made, work.picture.?, .{ work.mosaic, b }, in.push.width, in.push.height);
+    if (!grey) try p.recordFringe(&rec, made, r, work.picture.?, work.mosaic);
+    if (made.retouch.len != 0) {
+        spots = try p.spotsOf(gpa, image, r, made);
+        try p.recordSpots(&rec, &spots.?, work.picture.?);
+    }
+    try rec.submit();
+    p.mark("gpu: linear raw");
+}
+
+/// The false colours taken out of `picture` (demosaiced in full), through two planes of its size.
+fn recordFalseColours(p: *Pipeline, rec: *Recording, made: kernels.develop.Making, picture: Buffer, planes: [2]Buffer, width: u32, height: u32) Error!void {
+    const fc = kernels.false_colour.Push.init(made.false_colour, width, height) orelse return;
+    try p.false_colour.bind(p.context, 0, &.{ picture, planes[0], planes[1] });
+    for (0..made.false_colour.passes()) |_| for ([_]kernels.false_colour.Mode{ .differences, .medians }) |mode| {
+        const push = fc.with(mode);
+        try rec.dispatch(&p.false_colour, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(width * height), 1, 1 });
+    };
+}
+
+/// The purple fringes taken out of `picture` (of view `r`), through a plane of its size.
+fn recordFringe(p: *Pipeline, rec: *Recording, made: kernels.develop.Making, r: kernels.develop.Resolved, picture: Buffer, plane: Buffer) Error!void {
+    const div: u32 = if (r.half) 2 else 1;
+    const fp = kernels.fringe.Push.init(made.fringe, r.developed.width / div, r.developed.height / div, r.half) orelse return;
+    try p.fringe.bind(p.context, 0, &.{ picture, plane });
+    for ([_]kernels.fringe.Mode{ .luminance, .fix }) |mode| {
+        const push = fp.with(mode);
+        try rec.dispatch(&p.fringe, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 });
+    }
+}
+
+/// What covering `made`'s spots needs on the picture of view `r`: kept until the recording ran.
+fn spotsOf(p: *Pipeline, gpa: Allocator, image: raw.SensorImage, r: kernels.develop.Resolved, made: kernels.develop.Making) Error!Spots {
+    const div: u32 = if (r.half) 2 else 1;
+    return Spots.init(p.context, gpa, made.retouch, kernels.develop.retouchFrame(image, r), r.developed.width / div, r.developed.height / div);
+}
+
+fn recordSpots(p: *Pipeline, rec: *Recording, sp: *const Spots, picture: Buffer) Error!void {
+    if (sp.layout.pushes.len == 0) return;
+    try p.retouch.bind(p.context, 0, &.{ picture, sp.scratch, sp.geometry, sp.diffs });
+    for (sp.layout.pushes) |q| for ([_]kernels.retouch.Pass{ .differences, .fill, .copy }) |pass| {
+        const push = q.with(pass);
+        if (push.count == 0) continue;
+        try rec.dispatchWeighted(&p.retouch, 0, std.mem.asBytes(&push), .{ kernels.groupsFor(push.count), 1, 1 }, kernels.retouch.groupWeight(q, pass));
+    };
 }
 
 /// The X-Trans demosaic and its filters, on the device, and the denoise of such a mosaic.

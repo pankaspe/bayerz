@@ -370,6 +370,34 @@ test "the layer stack: DEVELOP's modules from their declarations, AgX on top; ea
     try d.run();
     try testing.expect(d.shows("Clip · High"));
 
+    // On a file of pixels already made, and of a monochrome sensor, what works on the mosaic or on
+    // colours says so where its value was; a click changes nothing.
+    const before_linear = try entries(tmp.dir);
+    for ([_]sb.Holds{ .pixels, .grey }) |holds| {
+        d.scene.side.holds = holds;
+        d.ui.requestFrame();
+        try d.run();
+        try testing.expect(d.shows("Not used"));
+        try d.click("Sensor", 0);
+        try testing.expect(d.shows(if (holds == .grey) "Monochrome" else "Already done") and !d.shows("RCD"));
+        try testing.expect(d.shows("Clip"));
+        // The purple fringe and the false colours stay on pixels of three colours.
+        try testing.expectEqual(holds == .pixels, d.at("High", 1) != null);
+        const dots = d.at("stuck bright dots", 0).?;
+        try d.clickAt(eye_x - 8, dots[1] - 8);
+        try d.click("Sensor", 0);
+        try d.click("Raw denoise", 0);
+        try testing.expect(d.showsPart("raw denoise works on the sensor's own mosaic"));
+        try d.click("Raw denoise", 0);
+        try d.click("White balance", 0);
+        try testing.expectEqual(holds == .pixels, d.shows("Temperature"));
+        try d.click("White balance", 0);
+    }
+    try testing.expectEqual(before_linear, try entries(tmp.dir));
+    d.scene.side.holds = .bayer;
+    d.ui.requestFrame();
+    try d.run();
+
     // Nine presets: a dropdown. The advanced adaptation is folded.
     try d.click("White balance", 0);
     try testing.expect(d.shows("As shot") and d.shows("Temperature") and d.shows("Advanced"));

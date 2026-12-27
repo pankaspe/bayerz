@@ -23,7 +23,7 @@ pub const command: cli.commands.Command = .{
     .usage = usage,
     .description = "Develops the picture the camera meant (its crop) with the default look: " ++
         "white balance as shot, demosaic, camera colour to linear Rec.2020, AgX tone mapping " ++
-        "to sRGB. Files with no colour matrix, linear raw and patterns that are neither " ++
+        "to sRGB. Files with no colour matrix and patterns that are neither " ++
         "Bayer nor X-Trans are not supported yet.\n" ++
         "\n" ++
         "Output:\n" ++
@@ -572,10 +572,10 @@ test "render: what is refused, and nothing is left behind" {
     var g: Fixture = .{ .tmp = undefined };
     try g.init("plain.dng", plain);
     defer g.deinit();
-    const linear = try developableDng(gpa, true, 3, null);
+    const linear = try developableDng(gpa, true, 2, null);
     defer gpa.free(linear);
     var h: Fixture = .{ .tmp = undefined };
-    try h.init("linear.dng", linear);
+    try h.init("two.dng", linear);
     defer h.deinit();
     var buf: [256]u8 = undefined;
     const out = try sibling(&f, &buf, "out.png");

@@ -163,8 +163,9 @@ pub fn main(init: std.process.Init) !u8 {
 const Error = anyerror;
 
 fn diff(gpa: std.mem.Allocator, io: std.Io, out: *Writer, image: raw.SensorImage, args: Args) Error!u8 {
-    const cfa = image.cfa orelse return error.NotMosaic;
-    if (cfa.cell() == null) return error.NotBayer;
+    if (image.cfa) |cfa| {
+        if (cfa.cell() == null) return error.NotBayer;
+    } else if (!kernels.linear.holds(image)) return error.NotMosaic;
     const input = try kernels.input_color.derive(image.color, .rec2020, .cat16);
 
     var context = gpu.Context.init(gpa, .{ .validation = false, .device_index = args.device }) catch |err| {
@@ -183,31 +184,34 @@ fn diff(gpa: std.mem.Allocator, io: std.Io, out: *Writer, image: raw.SensorImage
 
     const opts: gpu.Pipeline.Options = .{ .ev = args.ev };
     // The CPU chain, stage by stage; only the last stage's data is kept for context.
-    var mosaic = try kernels.normalize(gpa, io, image, image.crop);
-    defer mosaic.deinit(gpa);
     var first_bad: ?gpu.Pipeline.Stage = null;
 
     var previous_pixels: ?core.Image = null;
     defer if (previous_pixels) |*p| p.deinit(gpa);
 
-    // normalize
-    {
-        var g = try pipeline.developUpTo(gpa, image, opts, .normalize);
-        defer g.deinit(gpa);
-        const c = compare(mosaic.samples, g.mosaic, args.worst);
-        try report(out, "normalize", c);
-        if (c.max_abs > 0 and first_bad == null) first_bad = .normalize;
-        try worstOfMosaic(out, c, mosaic, w);
-    }
-    // white balance
-    try input.multipliers.apply(io, &mosaic);
-    {
-        var g = try pipeline.developUpTo(gpa, image, opts, .white_balance);
-        defer g.deinit(gpa);
-        const c = compare(mosaic.samples, g.mosaic, args.worst);
-        try report(out, "white balance", c);
-        if (c.max_abs > 0 and first_bad == null) first_bad = .white_balance;
-        try worstOfMosaic(out, c, mosaic, w);
+    // Linear raw has no mosaic: its first stage is the picture.
+    if (image.cfa != null) {
+        var mosaic = try kernels.normalize(gpa, io, image, image.crop);
+        defer mosaic.deinit(gpa);
+        // normalize
+        {
+            var g = try pipeline.developUpTo(gpa, image, opts, .normalize);
+            defer g.deinit(gpa);
+            const c = compare(mosaic.samples, g.mosaic, args.worst);
+            try report(out, "normalize", c);
+            if (c.max_abs > 0 and first_bad == null) first_bad = .normalize;
+            try worstOfMosaic(out, c, mosaic, w);
+        }
+        // white balance
+        try input.multipliers.apply(io, &mosaic);
+        {
+            var g = try pipeline.developUpTo(gpa, image, opts, .white_balance);
+            defer g.deinit(gpa);
+            const c = compare(mosaic.samples, g.mosaic, args.worst);
+            try report(out, "white balance", c);
+            if (c.max_abs > 0 and first_bad == null) first_bad = .white_balance;
+            try worstOfMosaic(out, c, mosaic, w);
+        }
     }
     // The rest on the CPU as the engine makes it (hot pixels, highlights, CA, false colours,
     // fringe, lens: whatever the default making holds), not rebuilt here stage by stage.

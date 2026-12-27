@@ -99,6 +99,20 @@ test "a Samsung with Pentax's insides" {
     try testing.expectEqualSlices(u16, px, image.pixels);
 }
 
+test "a monochrome sensor: one value a pixel, grey" {
+    const gpa = testing.allocator;
+    const px = try noise(gpa, 48 * 12, 4095, 2);
+    defer gpa.free(px);
+    const file = try raw_testing.pefFile(gpa, px, 48, .{ .cfa = null });
+    defer gpa.free(file);
+    var image = try load(file);
+    defer image.deinit(gpa);
+    try testing.expect(image.isGrey());
+    try testing.expectEqualSlices(u16, px, image.pixels);
+    try testing.expectEqual([3]f64{ 1, 1, 1 }, image.color.as_shot_neutral.?);
+    try testing.expectEqual(.file, image.color.source);
+}
+
 test "what is refused, and why" {
     const gpa = testing.allocator;
     const px = try noise(gpa, 48 * 12, 4095, 6);
@@ -113,7 +127,6 @@ test "what is refused, and why" {
     defer gpa.free(long);
     long[40] = 13;
     const cases = [_]struct { o: raw_testing.PefOptions, err: anyerror = error.Unsupported, reason: []const u8 }{
-        .{ .o = .{ .cfa = null }, .reason = "pef without a colour filter pattern (monochrome sensor?)" },
         .{ .o = .{ .cfa = .{ 0, 0, 1, 2 } }, .reason = "pef colour filter pattern not bayer" },
         .{ .o = .{ .bits = 10 }, .reason = "pef bits per sample not 12, 14 or 16" },
         .{ .o = .{ .code = 7 }, .reason = "pef compression not read yet" },

@@ -129,7 +129,12 @@ pub fn survey(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, m: Mul
     const method = asked orelse return null;
     if (method == .clip) return .{ .method = .clip };
     try image.validate(null);
-    const cfa = image.cfa orelse return error.NotMosaic;
+    const cfa = image.cfa orelse {
+        // Linear raw: a cell is a pixel. One value a pixel has no colour to rebuild.
+        if (image.channels == 1) return null;
+        if (image.channels != 3) return error.NotMosaic;
+        return surveyCells(1, gpa, io, image, m, undefined);
+    };
     if (image.channels != 1) return error.NotMosaic;
     return switch (cfa.cell() orelse return error.NotMosaic) {
         2 => surveyCells(2, gpa, io, image, m, cfa),
@@ -137,6 +142,7 @@ pub fn survey(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, m: Mul
     };
 }
 
+/// `side`: of a cell, in sites; 1: the pixels of linear raw (`cfa` is not read).
 fn surveyCells(comptime side: u32, gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, m: Multipliers, cfa: raw.SensorImage.Cfa) Error!?Reconstruction {
     const crop = image.crop;
     if (!image.active_area.contains(crop)) return error.OutOfBounds;
@@ -145,18 +151,18 @@ fn surveyCells(comptime side: u32, gpa: std.mem.Allocator, io: std.Io, image: ra
     if (cw == 0 or ch == 0) return null;
 
     const have_levels = image.black.levels.len != 0;
-    const levels: []const f32 = if (have_levels) image.black.levels else &[_]f32{0};
+    const levels: []const f32 = if (have_levels) image.black.levels else &@as([Survey(side).channels]f32, @splat(0));
     const scale = try gpa.alloc(f32, levels.len);
     defer gpa.free(scale);
-    for (scale, levels) |*o, level| {
-        const span = image.white[0] - level;
+    for (scale, levels, 0..) |*o, level, k| {
+        const span = image.white[k % Survey(side).channels] - level;
         if (!(span > 0)) return error.InvalidData;
         o.* = 1 / span;
     }
     // No raw sample below this can be clipped, whatever its black level: most are skipped by
     // one comparison of integers.
     var lowest: f32 = std.math.inf(f32);
-    for (levels) |level| lowest = @min(lowest, clipped_level * (image.white[0] - level) + level);
+    for (levels, 0..) |level, k| lowest = @min(lowest, clipped_level * (image.white[k % Survey(side).channels] - level) + level);
     var low_v: f32 = 0;
     for (image.black.delta_v) |d| low_v = @min(low_v, d);
     var low_h: f32 = 0;
@@ -167,12 +173,14 @@ fn surveyCells(comptime side: u32, gpa: std.mem.Allocator, io: std.Io, image: ra
     defer gpa.free(cells);
     const rows = try gpa.alloc(RowSums, ch);
     defer gpa.free(rows);
-    const shifted = cfa.shifted(crop.x, crop.y);
     const S = Survey(side);
-    var of: [2][side * side]u2 = undefined;
-    for (&of, 0..) |*cell, k| for (cell, 0..) |*o, i| {
-        o.* = @intCast(shifted.at(@intCast(k * side + i % side), @intCast(i / side)));
-    };
+    var of: [2][S.sites]u2 = @splat(.{ 0, 1, 2 } ++ @as([S.sites - 3]u2, @splat(0)));
+    if (side != 1) {
+        const shifted = cfa.shifted(crop.x, crop.y);
+        for (&of, 0..) |*cell, k| for (cell, 0..) |*o, i| {
+            o.* = @intCast(shifted.at(@intCast(k * side + i % side), @intCast(i / side)));
+        };
+    }
     const ctx: S = .{
         .image = &image,
         .levels = levels,
@@ -220,6 +228,9 @@ const RowSums = struct {
 fn Survey(comptime side: u32) type {
     return struct {
         const Self = @This();
+        /// Values a pixel of the image holds, and values in a cell.
+        const channels = if (side == 1) 3 else 1;
+        const sites = side * side * channels;
 
         image: *const raw.SensorImage,
         levels: []const f32,
@@ -228,7 +239,7 @@ fn Survey(comptime side: u32) type {
         columns: usize,
         /// The colour of each site of a cell, row by row: of the first cell and of the one next
         /// to it. An X-Trans's 3 × 3 cells exchange red and blue at every step.
-        colors: [2][side * side]u2,
+        colors: [2][sites]u2,
         /// Raw samples below this are not clipped.
         floor_raw: u16,
         factors: [3]f32,
@@ -240,33 +251,34 @@ fn Survey(comptime side: u32) type {
         near: []u8,
         sums: []RowSums,
 
-        /// The site at (x, y) of the crop, normalised: the same steps as `prepare`.
-        fn site(s: *const Self, x: usize, y: usize) f32 {
+        /// Value `i` of the cell at (cx, cy) of the crop, normalised: the same steps as `prepare`.
+        fn site(s: *const Self, cx: usize, cy: usize, i: usize) f32 {
             const image = s.image;
-            const ix = image.crop.x + x;
-            const iy = image.crop.y + y;
+            const c = i % channels;
+            const ix = image.crop.x + side * cx + (i / channels) % side;
+            const iy = image.crop.y + side * cy + (i / channels) / side;
             const ax = ix - image.active_area.x;
             const ay = iy - image.active_area.y;
-            const at = (ay % s.rows) * s.columns + ax % s.columns;
+            const at = ((ay % s.rows) * s.columns + ax % s.columns) * channels + c;
             var black = s.levels[at] + if (image.black.delta_v.len != 0) image.black.delta_v[ay] else 0;
             if (image.black.delta_h.len != 0) black += image.black.delta_h[ax];
-            return prepare.site(@floatFromInt(image.pixels[iy * @as(usize, image.width) + ix]), black, s.scale[at]);
+            return prepare.site(@floatFromInt(image.pixels[(iy * @as(usize, image.width) + ix) * channels + c]), black, s.scale[at]);
         }
 
         fn flagRows(s: *const Self, begin: usize, end: usize) void {
             const image = s.image;
-            const stride: usize = image.width;
+            const stride: usize = @as(usize, image.width) * channels;
             for (begin..end) |y| {
                 var any: u8 = 0;
-                const top = image.pixels[(image.crop.y + side * y) * stride + image.crop.x ..];
+                const top = image.pixels[(image.crop.y + side * y) * stride + image.crop.x * channels ..];
                 for (0..s.width) |x| {
                     var f: u8 = 0;
                     var most: u16 = 0;
-                    inline for (0..side) |j| inline for (0..side) |i| {
-                        most = @max(most, top[j * stride + side * x + i]);
+                    inline for (0..side) |j| inline for (0..side * channels) |i| {
+                        most = @max(most, top[j * stride + side * channels * x + i]);
                     };
                     if (most >= s.floor_raw) for (s.colors[(x + y) % 2], 0..) |c, i| {
-                        if (s.site(side * x + i % side, side * y + i / side) >= clipped_level) f |= @as(u8, 1) << c;
+                        if (s.site(x, y, i) >= clipped_level) f |= @as(u8, 1) << c;
                     };
                     s.flags[y * s.width + x] = f;
                     any |= f;
@@ -311,7 +323,7 @@ fn Survey(comptime side: u32) type {
                     var value: [3]f32 = @splat(0);
                     var n: [3]f32 = @splat(0);
                     for (s.colors[(x + y) % 2], 0..) |c, i| {
-                        value[c] += s.site(side * x + i % side, side * y + i / side);
+                        value[c] += s.site(x, y, i);
                         n[c] += 1;
                     }
                     for (&value, n, s.factors) |*v, k, f| v.* = v.* / k * f;

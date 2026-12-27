@@ -22,6 +22,9 @@ grey) comes out neutral, and every other colour shifts with it.
 - **On purpose**: a slightly warmer light for a sunset, a cooler one for snow. White balance is
   a creative choice too.
 
+On a **monochrome sensor** white balance is not used: it sees how much light there is, not its colour. To
+tone such a photo, add [Colour grading](colour-grading.md).
+
 ## Controls
 
 | Control | Range | Default | What it does |

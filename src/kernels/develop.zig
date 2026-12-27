@@ -1,5 +1,6 @@
-//! The whole chain on one decoded Bayer or X-Trans image, on the CPU: normalise, white balance, hot
-//! pixels, highlight reconstruction, denoise, demosaic,
+//! The whole chain on one decoded image, on the CPU: normalise, white balance, hot
+//! pixels, highlight reconstruction, denoise, demosaic (linear raw, which has no mosaic, goes
+//! through `linear` instead of these),
 //! camera colour to linear Rec.2020 (with the exposure change folded into the matrix), the named
 //! masks, the stages an edit adds (masked white balance, capture sharpening, exposures), AgX
 //! to sRGB. What `bayerz render` runs;
@@ -12,6 +13,7 @@ const raw = @import("bz_raw");
 const prepare = @import("prepare.zig");
 const demosaic = @import("demosaic.zig");
 const xtrans = @import("xtrans.zig");
+const linear = @import("linear.zig");
 const input_color = @import("input_color.zig");
 const agx = @import("agx.zig");
 const output_space = @import("output.zig");
@@ -162,6 +164,8 @@ pub const Options = struct {
 };
 
 fn sceneOf(gpa: std.mem.Allocator, image: raw.SensorImage, white: white_point.White, adaptation: f32) std.mem.Allocator.Error!input_color.Scene {
+    // A monochrome sensor saw no colour of the light: balancing would only tint its greys.
+    if (image.isGrey()) return .{};
     return .{ .light = try white_point.light(gpa, image, white), .degree = std.math.clamp(adaptation, 0, 1) };
 }
 
@@ -630,8 +634,8 @@ pub fn identity(image: raw.SensorImage) u64 {
 }
 
 /// `image` (the camera's picture: its `crop`) developed to sRGB-encoded values in [0, 1], in a
-/// new image the caller frees. Fails on linear raw and on patterns neither Bayer nor X-Trans
-/// (`NotMosaic`, `NotBayer`), and on a file with no colour matrix (`NoCalibration`).
+/// new image the caller frees. Fails on linear raw of neither one nor three colours and on patterns
+/// neither Bayer nor X-Trans (`NotMosaic`, `NotBayer`), and on a file with no colour matrix (`NoCalibration`).
 pub fn develop(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, options: Options) Error!core.Image {
     return developView(gpa, io, image, try wholeView(image, options.crop), options);
 }
@@ -707,7 +711,7 @@ pub fn findSource(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, ma
 /// The developed area of `r`, demosaiced (or its superpixels), its spots covered: the base
 /// before the lens's resample.
 fn demosaiced(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, r: Resolved, made: Making) Error!core.Image {
-    const cfa = image.cfa orelse return error.NotMosaic;
+    const cfa = image.cfa orelse return undemosaiced(gpa, io, image, r, made);
     if (cfa.cell() == null) return error.NotBayer;
     const six = !cfa.isBayer();
     // The colour first: it is cheap, and a file that cannot be developed says so before the
@@ -748,6 +752,22 @@ fn demosaiced(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, r: Res
         try fringe.apply(gpa, io, rgb, made.fringe, r.half);
         try retouch.apply(gpa, io, rgb, made.retouch, retouchFrame(image, r));
     }
+    return rgb;
+}
+
+/// `demosaiced` of linear raw. What works on photosites (hot pixels, lateral aberration, denoise)
+/// has nothing to work on.
+fn undemosaiced(gpa: std.mem.Allocator, io: std.Io, image: raw.SensorImage, r: Resolved, made: Making) Error!core.Image {
+    if (!linear.holds(image)) return error.NotMosaic;
+    const input = try input_color.derive(image.color, .rec2020, .cat16);
+    const rebuild = try highlights.survey(gpa, io, image, input.multipliers, made.highlights);
+    var rgb = try linear.picture(gpa, io, image, r.developed, input.multipliers, rebuild, r.half);
+    errdefer rgb.deinit(gpa);
+    if (!image.isGrey()) {
+        if (!r.half) try false_colour.apply(gpa, io, rgb, made.false_colour);
+        try fringe.apply(gpa, io, rgb, made.fringe, r.half);
+    }
+    try retouch.apply(gpa, io, rgb, made.retouch, retouchFrame(image, r));
     return rgb;
 }
 
@@ -1347,15 +1367,73 @@ test "an X-Trans sensor: a grey patch comes out grey, a part is the whole's" {
     };
 }
 
+test "linear raw: a grey patch comes out as from a mosaic, a part is the whole's, half size too" {
+    const gpa = testing.allocator;
+    var mosaic = try greyPatch(gpa, 1200);
+    defer mosaic.deinit(gpa);
+    var img = mosaic;
+    img.cfa = null;
+    img.channels = 3;
+    img.pixels = try gpa.alloc(u16, 3 * 32 * 32);
+    defer gpa.free(img.pixels);
+    for (img.pixels, 0..) |*p, i| p.* = @intFromFloat(@round(img.color.as_shot_neutral.?[i % 3] * 1200));
+    // What works on photosites changes nothing here, asked or not.
+    var want = try develop(gpa, testing.io, mosaic, .{});
+    defer want.deinit(gpa);
+    for ([_]Options{ .{}, .{ .denoise = .{}, .denoised = &.{.{}} } }) |o| {
+        var got = try develop(gpa, testing.io, img, o);
+        defer got.deinit(gpa);
+        try testing.expectEqual(want.width, got.width);
+        for (want.pixels, got.pixels) |a, b| inline for (0..3) |c| try testing.expectApproxEqAbs(a[c], b[c], 1e-4);
+    }
+    var prng: std.Random.DefaultPrng = .init(8);
+    for (img.pixels) |*p| p.* = prng.random().intRangeAtMost(u16, 300, 1500);
+    var whole = try develop(gpa, testing.io, img, .{});
+    defer whole.deinit(gpa);
+    var part = try developView(gpa, testing.io, img, .{ .area = .{ .x = 5, .y = 3, .width = 11, .height = 12 } }, .{});
+    defer part.deinit(gpa);
+    for (0..12) |y| for (0..11) |x| {
+        try testing.expectEqual(whole.pixels[(y + 3) * whole.width + x + 5], part.pixels[y * part.width + x]);
+    };
+    var half = try developView(gpa, testing.io, img, .{ .width = 12, .height = 12 }, .{});
+    defer half.deinit(gpa);
+    try testing.expectEqual(12, half.width);
+}
+
+test "a monochrome sensor: grey whatever the balance, brighter with the light" {
+    const gpa = testing.allocator;
+    var img = try greyPatch(gpa, 600);
+    defer img.deinit(gpa);
+    img.cfa = null;
+    img.color = .grey;
+    for (img.pixels, 0..) |*p, i| p.* = @intCast(300 + i);
+    var plain = try develop(gpa, testing.io, img, .{});
+    defer plain.deinit(gpa);
+    for (plain.pixels) |p| {
+        try testing.expectApproxEqAbs(p[1], p[0], 1e-4);
+        try testing.expectApproxEqAbs(p[1], p[2], 1e-4);
+    }
+    try testing.expect(plain.pixels[23 * 24][1] > plain.pixels[0][1]);
+    for ([_]white_point.White{ .auto, .{ .preset = .tungsten }, .{ .custom = .{ .kelvin = 3000, .tint = 20 } } }) |white| {
+        var other = try develop(gpa, testing.io, img, .{ .white = white, .adaptation = 0.5 });
+        defer other.deinit(gpa);
+        try testing.expectEqualSlices(core.Pixel, plain.pixels, other.pixels);
+    }
+}
+
 test "files that cannot be developed say why" {
     var img = try greyPatch(testing.allocator, 600);
     defer img.deinit(testing.allocator);
     var no_matrix = img;
     no_matrix.color = .{};
     try testing.expectError(error.NoCalibration, develop(testing.allocator, testing.io, no_matrix, .{}));
-    var linear = img;
-    linear.cfa = null;
-    try testing.expectError(error.NotMosaic, develop(testing.allocator, testing.io, linear, .{}));
+    var two = img;
+    two.cfa = null;
+    two.channels = 2;
+    two.width /= 2;
+    two.active_area = .sized(16, 32);
+    two.crop = .sized(16, 32);
+    try testing.expectError(error.NotMosaic, develop(testing.allocator, testing.io, two, .{}));
     var odd = img;
     odd.cfa = .bayer("RGBG");
     try testing.expectError(error.NotBayer, develop(testing.allocator, testing.io, odd, .{}));

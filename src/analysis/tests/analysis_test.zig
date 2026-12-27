@@ -47,8 +47,25 @@ test "sensor clipping counts the crop's sites at the white level, by colour" {
     six.crop = .sized(6, 6);
     try testing.expectEqual([3]u64{ 8, 20, 8 }, (try analysis.sensor.clipping(six)).clipped);
 
+    // A monochrome sensor's all count as green; linear raw's values by their place, each colour
+    // against its own white.
     var linear = image;
     linear.cfa = null;
+    const grey_sites = try analysis.sensor.clipping(linear);
+    try testing.expectEqual([3]u64{ 0, 4, 0 }, grey_sites.sites);
+    try testing.expectEqual([3]u64{ 0, 2, 0 }, grey_sites.clipped);
+    linear.channels = 3;
+    linear.width = 2;
+    linear.height = 2;
+    var rgb = [12]u16{ 10, 20, 30, 9, 20, 31, 10, 19, 30, 0, 0, 0 };
+    linear.pixels = &rgb;
+    linear.white = .{ 10, 20, 31, 1 };
+    linear.active_area = .sized(2, 2);
+    linear.crop = .sized(2, 2);
+    const by_colour = try analysis.sensor.clipping(linear);
+    try testing.expectEqual([3]u64{ 4, 4, 4 }, by_colour.sites);
+    try testing.expectEqual([3]u64{ 2, 2, 1 }, by_colour.clipped);
+    linear.channels = 2;
     try testing.expectError(error.NotMosaic, analysis.sensor.clipping(linear));
     var outside = image;
     outside.crop = .{ .x = 3, .y = 3, .width = 2, .height = 1 };
