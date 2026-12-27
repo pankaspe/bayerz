@@ -54,10 +54,12 @@ so photos with too few of them are more common.
 
 Bayerz undoes the blur with a **deconvolution** (Richardson-Lucy, ten steps unless Iterations
 says otherwise) on the brightness only, so colours do not shift and no coloured fringes
-appear. Two guards keep it clean:
+appear. Three guards keep it clean:
 
 - where the local contrast is under the threshold, nothing changes: noise in flat areas is
   not sharpened;
+- a colour with next to no brightness, such as a dark blue purer than any screen can show, is left
+  as it is;
 - a pixel never goes beyond the range of its eight neighbours: no light or dark halos along
   edges.
 

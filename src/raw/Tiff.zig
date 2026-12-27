@@ -768,6 +768,7 @@ pub const tag = struct {
     pub const as_shot_neutral: u16 = 50728;
     pub const as_shot_white_xy: u16 = 50729;
     pub const baseline_exposure: u16 = 50730;
+    pub const dng_private_data: u16 = 50740;
     pub const calibration_illuminant1: u16 = 50778;
     pub const calibration_illuminant2: u16 = 50779;
     pub const active_area: u16 = 50829;

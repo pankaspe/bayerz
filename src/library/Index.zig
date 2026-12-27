@@ -29,9 +29,9 @@ by_path: std.HashMapUnmanaged(Key, u32, KeyContext, 80) = .empty,
 generation: u64 = 0,
 
 pub const magic = "BZIX";
-pub const version: u32 = 2;
-/// The oldest version read: version 1 had no sidecar marks nor models (its photos read again
-/// by the next scan).
+pub const version: u32 = 3;
+/// The oldest version read: version 1 had no sidecar marks nor models, version 2 did not know
+/// files of several frames (their photos read again by the next scan).
 pub const oldest_version: u32 = 1;
 /// `Photo.mtime` of a photo to read again whatever its file's time.
 pub const stale_mtime: i64 = std.math.minInt(i64);
@@ -529,10 +529,8 @@ pub fn decode(gpa: Allocator, bytes: []const u8) DecodeError!Index {
             };
             if (p.sidecar == sidecar_unread and (p.rating != 0 or p.edited)) return error.InvalidIndex;
             p.model = try r.stringId(&x);
-        } else {
-            // Read again whole by the next scan: version 1 knew no model.
-            p.mtime = stale_mtime;
         }
+        if (v < version) p.mtime = stale_mtime;
         const got = x.by_path.getOrPutAssumeCapacity(.{ .place = p.place, .path = p.path });
         if (got.found_existing) return error.InvalidIndex;
         got.value_ptr.* = @intCast(x.photos.items.len);

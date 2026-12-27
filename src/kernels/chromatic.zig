@@ -24,10 +24,12 @@ const Mosaic = @import("prepare.zig").Mosaic;
 const colors = @import("colors.zig");
 
 /// The largest shift corrected, in sites: a model that asks for more was misread.
-pub const max_shift: f32 = 6;
+pub const max_shift: f32 = 8;
+/// Past this a model is taken only when a good part of the picture agrees: few lenses do it.
+const usual_shift: f32 = 6;
 /// How far a site's result reads, in sites: the shift, the sites the colour's difference is read
 /// from (X-Trans's), their green.
-pub const reach = 12;
+pub const reach = 14;
 
 /// One colour's shift over the frame, in sites: at a point (u, v) from the centre, in units of
 /// half the picture's diagonal (r² = u² + v²), the colour's light comes from
@@ -265,6 +267,7 @@ pub fn estimate(gpa: Allocator, io: std.Io, image: SensorImage) (Allocator.Error
     const largest = model.largest();
     out.largest = largest;
     if (largest < min_largest or largest > max_shift) return out;
+    if (largest > usual_shift and 3 * out.kept < out.tiles) return out;
     out.model = model;
     return out;
 }

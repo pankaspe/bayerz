@@ -21,6 +21,8 @@ list: ByteSource,
 data: ByteSource,
 /// What the directory says of the picture (`tag`).
 frame: ?Tiff.Ifd,
+/// The sensor data of a second frame; empty in most files.
+second: ByteSource = .init(""),
 
 pub const Range = struct { offset: u64, length: u64 };
 
@@ -46,6 +48,7 @@ pub fn open(src: ByteSource, diag: ?*Diagnostic) Tiff.Error!Raf {
         .list = if (part(src, 92)) |p| p.src else .init(""),
         .data = data,
         .frame = directory(data),
+        .second = if (part(src, 128)) |p| p.src else .init(""),
     };
 }
 
@@ -64,6 +67,11 @@ fn directory(data: ByteSource) ?Tiff.Ifd {
     const t = Tiff.open(data, .{}, null) catch return null;
     const first = t.ifd(t.first_ifd, null) catch return null;
     return t.ifd(first.int(tag.directory) orelse return null, null) catch null;
+}
+
+/// Whether the sensor took two frames at once: a second part as long as the first.
+pub fn hasSecondFrame(r: Raf) bool {
+    return r.data.len() != 0 and r.second.len() == r.data.len();
 }
 
 /// The offset in the file of `inner`, a part of it.

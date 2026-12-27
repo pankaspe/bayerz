@@ -8,6 +8,8 @@ const Tiff = @import("Tiff.zig");
 const olympus = @import("olympus.zig");
 const panasonic = @import("panasonic.zig");
 const Metadata = @import("Metadata.zig");
+const pentax = @import("pentax.zig");
+const dng = @import("dng.zig");
 
 /// A picture the camera made from several exposures.
 pub const Stack = struct {
@@ -30,6 +32,10 @@ pub const Stack = struct {
         hdr,
         focus_stack,
         multiple_exposure,
+        /// The file holds several frames and only the first is developed: Pentax's four, each a
+        /// photosite apart; Fujifilm's EXR and SR sensors' two.
+        pixel_shift,
+        two_frames,
     };
 };
 
@@ -62,7 +68,16 @@ pub const Mode = struct {
 pub fn of(m: Metadata) Mode {
     if (m.olympus_note) |n| return fromOlympus(n);
     if (m.panasonic_note) |n| return fromPanasonic(n);
+    if (m.raf) |r| return if (r.hasSecondFrame()) .{ .stack = .{ .kind = .two_frames, .frames = 2 } } else .{};
+    if (pentax.note(m)) |n| if (pentax.pixelShift(n) and holdsMosaic(m)) return .{ .stack = .{ .kind = .pixel_shift, .frames = 4 } };
     return .{};
+}
+
+/// Whether the sensor data is the camera's own: a converter's DNG may keep the maker note of a photo
+/// whose frames it has merged.
+fn holdsMosaic(m: Metadata) bool {
+    if (m.ifd0.find(Tiff.tag.dng_version) == null) return true;
+    return (dng.open(m.tiff, null) catch return false).cfa != null;
 }
 
 /// From an Olympus / OM System maker note's CameraSettings: StackedImage and DriveMode.

@@ -481,6 +481,8 @@ pub const StackText = struct {
                 if (s.frames) |n| try w.print(", {d} frames", .{n});
             },
             .multiple_exposure => try w.writeAll("Multiple exposure"),
+            .pixel_shift => try w.writeAll("Pixel Shift, the first of 4 frames developed"),
+            .two_frames => try w.writeAll("Two frames, the first developed"),
         }
     }
 };
@@ -542,6 +544,8 @@ pub const Badge = struct {
                 .hdr => try w.writeAll("HDR"),
                 .focus_stack => try w.writeAll("Stack"),
                 .multiple_exposure => try w.writeAll("Multi"),
+                .pixel_shift => try w.writeAll("Shift"),
+                .two_frames => try w.writeAll("1 of 2"),
             }
             return;
         }

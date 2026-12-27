@@ -182,6 +182,20 @@ test "an index of version 1 is read, its photos to be read again whole" {
     try testing.expectEqualStrings("2025/Alpi/_8310007.ORF", y.photos.items[0].path);
 }
 
+test "an index of version 2 keeps the marks, its photos to be read again" {
+    var x = try sample(gpa);
+    defer x.deinit();
+    x.setMarks(0, .{ .sidecar = 5, .rating = 4, .edited = true });
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try x.encodeAs(&out.writer, 2);
+    var y = try Index.decode(gpa, out.written());
+    defer y.deinit();
+    for (y.photos.items) |p| try testing.expectEqual(Index.stale_mtime, p.mtime);
+    try testing.expectEqual(@as(u8, 4), y.photos.items[0].rating);
+    try testing.expect(y.photos.items[0].edited);
+}
+
 test "a photo's marks set: its stars, rejected or not, the index's generation moved" {
     var x = try sample(gpa);
     defer x.deinit();

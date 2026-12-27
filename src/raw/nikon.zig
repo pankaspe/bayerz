@@ -35,6 +35,7 @@ pub const tag = struct {
     pub const white_balance: u16 = 0x000C;
     pub const color_balance_a: u16 = 0x0014;
     pub const black: u16 = 0x003D;
+    pub const iso_info: u16 = 0x0025;
     pub const crop: u16 = 0x0045;
     /// Focal lengths and apertures: shortest, longest, then the widest aperture at each.
     pub const lens: u16 = 0x0084;
@@ -716,6 +717,20 @@ pub fn sensitivity(n: Tiff.Ifd) ?u32 {
     const v = n.ints(tag.iso, 2) orelse return null;
     if (v.len() != 2 or v.get(1) == 0) return null;
     return std.math.cast(u32, v.get(1));
+}
+
+/// How many stops under the sensor's own sensitivities the photo was taken (Lo 0.3 to Lo 1): the
+/// camera made that by exposing more.
+pub fn pulledStops(n: Tiff.Ifd) f64 {
+    const b = n.bytes(tag.iso_info, 64) orelse return 0;
+    if (b.len < 6) return 0;
+    return switch (std.mem.readInt(u16, b[4..6], .big)) {
+        0x201 => 1.0 / 3.0,
+        0x202 => 0.5,
+        0x203 => 2.0 / 3.0,
+        0x204 => 1,
+        else => 0,
+    };
 }
 
 /// What a note says of the lens: shortest and longest focal length, the widest aperture at each.

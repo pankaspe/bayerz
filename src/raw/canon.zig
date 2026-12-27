@@ -432,6 +432,12 @@ pub fn whiteOf(camera: *const CameraDb.Camera, iso: ?u32) ?f32 {
     return camera.white;
 }
 
+/// Stops to take off the default exposure: an EOS's ISO 50 is its 100, exposed a stop more.
+pub fn pulledStops(e: Exif) f64 {
+    const model = e.model orelse return 0;
+    return if (std.ascii.startsWithIgnoreCase(model, "canon eos") and (e.iso orelse 100) < 100) 1 else 0;
+}
+
 /// Whether Highlight Tone Priority was on: the camera exposed a stop less, to keep the lights.
 pub fn savedHighlights(n: ?Tiff.Ifd) bool {
     const ifd = n orelse return false;

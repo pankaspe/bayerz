@@ -2753,6 +2753,8 @@ pub const RafOptions = struct {
     /// Bytes of the record of the pattern (Bayer).
     layout: [4]u8 = .{ 0x0A, 0x0B, 0x09, 0x08 },
     note: []const TiffBuilder.Field = &.{},
+    /// The samples twice, as the sensors that take two frames.
+    twice: bool = false,
 };
 
 /// A small RAF: its JPEG with the EXIF, the records, the sensor data. The caller frees it.
@@ -2849,7 +2851,11 @@ pub fn rafFile(gpa: Allocator, pixels: []u16, width: u32, o: RafOptions) Allocat
     const third: u32 = second + @as(u32, @intCast(list.items.len));
     try beInts(arena, &out, .{ first, second - first, second, third - second, third, @as(u32, @intCast(data.len)) });
     try out.appendNTimes(arena, 0, first - out.items.len);
-    return std.mem.concat(gpa, u8, &.{ out.items, jpeg.items, list.items, data });
+    if (o.twice) {
+        std.mem.writeInt(u32, out.items[128..132], third + @as(u32, @intCast(data.len)), .big);
+        std.mem.writeInt(u32, out.items[132..136], @intCast(data.len), .big);
+    }
+    return std.mem.concat(gpa, u8, &.{ out.items, jpeg.items, list.items, data, if (o.twice) data else "" });
 }
 
 /// A lens table for `RafOptions` on 600 × 400: a value of -10·r² at eleven radii.

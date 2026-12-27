@@ -167,6 +167,22 @@ test "black and negative pixels stay as they are" {
     for (img.pixels, before) |p, b| inline for (0..4) |c| try testing.expect(std.math.isFinite(p[c]) and (b[c] == 0 or std.math.sign(p[c]) == std.math.sign(b[c])));
 }
 
+test "a colour with next to no luminance stays as it is; the working space's own blue is sharpened" {
+    // Blue columns, strong then weak; `red` below zero takes their luminance away.
+    for ([_]f32{ -0.22, 0 }, [_]bool{ false, true }) |red, changes| {
+        var img = try core.Image.init(gpa, 32, 8);
+        defer img.deinit(gpa);
+        for (img.pixels, 0..) |*p, i| {
+            const v: f32 = if (i % 32 < 15) 0.5 else if (i % 32 == 15) 0.3 else 0.1;
+            p.* = .{ red * v, 0, v, 1 };
+        }
+        const before = try gpa.dupe(core.Pixel, img.pixels);
+        defer gpa.free(before);
+        try sharpen.apply(gpa, testing.io, img, .{ .threshold = 0, .radius = 0.8 }, null, 1, 1, 1);
+        try testing.expectEqual(changes, !std.mem.eql(u8, std.mem.sliceAsBytes(before), std.mem.sliceAsBytes(img.pixels)));
+    }
+}
+
 test "failing allocations end cleanly" {
     const Run = struct {
         fn run(a: std.mem.Allocator) !void {

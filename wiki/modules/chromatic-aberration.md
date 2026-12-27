@@ -47,7 +47,8 @@ Then one smooth description of the whole frame is fitted to all the tiles: a sma
 translation plus a magnification that changes from the centre to the corners, which is what a
 lens does. Tiles that disagree with the rest (a coloured edge, something that moved) count
 less at each of six rounds. With fewer than ten tiles that agree, or a shift under a tenth of
-a pixel everywhere, nothing is corrected. On a 20 MP photo the reading takes about 20 ms, once
+a pixel everywhere, nothing is corrected. A shift between 6 and 8 pixels is believed only when a
+third of the tiles agree; a larger one never. On a 20 MP photo the reading takes about 20 ms, once
 per photo.
 
 **Moving red and blue back.** Each red and blue pixel of the sensor then takes the value its

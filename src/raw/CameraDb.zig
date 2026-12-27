@@ -29,6 +29,17 @@ pub const Camera = struct {
     white_pulled: ?f32 = null,
     /// Canon: added to the exposure of a file with a black of 512 from a model that also writes 2048.
     low_black_exposure: f64 = 0,
+    /// Sony: the sensitivities under the sensor's own, which the camera makes by exposing more.
+    pulled: ?Pulled = null,
+
+    /// Under ISO `below` a photo is `stops` lighter than its sensitivity says.
+    pub const Pulled = struct { below: u32, stops: f64 };
+
+    /// Stops to take off the default exposure of a photo at `iso`.
+    pub fn pulledStops(c: Camera, iso: ?u32) f64 {
+        const p = c.pulled orelse return 0;
+        return if ((iso orelse return 0) < p.below) p.stops else 0;
+    }
 };
 
 /// Every known camera.
@@ -127,6 +138,7 @@ fn check(comptime c: Camera) void {
     for ([_]?f32{ c.white, c.white_base, c.white_pulled }) |white| if (white) |w| if (!(w >= 1 and w <= 65535)) @compileError("cameras.zon: " ++ name ++ ": white level out of range");
     if (c.black) |b| if (!(b >= 0 and b < c.white orelse 0)) @compileError("cameras.zon: " ++ name ++ ": black level without a white above it");
     if (c.baseline_exposure) |b| if (!(@abs(b) <= SensorImage.Color.max_baseline_exposure)) @compileError("cameras.zon: " ++ name ++ ": baseline exposure out of range");
+    if (c.pulled) |p| if (p.below > 400 or !(p.stops > 0 and p.stops <= 1)) @compileError("cameras.zon: " ++ name ++ ": pulled sensitivities out of range");
     for (c.calibrations) |cal| {
         if (!plausible(cal.color_matrix)) @compileError("cameras.zon: " ++ name ++ ": colour matrix not plausible");
         if (cal.forward_matrix) |m| if (!plausible(m)) @compileError("cameras.zon: " ++ name ++ ": forward matrix not plausible");

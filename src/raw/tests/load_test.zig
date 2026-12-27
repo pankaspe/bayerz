@@ -273,6 +273,53 @@ test "DNG: the file's default exposure, even for a camera the database knows" {
     }
 }
 
+test "DNG: samples that pile up just under the white stated are clipped there" {
+    const gpa = testing.allocator;
+    const side = 64;
+    var prng: std.Random.DefaultPrng = .init(11);
+    const rng = prng.random();
+    // Light up to the white, spread evenly; then as a case says.
+    const Case = struct { pile: u16 = 0, sites: usize = 0, over: usize = 0, step: u16 = 1, want: f32 = 15000 };
+    for ([_]Case{
+        .{}, // no pile
+        .{ .pile = 14990, .sites = 800, .want = 14990 },
+        .{ .pile = 14990, .sites = 60 }, // a few sites say nothing
+        .{ .pile = 14990, .sites = 800, .over = 300 }, // light above it: not where it clips
+        .{ .pile = 12000, .sites = 800 }, // too far down
+        .{ .pile = 15000, .sites = 800 }, // the white itself
+        .{ .pile = 14848, .sites = 800, .step = 128, .want = 14848 }, // an 8-bit file's steps
+    }) |c| {
+        const px = try gpa.alloc(u16, side * side);
+        defer gpa.free(px);
+        for (px, 0..) |*v, k| v.* = if (k < c.sites) c.pile else if (k < c.sites + c.over) 14995 else rng.uintLessThan(u16, 14900) / c.step * c.step;
+        for (px[c.sites + c.over ..]) |*v| if (c.pile != 0 and v.* > c.pile) {
+            v.* = 0;
+        };
+        const file = try raw_testing.dngFile(gpa, px, .{ .width = side, .height = side, .bits = 14, .extra = &.{
+            .{ .tag = T.white_level, .value = .{ .shorts = &.{15000} } },
+        } });
+        defer gpa.free(file);
+        var image = try load(gpa, file, null);
+        defer image.deinit(gpa);
+        try testing.expectEqual(c.want, image.white[0]);
+        try testing.expectEqualSlices(u16, px, image.pixels);
+    }
+}
+
+test "DNG: a white of a few levels only has nothing under it to look at" {
+    const gpa = testing.allocator;
+    const px: [32 * 32]u16 = @splat(1);
+    for ([_]u16{ 1, 2, 9, 10, 11, 20 }) |white| {
+        const file = try raw_testing.dngFile(gpa, &px, .{ .width = 32, .height = 32, .bits = 14, .extra = &.{
+            .{ .tag = T.white_level, .value = .{ .shorts = &.{white} } },
+        } });
+        defer gpa.free(file);
+        var image = try load(gpa, file, null);
+        defer image.deinit(gpa);
+        try testing.expectEqual(@as(f32, @floatFromInt(white)), image.white[0]);
+    }
+}
+
 test "DNG: implausible colour values are dropped" {
     const gpa = testing.allocator;
     var singular = cm2;

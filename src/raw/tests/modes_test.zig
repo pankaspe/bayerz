@@ -211,3 +211,37 @@ test "fuzz: modes of any file" {
     defer a.free(orf);
     try core.testing.fuzzParser(readAny, if (orf.len <= core.testing.max_fuzz_input) &.{ rw2, orf } else &.{rw2});
 }
+
+test "files of several frames: Pentax's Pixel Shift, a RAF with two" {
+    const gpa = testing.allocator;
+    var px: [48 * 24]u16 = @splat(300);
+    for ([_][]const u8{ &.{ 1, 1, 4, 0, 0 }, &.{ 0, 1, 4, 0, 0 } }, [_]bool{ true, false }) |info, on| {
+        const file = try raw_testing.pefFile(gpa, &px, 48, .{ .note = &.{.{ .tag = 0x243, .value = .{ .undef = info } }} });
+        defer gpa.free(file);
+        const m = try modeOf(file);
+        try testing.expectEqual(on, m.any());
+        if (on) try testing.expectEqual(modes.Stack{ .kind = .pixel_shift, .frames = 4 }, m.stack.?);
+    }
+    for ([_]bool{ true, false }) |twice| {
+        const file = try raw_testing.rafFile(gpa, &px, 48, .{ .twice = twice });
+        defer gpa.free(file);
+        const m = try modeOf(file);
+        try testing.expectEqual(twice, m.any());
+        if (twice) try testing.expectEqual(modes.Stack{ .kind = .two_frames, .frames = 2 }, m.stack.?);
+    }
+}
+
+test "a DNG of Pixel Shift frames: the camera's own says it, one with the frames merged does not" {
+    const gpa = testing.allocator;
+    // The maker note among the DNG's private data: one field, its bytes after the IFD.
+    const note = "PENTAX \x00II" ++ "\x01\x00" ++ "\x43\x02\x07\x00\x05\x00\x00\x00\x1c\x00\x00\x00" ++ "\x00\x00\x00\x00" ++ "\x01\x01\x04\x00\x00";
+    const px: [12 * 10 * 3]u16 = @splat(900);
+    for ([_]u8{ 1, 3 }) |samples| {
+        const file = try raw_testing.dngFile(gpa, px[0 .. 12 * 10 * @as(usize, samples)], .{ .width = 12, .height = 10, .bits = 14, .samples = samples, .ifd0_extra = &.{
+            .{ .tag = 50740, .value = .{ .bytes = note } },
+        } });
+        defer gpa.free(file);
+        const m = try modeOf(file);
+        try testing.expectEqual(samples == 1, m.any());
+    }
+}

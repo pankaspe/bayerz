@@ -213,6 +213,23 @@ test "whites by sensitivity" {
     try testing.expectEqual(15600, canon.whiteOf(b500, 160).?);
 }
 
+test "an EOS at ISO 50 opens a stop darker, a PowerShot does not" {
+    const gpa = testing.allocator;
+    const px = try noise(gpa, 64 * 40, 0x3FFF, 2);
+    defer gpa.free(px);
+    for ([_][]const u8{ "Canon EOS 5D Mark III\x00", "Canon PowerShot G16\x00" }, [_]f64{ 1, 0 }) |model, stops| {
+        var e: [2]f64 = undefined;
+        for (&e, [_]u16{ 50, 100 }) |*o, iso| {
+            const file = try raw_testing.cr2File(gpa, px, 64, .{ .model = model, .iso = iso });
+            defer gpa.free(file);
+            var image = try load(file);
+            defer image.deinit(gpa);
+            o.* = image.color.baseline_exposure;
+        }
+        try testing.expectApproxEqAbs(stops, e[1] - e[0], 1e-9);
+    }
+}
+
 test "what is refused, and why" {
     const gpa = testing.allocator;
     const px = try noise(gpa, 48 * 10, 0x3FFF, 7);

@@ -4,6 +4,30 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.13] - 2026-12-27
+
+### Fixed
+- **Burnt highlights came out pink on some cameras' DNGs** (Pentax K-70, Leica M8 and M9 at 8 bits): the file states a white a little above the
+  value where its photosites really stop. When many photosites pile up on one value within 10 % of the stated white, with next to nothing above,
+  that value is the white. Of 65 DNGs tried, six change (also a GX10 and a Leica Q at 12 bits), the other 59 do not.
+- **Photos at the extended low sensitivities opened too bright** (Nikon's Lo, Sony's ISO 50 to 80, Canon EOS at ISO 50): the exposure now opens as
+  much darker as the camera exposed more, a third of a stop to one stop, by the values Adobe's converter gives. A photo taken so and
+  already edited opens darker than before.
+- **Capture sharpening on dark, very blue pixels**: colours outside the working space with next to no luminance are left as they are. The card and
+  the processor could part there by up to 62 steps of 255 on an X-T10 at ISO 4000; now by 5 at most.
+- **Lateral chromatic aberration past 6 pixels** is corrected too, up to 8, when at least a third of the tiles read agree on it.
+- **Several frames in one file are said**: a Pentax Pixel Shift photo (PEF, or the camera's own DNG) and one of a Fujifilm EXR body, X10, X-S1 or
+  XF1 say in `info`, in the Info tab and on the photo's tab that the first frame is the one developed.
+
+### Changed
+- The Library reads its photos again once, for the new modes; stars, marks and edits stay.
+
+### Notes
+- The A7R IV's default exposure, inferred so far, is confirmed. For 13 recent full-frame Sony bodies the low sensitivities go by the others' rule,
+  not checked: no file of theirs settles it.
+- Looking for a DNG's real white takes about 5 ms on 36 MP.
+- To cover at the close of 0.15.0: what 0.14.12 left, the bench of DNG reading, lateral aberration on the laptop (its kernel reads 2 sites further).
+
 ## [0.14.12] - 2026-12-26
 
 ### Changed

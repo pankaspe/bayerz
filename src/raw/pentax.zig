@@ -10,6 +10,7 @@ const Diagnostic = core.Diagnostic;
 const limits = core.limits;
 const Rect = core.Rect;
 const Tiff = @import("Tiff.zig");
+const ByteSource = @import("ByteSource.zig");
 const Metadata = @import("Metadata.zig");
 const SensorImage = @import("SensorImage.zig");
 const pairs = @import("pairs.zig");
@@ -35,6 +36,7 @@ pub const tag = struct {
     pub const black: u16 = 0x0200;
     pub const white_balance: u16 = 0x0201;
     pub const codes: u16 = 0x0220;
+    pub const pixel_shift: u16 = 0x0243;
 };
 
 comptime {
@@ -63,18 +65,25 @@ pub fn isPef(m: Metadata) bool {
 
 /// The maker note. Two kinds: its offsets counted from the file's start, or from the note's.
 pub fn note(m: Metadata) ?Tiff.Ifd {
-    const at = m.exif.maker_note orelse return null;
+    // The camera's own DNG keeps it among its private data.
+    const at = m.exif.maker_note orelse return ownNote(.init(m.ifd0.bytes(Tiff.tag.dng_private_data, max_private) orelse return null));
     if (at.src.startsWith("AOC\x00")) {
         const order = orderOf(at.src.slice(4, 2) catch return null) orelse m.tiff.endian;
         const t: Tiff = .headless(m.tiff.src, order, at.offset + 6);
         return t.ifd(t.first_ifd, null) catch null;
     }
-    if (at.src.startsWith("PENTAX \x00")) {
-        const order = orderOf(at.src.slice(8, 2) catch return null) orelse return null;
-        const t: Tiff = .headless(at.src, order, 10);
-        return t.ifd(t.first_ifd, null) catch null;
-    }
-    return null;
+    return ownNote(at.src);
+}
+
+/// Bytes of a DNG's private data looked at, at most.
+const max_private = 1 << 24;
+
+/// The note whose offsets count from its own start.
+fn ownNote(src: ByteSource) ?Tiff.Ifd {
+    if (!src.startsWith("PENTAX \x00")) return null;
+    const order = orderOf(src.slice(8, 2) catch return null) orelse return null;
+    const t: Tiff = .headless(src, order, 10);
+    return t.ifd(t.first_ifd, null) catch null;
 }
 
 fn orderOf(b: []const u8) ?std.builtin.Endian {
@@ -284,6 +293,12 @@ pub fn levels(n: ?Tiff.Ifd, cfa: Cfa) Levels {
     };
     if (ifd.bytes(tag.highlights, 8)) |b| out.saved_highlights = b.len > 0 and b[0] == 1;
     return out;
+}
+
+/// Whether the photo is four frames, the sensor moved by a photosite between them.
+pub fn pixelShift(n: Tiff.Ifd) bool {
+    const b = n.bytes(tag.pixel_shift, 1024) orelse return false;
+    return b.len > 0 and b[0] == 1;
 }
 
 fn two(ifd: Tiff.Ifd, t: u16) ?[2]u32 {

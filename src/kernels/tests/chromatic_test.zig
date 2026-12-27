@@ -165,6 +165,17 @@ test "a lens without the shift, a flat picture and a small one give no model" {
     }
 }
 
+test "a shift past the usual is taken when the whole picture agrees, never past the most" {
+    for ([_]f32{ 7.2, 9.5 }, [_]bool{ true, false }) |a, taken| {
+        var image = try shifted(rggb, .{ .a = a }, blue_shift, 8);
+        defer free(&image);
+        try blackOf(&image);
+        const e = try chromatic.estimate(gpa, testing.io, image);
+        try testing.expectEqual(taken, e.model != null);
+        if (e.model) |m| try testing.expectApproxEqAbs(a, m.largest(), 0.2);
+    }
+}
+
 test "no shift leaves the mosaic as it was; green sites are never changed" {
     for ([_]raw.SensorImage.Cfa{ .bayer("GBRG"), .xtrans, raw.SensorImage.Cfa.xtrans.shifted(2, 3) }) |cfa| {
         var samples: [64 * 48]f32 = undefined;

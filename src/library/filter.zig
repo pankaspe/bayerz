@@ -31,7 +31,7 @@ pub const Mode = enum {
     focus_stack,
     bracket,
     burst,
-    /// Live composite, live time, multiple exposure.
+    /// Live composite, live time, multiple exposure, files of several frames.
     other,
 };
 
@@ -42,7 +42,7 @@ pub fn modeOf(m: modes.Mode) Mode {
         .live_nd, .live_gnd => .live_nd,
         .hdr => .hdr,
         .focus_stack => .focus_stack,
-        .live_composite, .live_time, .multiple_exposure => .other,
+        .live_composite, .live_time, .multiple_exposure, .pixel_shift, .two_frames => .other,
     };
     if (m.series) |s| return switch (s.kind) {
         .bracket => .bracket,

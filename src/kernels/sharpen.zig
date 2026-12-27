@@ -22,6 +22,11 @@ pub const max_iterations = 20;
 pub const min_sigma: f32 = 0.25;
 /// The luminance a deconvolution never goes under (it divides by it).
 const floor: f32 = 1e-7;
+/// Luminance over the strongest colour under which a pixel is left alone, and from which it is
+/// sharpened whole. The purest blue of the working space has 0.0593: only colours outside it have
+/// less, and next to none divides into anything.
+const no_light: f32 = 0.02;
+const enough_light: f32 = 0.05;
 
 /// What an instance asks for, in full-size pixels.
 pub const Settings = struct {
@@ -210,7 +215,8 @@ inline fn sharpened(p: anytype, picture: Pixel, luma: anytype, estimate: f32, w:
     const contrast = @sqrt(gx * gx + gy * gy) * 0.125;
     const t = p.threshold;
     const keep = if (t > 0) smoothstep(t, 2 * t, contrast) else 1;
-    const k = p.amount * keep * w;
+    const strongest = @max(@max(@abs(picture[0]), @abs(picture[1])), @abs(picture[2]));
+    const k = p.amount * keep * w * smoothstep(no_light, enough_light, y0 / strongest);
     const change = std.math.clamp(estimate, lo, hi) / centre - 1;
     const factor = @max(@mulAdd(f32, k, change, 1), 0);
     return simd.withAlpha(picture * simd.splat(factor), picture[3]);

@@ -257,6 +257,20 @@ test "the sensitivity the Exif leaves out" {
     };
 }
 
+test "sensitivities under the sensor's own: the exposure less what the camera gave more" {
+    const gpa = testing.allocator;
+    const px = try noise(gpa, 48 * 10, 4095, 6);
+    defer gpa.free(px);
+    // ISO, how it was made, some more; the D800 written at Lo 1, at its own, at Hi 1; cut short.
+    for ([_][]const u8{ "\x30\x01\x0c\x00\x02\x04\x30\x01", "\x30\x01\x0c\x00\x02\x01\x30\x01", "\x30\x01\x0c\x00\x00\x00\x30\x01", "\x30\x01\x0c\x00\x01\x04\x30\x01", "\x30\x01\x0c\x00\x02" }, [_]f64{ 1, 1.0 / 3.0, 0, 0, 0 }) |info, stops| {
+        const file = try raw_testing.nefFile(gpa, px, 48, .{ .layout = .packed12, .bits = 12, .note = &.{.{ .tag = 0x25, .value = .{ .undef = info } }} });
+        defer gpa.free(file);
+        var image = try load(file);
+        defer image.deinit(gpa);
+        try testing.expectApproxEqAbs(-stops, image.color.baseline_exposure, 1e-9);
+    }
+}
+
 test "a lens without a name: its range" {
     const gpa = testing.allocator;
     const px = try noise(gpa, 48 * 10, 4095, 6);

@@ -30,7 +30,9 @@ Modes read from OM System / Olympus files: Tripod and Hand-held High Res, Live N
 (with their strength, e.g. `Live ND64 (6 EV)`), Live Composite and Live Time, the camera's HDR
 and focus stacking. Series: brackets (exposure, white balance, flash, focus, ISO), sequential
 and SH1/SH2 bursts, Pro Capture. From Panasonic files: High Resolution mode, HDR, multiple
-exposure, bursts and brackets (exposure, focus, white balance, aperture). With `--json` they
+exposure, bursts and brackets (exposure, focus, white balance, aperture). From Pentax files: Pixel
+Shift; from Fujifilm's EXR bodies, the X10, X-S1 and XF1: two frames. Of these two the first frame is
+developed, and the line says so. With `--json` they
 are the `mode` object, for example
 `"mode":{"series":{"kind":"bracket","varies":["exposure"],"shot":6,"of":7}}`.
 

@@ -254,6 +254,7 @@ fn fromSony(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*
             if (above and w < white and w > white / 2) image.white = @splat(w);
         }
         if (camera.baseline_exposure) |b| image.color.baseline_exposure = b;
+        image.color.baseline_exposure -= camera.pulledStops(m.exif.iso);
     }
     image.orientation = orientationOf(m.exif);
     if (r.ifd) |ifd| image.lens = sony.lens(ifd, areas.full, areas.crop);
@@ -336,6 +337,7 @@ fn canonFinished(gpa: Allocator, pixels: Allocator, decoded: SensorImage, m: Met
         if (canon.savedHighlights(note)) e += 1;
         image.color.baseline_exposure = e;
     };
+    image.color.baseline_exposure -= canon.pulledStops(m.exif);
     image.orientation = orientationOf(m.exif);
     return image;
 }
@@ -410,6 +412,7 @@ fn fromNikon(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?
         };
         if (cam.baseline_exposure) |b| image.color.baseline_exposure = b;
     }
+    if (note) |n| image.color.baseline_exposure -= nikon.pulledStops(n);
     image.orientation = orientationOf(m.exif);
     image.lens = nikon.lens(r, areas.crop);
     return image;
@@ -545,6 +548,9 @@ fn fromDng(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
         .height = @min(@as(u32, @intFromFloat(@round(r.crop.height))), image.active_area.height - cy),
     };
     image.black = try copyBlack(gpa, r);
+    if (try clipLevel(gpa, io, image)) |level| {
+        for (&image.white) |*w| w.* = @min(w.*, level);
+    }
     if (r.opcodes[2]) |list| {
         const o = try dng_opcodes.optics(gpa, list, image.active_area, image.crop);
         image.lens = o.lens;
@@ -554,6 +560,78 @@ fn fromDng(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
     fromDatabase(&image.color, m.exif);
     image.orientation = orientationOf(m.exif);
     return image;
+}
+
+/// Sites at one level before it can be where the sensor clips.
+const min_clipped = 100;
+/// How many times those of the next level down, and all above it, they must be.
+const clip_pile = 8;
+
+/// The level where `image`'s samples pile up just under the white it states, when they do: some
+/// cameras clip a little lower than they say, and the clipped sites would pass for light. Light
+/// alone, or noise, never leaves one level many times fuller than the next.
+fn clipLevel(gpa: Allocator, io: std.Io, image: SensorImage) Error!?f32 {
+    const white = std.mem.min(f32, image.white[0..image.channels]);
+    const lowest: u16 = @intFromFloat(@ceil(0.9 * white));
+    if (@as(f32, @floatFromInt(lowest)) <= image.black.max()) return null;
+    // One count a level from `lowest`, the last for the white and all above.
+    const levels: usize = @as(usize, @intFromFloat(@ceil(white))) - lowest + 1;
+    if (levels < 2) return null;
+    // The picture alone: covered columns can hold anything.
+    const a = image.crop;
+    const grain = core.parallel.suggestGrain(core.parallel.cpuCount(), a.height, 64);
+    const ranges = std.math.divCeil(usize, a.height, grain) catch unreachable;
+    const counts = try gpa.alloc(u32, levels * ranges);
+    defer gpa.free(counts);
+    @memset(counts, 0);
+    const Job = struct {
+        image: *const SensorImage,
+        counts: []u32,
+        levels: usize,
+        lowest: u16,
+        grain: usize,
+
+        fn run(job: *const @This(), begin: usize, end: usize) void {
+            const area = job.image.crop;
+            const n = job.image.channels;
+            const own = job.counts[begin / job.grain * job.levels ..][0..job.levels];
+            for (begin..end) |y| {
+                const row = job.image.pixels[((area.y + y) * job.image.width + area.x) * n ..][0 .. @as(usize, area.width) * n];
+                // Most of a photo is darker: passed over a block at a time.
+                const lanes = 32;
+                var x: usize = 0;
+                while (x < row.len) : (x += lanes) {
+                    const block = row[x..@min(x + lanes, row.len)];
+                    if (block.len == lanes) {
+                        const v: @Vector(lanes, u16) = block[0..lanes].*;
+                        if (!@reduce(.Or, v >= @as(@Vector(lanes, u16), @splat(job.lowest)))) continue;
+                    }
+                    for (block) |v| if (v >= job.lowest) {
+                        own[@min(v - job.lowest, job.levels - 1)] += 1;
+                    };
+                }
+            }
+        }
+    };
+    const job: Job = .{ .image = &image, .counts = counts, .levels = levels, .lowest = lowest, .grain = grain };
+    core.parallel.forRange(io, a.height, grain, &job, Job.run) catch return error.Canceled;
+    const all = counts[0..levels];
+    for (1..ranges) |r| for (all, counts[r * levels ..][0..levels]) |*o, c| {
+        o.* += c;
+    };
+    const top = std.mem.findMax(u32, all[0 .. levels - 1]);
+    const pile: u64 = all[top];
+    if (pile < min_clipped) return null;
+    var above: u64 = 0;
+    for (all[top + 1 ..]) |c| above += c;
+    // The next level the file uses: 8-bit files skip many.
+    var k = top;
+    const next: u64 = while (k > 0) {
+        k -= 1;
+        if (all[k] != 0) break all[k];
+    } else 0;
+    if (pile < clip_pile * above or pile < clip_pile * next) return null;
+    return @floatFromInt(lowest + top);
 }
 
 /// The file's orientation tag; upright when it has none or a value outside 1 to 8.

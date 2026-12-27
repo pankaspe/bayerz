@@ -10,23 +10,17 @@ what to do if it shows again.
 
 ## Open
 
+### Sony's low sensitivities on 13 recent bodies go by analogy (2026-12-27, 0.14.13, raw)
+Adobe reads something else than the EXIF ISO on the newer full-frame bodies, not found: changing the samples' ISO changes nothing. The database gives them
+the older ones' rule, one stop under ISO 100. To check with a file of theirs at ISO 50 to 80.
+
+### Files of several frames: only the first developed (2026-12-27, raw)
+Pentax's Pixel Shift (four frames moved by a photosite; Adobe's converter merges them) and the two frames of Fujifilm's EXR bodies, X10, X-S1 and XF1 (half the
+photosites each; Adobe's DNGs keep both). Said since 0.14.13. Merging them would give more detail and less noise, or more highlights.
+
 ### X-Trans: a site between two classes of the demosaic (2026-12-26, 0.14.10, kernels)
 On noise alone (a test's picture) 4 pixels of 118 437 differ between card and processor, by up to 0.006 of white: a rounding puts the site in one class or the
 other. In the plain develop too, so not of the denoise.
-
-### Lateral aberration: a lens past 6 sites is left as it is (2026-12-26, 0.14.11, kernels)
-`chromatic.max_shift` is 6: a model asking for more is taken for a misreading. The X-T3's sample reads 5.997, and its camera says 6.1 at the corner: a
-real lens can pass it. To look at: a higher limit when many tiles agree (it also sets how far the kernel reads).
-
-### Capture sharpening: a few dark, very blue pixels differ between card and processor (2026-12-25, 0.14.10, kernels)
-X-T10 at ISO 4000: 4 pixels of 16 million, up to 175 steps of 255 apart. Blues outside the working space, whose luminance is next to 0: the
-deconvolution divides by it, and a rounding decides. With capture sharpening off, or the lens off, they agree. Not of X-Trans: any sensor's noisy,
-saturated blue can do it. To look at: hold the change back where the luminance is near the floor.
-
-### Fujifilm EXR files: only the first of two frames (2026-12-25, 0.14.9, raw)
-The EXR bodies (FinePix F550EXR to HS50EXR, S200EXR), the X10, X-S1 and XF1 write two frames of half the photosites. Bayerz develops the first,
-as LibRaw does by default; Adobe's DNGs keep both. The photo has half the pixels the camera's JPEG can have, and the second frame's lower noise or
-saved highlights are lost. Bayerz does not say so.
 
 ### Fujifilm X-A5: more of the picture than the camera's JPEG (2026-12-25, 0.14.9, raw)
 With its zoom at the wide end Bayerz shows about 4 % more than the JPEG on each side (0.4 % on the X-A3): the camera enlarges more once the
@@ -39,23 +33,10 @@ Their photosites lie at 45 degrees: a demosaic of their own. 12 samples kept in 
 Pentax writes the lens as two numbers, most Samsung NX as one: naming them takes a table of ids, left out. What the files say of the
 distortion was not looked for.
 
-### DNG: burnt highlights pink on some cameras (2026-12-25, 0.14.7, raw)
-Seen on camera-made DNGs of the PENTAX K-70 (a lamp) and the Leica M8 and M9 at 8 bits (a lit ceiling, the sky): the file states a white
-of 16319 or 16383, the samples clip at 16315 and 16256, so the clipped sites are not known as clipped. Not new: DNGs are taken at their
-word. To weigh: the highest value found in the file when many sites have it.
-
-### Pixel Shift files: only the first frame (2026-12-25, 0.14.7, raw)
-A Pixel Shift PEF (K-1, K-1 Mark II, K-3 Mark III) holds four frames moved by a photosite: Bayerz develops the first, as an ordinary
-photo, and does not say so. Adobe's converter merges them.
-
 ### Nikon Z 6II lossy files: not identical to LibRaw (2026-12-25, 0.14.6, raw)
 Two lossy files have coded values past the end of the camera's curve, on clipped highlights. Bayerz gives the curve's last
 value (4095 or 16383), LibRaw the coded value itself (1025, 4097: a dark dot in the highlight). Kept as it is; the page of
 supported cameras says "not verified" for this body because of it.
-
-### Nikon: exposure at the extended low sensitivities (2026-12-25, 0.14.6, raw)
-Adobe's default exposure is a stop lower at Lo 1 (D700 and D300S at ISO 100, D800 at ISO 50), where the camera exposes a stop
-more. The database has the native sensitivities' value: those photos open a stop brighter than Adobe's. The same on Sony.
 
 ### Nikon Coolpix: lens distortion not corrected (2026-12-25, 0.14.6, raw)
 Adobe's DNGs of the A1000, P950 and P1000 carry corrections of the lens; where the NRW states them was not looked for.
@@ -89,16 +70,6 @@ sample by sample.
 ### Canon white levels: the 40D is lowered by hand (2026-12-25, 0.14.5, raw)
 Adobe's white is 16100 from ISO 200, but a file at ISO 200 clips at 13825. The database has 13600 (12600 at 160, 320…).
 The 7D, 450D and others follow the file's own white when it is lower. To check with more clipped files.
-
-### Sony: the default exposure of the A7R IV are inferred (2026-12-25, 0.14.4, raw)
-Every A7R IV sample is at ISO 50, where Adobe's default exposure is a stop lower. The database keeps +0.35, that value
-plus the stop, as the A7R IVA has. To check with a file at ISO 100 or more.
-
-### The reference PC's CPU boost is off (2026-12-24, 0.13.11, bench)
-`zig build bench` failed 40 of 55 cases, +20-23 % on nearly every single-thread one. v0.13.0 measured the
-same night reads the same (no case of 0.13.11 more than 2.5 % slower): `/sys/devices/system/cpu/cpufreq/boost` is 0 and the
-CPU stops at 3.8 GHz (`amd-pstate-epp`, `powersave`). The author had turned it off on purpose and
-turned it on again on 2026-12-25. The baseline was not saved. To do: the bench once more, on a free machine.
 
 ### `open_uri` lets the portal go at its first reply (2026-12-24, 0.13.9, platform)
 From the review, not seen: `platform/dbus/open_uri.zig` closes its connection right after the portal's
@@ -942,6 +913,55 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Lateral aberration: a lens past 6 sites is left as it is (2026-12-26, 0.14.11, kernels)
+`chromatic.max_shift` is 6: a model asking for more is taken for a misreading. The X-T3's sample reads 5.997, and its camera says 6.1 at the corner: a
+real lens can pass it. To look at: a higher limit when many tiles agree (it also sets how far the kernel reads).
+**Solved in 0.14.13**: up to 8, past 6 only when a third of the tiles read agree. No file at hand passes 6 (the X-T3 reads 6.00 from 11 of 23 tiles): the longer
+shift is tried on made pictures only.
+
+### Capture sharpening: a few dark, very blue pixels differ between card and processor (2026-12-25, 0.14.10, kernels)
+X-T10 at ISO 4000: 4 pixels of 16 million, up to 175 steps of 255 apart. Blues outside the working space, whose luminance is next to 0: the
+deconvolution divides by it, and a rounding decides. With capture sharpening off, or the lens off, they agree. Not of X-Trans: any sensor's noisy,
+saturated blue can do it. To look at: hold the change back where the luminance is near the floor.
+**Solved in 0.14.13**: the change fades out where the luminance is under 5 % of the strongest colour and is none under 2 % (the purest blue of the working
+space has 5.9 %). Same photo: at most 5 steps apart, no sample over 8 (before 62, 3 samples).
+
+### Fujifilm EXR files: only the first of two frames (2026-12-25, 0.14.9, raw)
+The EXR bodies (FinePix F550EXR to HS50EXR, S200EXR), the X10, X-S1 and XF1 write two frames of half the photosites. Bayerz develops the first,
+as LibRaw does by default; Adobe's DNGs keep both. The photo has half the pixels the camera's JPEG can have, and the second frame's lower noise or
+saved highlights are lost. Bayerz does not say so.
+**0.14.13**: said now (`info`, Info tab, photo's tab). Putting the two frames together stays to do: see the open entry.
+
+### DNG: burnt highlights pink on some cameras (2026-12-25, 0.14.7, raw)
+Seen on camera-made DNGs of the PENTAX K-70 (a lamp) and the Leica M8 and M9 at 8 bits (a lit ceiling, the sky): the file states a white
+of 16319 or 16383, the samples clip at 16315 and 16256, so the clipped sites are not known as clipped. Not new: DNGs are taken at their
+word. To weigh: the highest value found in the file when many sites have it.
+**Solved in 0.14.13**: `clipLevel` lowers the white to a pile of photosites (100 at least, 8 times the next level down and all above) within 10 % of the
+stated one. 65 DNGs compared with 0.14.11: six change (K-70, M8 twice, M9, GX10, Q), all with such a pile.
+
+### Pixel Shift files: only the first frame (2026-12-25, 0.14.7, raw)
+A Pixel Shift PEF (K-1, K-1 Mark II, K-3 Mark III) holds four frames moved by a photosite: Bayerz develops the first, as an ordinary
+photo, and does not say so. Adobe's converter merges them.
+**0.14.13**: said now. Merging stays to do: see the open entry.
+
+### Nikon: exposure at the extended low sensitivities (2026-12-25, 0.14.6, raw)
+Adobe's default exposure is a stop lower at Lo 1 (D700 and D300S at ISO 100, D800 at ISO 50), where the camera exposes a stop
+more. The database has the native sensitivities' value: those photos open a stop brighter than Adobe's. The same on Sony.
+**Solved in 0.14.13**: Nikon by the maker note's ISOInfo (Lo 0.3 to Lo 1), Sony by a threshold per model in the database, Canon EOS a stop at ISO 50; measured
+with Adobe's converter by changing the ISO of the samples.
+
+### Sony: the default exposure of the A7R IV are inferred (2026-12-25, 0.14.4, raw)
+Every A7R IV sample is at ISO 50, where Adobe's default exposure is a stop lower. The database keeps +0.35, that value
+plus the stop, as the A7R IVA has. To check with a file at ISO 100 or more.
+**Solved in 0.14.13**: Adobe gives the A7R IVA +0.35 even at ISO 50 and the A7R IV's ISO 50 samples -0.65: +0.35 is the native value.
+
+### The reference PC's CPU boost is off (2026-12-24, 0.13.11, bench)
+`zig build bench` failed 40 of 55 cases, +20-23 % on nearly every single-thread one. v0.13.0 measured the
+same night reads the same (no case of 0.13.11 more than 2.5 % slower): `/sys/devices/system/cpu/cpufreq/boost` is 0 and the
+CPU stops at 3.8 GHz (`amd-pstate-epp`, `powersave`). The author had turned it off on purpose and
+turned it on again on 2026-12-25. The baseline was not saved. To do: the bench once more, on a free machine.
+**Solved in 0.14.12**: bench run whole with the boost on, baseline saved.
 
 ### The Library's search field is hard to see in the light theme (2026-12-20, 0.12.17, library)
 In the light theme's `--png-library` render only the magnifier shows in the header; the

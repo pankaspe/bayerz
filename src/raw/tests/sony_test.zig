@@ -9,6 +9,7 @@ const Diagnostic = core.Diagnostic;
 const sony = @import("../sony.zig");
 const radial = @import("../radial.zig");
 const loader = @import("../load.zig");
+const CameraDb = @import("../CameraDb.zig");
 const Metadata = @import("../Metadata.zig");
 const SensorImage = @import("../SensorImage.zig");
 const raw_testing = @import("../testing.zig");
@@ -159,6 +160,21 @@ test "load: levels, white balance, areas from the ciphered part" {
     try testing.expectEqual(core.Rect{ .x = 4, .y = 6, .width = 56, .height = 36 }, image.crop);
     try testing.expectEqual(core.Rect{ .x = 0, .y = 0, .width = 64, .height = 48 }, image.active_area);
     try testing.expect(!image.lens.any());
+}
+
+test "load: sensitivities under the sensor's own open darker, each model by its own" {
+    const gpa = testing.allocator;
+    const px = try wild(gpa, 64, 48, 0xFFF, 5);
+    defer gpa.free(px);
+    const Case = struct { []const u8, u16, f64 };
+    for ([_]Case{ .{ "ILCE-7R\x00", 50, 1 }, .{ "ILCE-7R\x00", 100, 0 }, .{ "DSLR-A900\x00", 160, 0.7 }, .{ "DSLR-A900\x00", 200, 0 }, .{ "ILCE-6000\x00", 50, 0 } }) |c| {
+        const file = try raw_testing.arwFile(gpa, px, 64, .{ .model = c[0], .exif = &.{.{ .tag = 0x8827, .value = .{ .shorts = &.{c[1]} } }} });
+        defer gpa.free(file);
+        var image = try loader.load(gpa, testing.io, .init(file), null);
+        defer image.deinit(gpa);
+        const own = CameraDb.find("SONY", c[0][0 .. c[0].len - 1]).?.baseline_exposure orelse 0;
+        try testing.expectApproxEqAbs(own - c[2], image.color.baseline_exposure, 1e-9);
+    }
 }
 
 test "load: 12-bit layouts take the levels to their depth" {
