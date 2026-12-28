@@ -2481,6 +2481,8 @@ pub const Cr3Options = struct {
     /// Fields of Canon's maker note, and of the one with the colour table.
     note: []const TiffBuilder.Field = &.{},
     colors: []const TiffBuilder.Field = &.{},
+    /// More fields of the first box's IFD.
+    first: []const TiffBuilder.Field = &.{},
     thumbnail: []const u8 = "",
     middle: []const u8 = "",
     full: []const u8 = "",
@@ -2538,11 +2540,11 @@ pub fn cr3File(gpa: Allocator, pixels: []const u16, width: u32, o: Cr3Options) A
 
     const own = try boxOf(arena, "uuid\x85\xc0\xb6\x87\x82\x0f\x11\xe0\x81\x11\xf4\xce\x46\x2b\x6a\x48", &.{
         try boxOf(arena, "CNCV", &.{"CanonCR3"}),
-        try boxOf(arena, "CMT1", &.{try oneIfd(arena, &.{
+        try boxOf(arena, "CMT1", &.{try oneIfd(arena, try std.mem.concat(arena, TiffBuilder.Field, &.{ &.{
             .{ .tag = 271, .value = .{ .ascii = "Canon\x00" } },
             .{ .tag = 272, .value = .{ .ascii = o.model } },
             .{ .tag = 274, .value = .{ .shorts = &.{6} } },
-        })}),
+        }, o.first }))}),
         try boxOf(arena, "CMT2", &.{try oneIfd(arena, &.{
             .{ .tag = 0x8827, .value = .{ .shorts = &.{o.iso} } },
             .{ .tag = 0xA002, .value = .{ .longs = o.size[0..1] } },

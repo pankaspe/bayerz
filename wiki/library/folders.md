@@ -73,4 +73,4 @@ Plug the disk in again, even somewhere else, and the folder is found there.
 
 Each photo also has a **fingerprint**: its size, when it was taken, the camera's serial number
 and its first bytes. A photo moved to another folder of your Folders is recognised as the same
-photo. Later versions build on this, so that collections still find a photo you moved.
+photo. This is how a gallery finds a photo you moved.

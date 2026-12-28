@@ -12,6 +12,7 @@ const SensorImage = @import("../SensorImage.zig");
 const CameraDb = @import("../CameraDb.zig");
 const olympus = @import("../olympus.zig");
 const loader = @import("../load.zig");
+const PagedFile = @import("../PagedFile.zig");
 const raw_testing = @import("../testing.zig");
 const om1 = raw_testing.om1;
 const T = Tiff.tag;
@@ -441,7 +442,7 @@ test "fuzz: load" {
     const gpa = testing.allocator;
     const files = try smallFiles(gpa);
     defer for (files) |f| gpa.free(f);
-    try core.testing.fuzzParser(loadAny, &.{ files[0], files[1] });
+    try core.testing.fuzzParserUpTo(4096, loadAny, &.{ files[0], files[1] });
 }
 
 test "DNG: the CFA pattern and the black levels start at the active area's corner" {
@@ -502,5 +503,32 @@ test "DNG: the orientation of the file, upright when absent or not 1 to 8" {
         var image = try load(gpa, file, null);
         defer image.deinit(gpa);
         try testing.expectEqual(c.want, image.orientation);
+    }
+}
+
+test "a file that got shorter while it was read: an error, whatever the format" {
+    const gpa = testing.allocator;
+    const px = try gpa.alloc(u16, 512 * 512);
+    defer gpa.free(px);
+    @memset(px, 300);
+    const files = [_][]const u8{
+        try raw_testing.orfWith(gpa, 512, 512, .{ .strips = &.{std.mem.sliceAsBytes(px)} }),
+        try raw_testing.rafFile(gpa, px, 512, .{ .packing = null }),
+    };
+    defer for (files) |f| gpa.free(f);
+    for (files) |f| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "a", .data = f });
+        const handle = try tmp.dir.openFile(testing.io, "a", .{ .mode = .read_write });
+        defer handle.close(testing.io);
+        var paged: PagedFile = try .init(gpa, testing.io, handle);
+        defer paged.deinit(gpa);
+        const m = try Metadata.read(paged.source(), null);
+        // The fields may be after the samples: only those are missing.
+        try paged.load(f.len - 1000, 1000);
+        try handle.setLength(testing.io, 1);
+        try testing.expectError(error.InvalidData, loader.fromMetadata(gpa, testing.io, m, null));
+        try testing.expect(paged.read_failed);
     }
 }

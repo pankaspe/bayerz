@@ -64,7 +64,8 @@ pub const List = struct {
 /// The previews of the file whose metadata is `m`.
 pub fn find(m: Metadata) List {
     var finder: Finder = .{ .src = m.tiff.src };
-    if (m.raf == null) _ = m.tiff.walk(&finder, .{}, null);
+    // The TIFF of a RAF or a CR3 is a part of the file: its offsets are not the file's.
+    if (m.raf == null and m.cr3 == null) _ = m.tiff.walk(&finder, .{}, null);
     if (m.cr3) |c| {
         finder.src = c.file;
         for (c.jpegs) |j| if (j) |r| finder.consider(r.offset, r.length);

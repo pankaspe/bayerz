@@ -8,6 +8,8 @@ its own bar with name, stars and shooting data, and **the values that differ fro
 in orange**: in a bracket the shutter stands out at a glance. The one in focus is outlined in
 orange; `Tab` or `←` `→` move the focus, a click chooses it.
 
+![Three night photos of a snowy valley side by side, two with a lit village and one of the mountain alone, outlined in orange; under each its name, stars and shooting data, with only the focal lengths, 18, 23 and 35 mm, in orange; at the bottom the switch to zoom together.](../images/screens/comparing.webp "Three photos compared: only the focal length differs, so only that is in orange.")
+
 `Z` shows them all at 1:1, and with **Zoom together** on (the default) a drag on one moves them
 all over the same spot: the quickest way to pick the sharpest of a burst. Up to four photos
 compared are made at 1:1 in the background while you look at them; with more, the one in

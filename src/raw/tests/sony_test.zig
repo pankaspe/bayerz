@@ -377,6 +377,32 @@ test "small raws: tiles that differ" {
     try expectRefused(file, error.Unsupported, "arw small raw's tiles differ");
 }
 
+test "small raws: tiles of a few rows, a black over white" {
+    const gpa = testing.allocator;
+    const units: [8 * 6]u16 = @splat(16384);
+    const px: [16 * 4]u16 = @splat(0);
+    for ([_]struct { u8, u16, usize }{ .{ 0x21, 2, 64 }, .{ 0x22, 2, 48 }, .{ 0x22, 4, 96 } }) |c| {
+        const all = units ++ units;
+        const jpeg = try raw_testing.subsampledJpeg(gpa, if (c[2] == 64) &(all ++ all)[0..64].* else all[0..c[2]], .{ .width = 16, .height = c[1], .components = 3, .precision = 15, .factors = c[0] });
+        defer gpa.free(jpeg);
+        const file = try raw_testing.arwFile(gpa, px[0 .. 16 * @as(usize, c[1])], 16, .{ .layout = .tiles, .samples = 3, .tiles = &.{jpeg}, .tile = .{ 16, c[1] }, .extra = &small_fields });
+        defer gpa.free(file);
+        try expectRefused(file, error.Unsupported, "arw small raw's tiles too low");
+    }
+    var tiles: [4][]const u8 = undefined;
+    try smallTiles(gpa, 0x21, .{ 16384, 16384 }, &tiles);
+    defer for (tiles) |t| gpa.free(t);
+    const whole: [28 * 20]u16 = @splat(0);
+    for ([_]u32{ 16383, 16384, 0xFFFFFFFF }) |black| {
+        const file = try raw_testing.arwFile(gpa, &whole, 28, .{ .layout = .tiles, .samples = 3, .tiles = &tiles, .tile = .{ 16, 16 }, .extra = &.{
+            .{ .tag = 0x7310, .value = .{ .longs = &.{ black, black, black, black } } },
+            small_fields[1],
+        } });
+        defer gpa.free(file);
+        try expectRefused(file, error.InvalidData, "arw black level not below white");
+    }
+}
+
 fn expectRefused(file: []const u8, err: anyerror, reason: []const u8) !void {
     var d: Diagnostic = .{ .reason = "" };
     try testing.expectError(err, loader.load(testing.allocator, testing.io, .init(file), &d));

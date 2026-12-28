@@ -273,6 +273,16 @@ pub fn neighbours(lib: *const Library, at: usize) struct { next: ?usize, previou
     return .{ .next = next, .previous = previous };
 }
 
+/// `at`'s place among the photos shown, from 1, and how many they are.
+pub fn position(lib: *const Library, at: usize) [2]usize {
+    var out: [2]usize = .{ 0, 0 };
+    for (lib.entries.items, 0..) |e, i| if (e.shows()) {
+        out[1] += 1;
+        if (i <= at) out[0] += 1;
+    };
+    return out;
+}
+
 /// The first or the last photo of the list.
 pub fn end(lib: *const Library, last: bool) ?usize {
     const entries = lib.entries.items;

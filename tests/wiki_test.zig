@@ -7,6 +7,7 @@ const ui = @import("bz_ui");
 
 const shortcuts_md = @embedFile("shortcuts_md");
 const install_md = @embedFile("install_md");
+const install_it_md = @embedFile("install_it_md");
 
 /// The shortcuts page as the sheet gives it.
 fn shortcutsPage(arena: std.mem.Allocator) ![]const u8 {
@@ -50,12 +51,14 @@ test "the shortcuts page is the darkroom's sheet" {
     }
 }
 
-test "the install page clones this version's tag" {
+test "the install pages clone this version's tag" {
     const clone = "git clone --branch v" ++ options.version ++ " ";
-    if (std.mem.indexOf(u8, install_md, clone) == null) {
-        std.debug.print("wiki/getting-started/install.md lacks \"{s}\"\n", .{clone});
-        return error.TestExpectedEqual;
+    inline for (.{ install_md, install_it_md }, .{ "wiki/getting-started/install.md", "wiki/it/getting-started/install.md" }) |page, name| {
+        if (std.mem.indexOf(u8, page, clone) == null) {
+            std.debug.print("{s} lacks \"{s}\"\n", .{ name, clone });
+            return error.TestExpectedEqual;
+        }
+        try std.testing.expectEqual(1, std.mem.count(u8, page, "git clone --branch"));
+        try std.testing.expect(std.mem.indexOf(u8, page, "\nbayerz " ++ options.version ++ "\n") != null);
     }
-    try std.testing.expectEqual(1, std.mem.count(u8, install_md, "git clone --branch"));
-    try std.testing.expect(std.mem.indexOf(u8, install_md, "\nbayerz " ++ options.version ++ "\n") != null);
 }

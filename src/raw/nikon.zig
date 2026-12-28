@@ -287,6 +287,7 @@ pub fn open(m: Metadata, n: ?Tiff.Ifd, diag: ?*Diagnostic) Error!Raw {
     if (small) {
         r.layout = .small;
         r.stride = @intCast(width * 3);
+        _ = src.slice(offsets.get(0), counts.get(0)) catch return invalid(diag, "sensor data outside the file", offsets.get(0));
         return r;
     }
     // A compressed picture may happen to be as long as a packed one: the note tells them apart.
@@ -304,6 +305,8 @@ pub fn open(m: Metadata, n: ?Tiff.Ifd, diag: ?*Diagnostic) Error!Raw {
         for (0..counts.len()) |k| {
             const rows = @min(r.rows_per_strip, height - k * r.rows_per_strip);
             if (counts.get(k) < rows * r.stride) return invalid(diag, "sensor data too short for its size", offsets.get(k));
+            // Read here: the rows are taken from many threads.
+            _ = src.slice(offsets.get(k), rows * r.stride) catch return invalid(diag, "sensor data outside the file", offsets.get(k));
         }
         return r;
     }

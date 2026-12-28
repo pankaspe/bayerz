@@ -217,6 +217,8 @@ pub const Said = enum {
     opened,
     /// No browser: the address is in the clipboard.
     not_opened,
+    /// The same, for a page with no report in its address.
+    page_not_opened,
 
     pub fn text(s: Said) Str {
         return switch (s) {
@@ -224,6 +226,7 @@ pub const Said = enum {
             .no_clipboard => .file_no_clipboard,
             .opened => .report_opened,
             .not_opened => .report_not_opened,
+            .page_not_opened => .page_not_opened,
         };
     }
 };

@@ -89,7 +89,7 @@ After [AgX](agx.md), before the output. See [The pipeline](../how-it-works/pipel
 - `print`: a radius of one pixel, stronger, for paper, which softens;
 - `:low`, `:standard` (the default) or `:high` after either, for how much.
 
-The darkroom's export will offer the same choice.
+The darkroom's [export window](../darkroom/export.md) offers the same choice.
 
 ## From the command line
 

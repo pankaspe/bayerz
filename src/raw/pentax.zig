@@ -282,10 +282,19 @@ pub fn levels(n: ?Tiff.Ifd, cfa: ?Cfa) Levels {
     var out: Levels = .{};
     if (four(ifd, tag.black)) |b| {
         // Written by place in the pattern, row by row.
-        out.black = b;
-        if (cfa) |c| if (c.at(0, 0) == 2) {
-            out.black = .{ b[3], b[2], b[1], b[0] };
+        var by_colour = b;
+        if (cfa) |c| if (c.isBayer()) for (b, 0..) |v, k| {
+            const x: u32 = @intCast(k % 2);
+            const y: u32 = @intCast(k / 2);
+            // A green goes by the other colour of its row.
+            const to: usize = switch (c.at(x, y)) {
+                0 => 0,
+                2 => 3,
+                else => if (c.at(x ^ 1, y) == 0) 1 else 2,
+            };
+            by_colour[to] = v;
         };
+        out.black = by_colour;
     }
     if (four(ifd, tag.white_balance)) |v| {
         if (v[0] != 0 and v[1] != 0 and v[2] != 0 and v[3] != 0) {

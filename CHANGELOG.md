@@ -4,6 +4,40 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.15.0] - 2026-12-28
+
+Phase 14 closed: the RAW files of other brands (0.14.1-0.14.17). Sony, Canon, Nikon, Fujifilm with X-Trans too, Pentax, Samsung, Leica and Ricoh
+now develop beside OM System, Olympus and Panasonic, with linear DNGs, small raws and monochrome sensors.
+
+### Added
+- **The wiki in Italian**, all 80 pages (`wiki/it/`).
+- Wiki: the system requirements, measured on the two test computers; a page on how fast Bayerz is, and the light of a real photo in Scene-referred.
+
+### Fixed
+Found by the review of everything since 0.14.0.
+- **Uncompressed NEFs and Nikon's small raws** were read from the disk by many threads at once, through a reader made for one: the same blocks could be read twice, and a disk
+  unplugged meanwhile stopped the helper instead of giving the reason. The same reason is now given for ORFs and the oldest RAFs.
+- Hostile files that stopped the isolated helper are refused with a reason: Sony small raws with tiles a few rows high or a black over white, Canon slices and aspect ratios
+  of 64 bits, the structure of a RAF or CR3 with 64-bit offsets, lossless JPEGs with thousands of code tables, compressed RAFs too short for their size.
+- Library: the photo's place in the viewer ("3 of 12") and the number in the Export menu no longer count RAWs of formats not read yet.
+- "Open raw.pixls.us" with no browser said that a report was in the clipboard: it is the page's address.
+- A Pixel Shift DNG is no longer read whole to describe it; a JPEG inside a CR3's first box is no preview; Pentax's blacks by place for patterns that start with green.
+
+### Tests
+- **The fuzzer's starting files were cut**: Zig takes a seed's first four bytes as a length, so every file reached the readers without its mark and was refused at once. The
+  shared helper now writes the length, and a seed over the limit is an error (four targets had some). The long fuzz runs before this one saw far less than believed.
+
+### Checked
+- The code since 0.14.0 was read again by four reviewers: what they found is above, but for two small things left in the bug log.
+- The whole corpus, every sample camera against LibRaw (up to eight files each), a million fuzzed inputs per reader, and the Windows tests: clean.
+- Speed beside 0.14.12, in turn on a still computer: no case slower, once a loop of the highlights (processor only) was given a fixed place in memory.
+
+### Known limits
+- The fuzz of the interface was stopped after two hours, before its end, with nothing found.
+- Not tried on the laptop. A real update from the window waits for a published release.
+
 ## [0.14.17] - 2026-12-28
 
 ### Added

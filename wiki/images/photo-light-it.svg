@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="light" viewBox="0 0 680 300" width="680" height="300" role="img" aria-label="La luce in questo RAW, misurata">
+<title>La luce in questo RAW, misurata</title>
+<style>svg.light{--w-text:#1e1e1e;--w-muted:#595959;--w-track:#c8c8c8;--w-warn:#b9480f;--w-other:#8c8c8c;}@media (prefers-color-scheme: dark){svg.light{--w-text:#dcdcdc;--w-muted:#a0a0a0;--w-track:#444444;--w-warn:#f08a4b;--w-other:#7a7a7a;}}svg.light .text{fill:var(--text,var(--w-text))}svg.light .muted{fill:var(--muted,var(--w-muted))}svg.light .track{fill:var(--line,var(--w-track))}svg.light .warn{fill:var(--warn,var(--w-warn))}svg.light .other{fill:var(--other,var(--w-other))}svg.light text{font-family:var(--font,system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif)}</style>
+<text x="24" y="16" font-size="13" font-weight="600" class="text">La luce in questo RAW, misurata</text>
+<rect x="472.2" y="34" width="183.8" height="136" rx="3" class="warn" opacity="0.13"/>
+<text x="646.0" y="54" font-size="12" font-weight="600" text-anchor="end" class="warn">persa nella conversione</text>
+<text x="646.0" y="70" font-size="12" text-anchor="end" class="warn">lo 0,31 % della foto, il sole</text>
+<rect x="82.8" y="168.4" width="7.1" height="1.6" rx="1.5" class="muted"/>
+<rect x="91.1" y="167.7" width="7.1" height="2.3" rx="1.5" class="muted"/>
+<rect x="99.4" y="167.2" width="7.1" height="2.8" rx="1.5" class="muted"/>
+<rect x="107.8" y="165.8" width="7.1" height="4.2" rx="1.5" class="muted"/>
+<rect x="116.1" y="162.2" width="7.1" height="7.8" rx="1.5" class="muted"/>
+<rect x="124.4" y="158.6" width="7.1" height="11.4" rx="1.5" class="muted"/>
+<rect x="132.7" y="152.4" width="7.1" height="17.6" rx="1.5" class="muted"/>
+<rect x="141.0" y="142.0" width="7.1" height="28.0" rx="1.5" class="muted"/>
+<rect x="149.3" y="124.8" width="7.1" height="45.2" rx="1.5" class="muted"/>
+<rect x="157.7" y="109.0" width="7.1" height="61.0" rx="1.5" class="muted"/>
+<rect x="166.0" y="88.3" width="7.1" height="81.7" rx="1.5" class="muted"/>
+<rect x="174.3" y="73.4" width="7.1" height="96.6" rx="1.5" class="muted"/>
+<rect x="182.6" y="58.4" width="7.1" height="111.6" rx="1.5" class="muted"/>
+<rect x="190.9" y="47.0" width="7.1" height="123.0" rx="1.5" class="muted"/>
+<rect x="199.2" y="40.0" width="7.1" height="130.0" rx="1.5" class="muted"/>
+<rect x="207.5" y="40.2" width="7.1" height="129.8" rx="1.5" class="muted"/>
+<rect x="215.9" y="48.0" width="7.1" height="122.0" rx="1.5" class="muted"/>
+<rect x="224.2" y="62.5" width="7.1" height="107.5" rx="1.5" class="muted"/>
+<rect x="232.5" y="77.2" width="7.1" height="92.8" rx="1.5" class="muted"/>
+<rect x="240.8" y="86.7" width="7.1" height="83.3" rx="1.5" class="muted"/>
+<rect x="249.1" y="95.5" width="7.1" height="74.5" rx="1.5" class="muted"/>
+<rect x="257.4" y="97.5" width="7.1" height="72.5" rx="1.5" class="muted"/>
+<rect x="265.8" y="87.7" width="7.1" height="82.3" rx="1.5" class="muted"/>
+<rect x="274.1" y="84.9" width="7.1" height="85.1" rx="1.5" class="muted"/>
+<rect x="282.4" y="88.8" width="7.1" height="81.2" rx="1.5" class="muted"/>
+<rect x="290.7" y="89.9" width="7.1" height="80.1" rx="1.5" class="muted"/>
+<rect x="299.0" y="75.9" width="7.1" height="94.1" rx="1.5" class="muted"/>
+<rect x="307.3" y="66.4" width="7.1" height="103.6" rx="1.5" class="muted"/>
+<rect x="315.7" y="69.7" width="7.1" height="100.3" rx="1.5" class="muted"/>
+<rect x="324.0" y="75.8" width="7.1" height="94.2" rx="1.5" class="muted"/>
+<rect x="332.3" y="77.2" width="7.1" height="92.8" rx="1.5" class="muted"/>
+<rect x="340.6" y="77.0" width="7.1" height="93.0" rx="1.5" class="muted"/>
+<rect x="348.9" y="90.1" width="7.1" height="79.9" rx="1.5" class="muted"/>
+<rect x="357.2" y="95.5" width="7.1" height="74.5" rx="1.5" class="muted"/>
+<rect x="365.5" y="95.3" width="7.1" height="74.7" rx="1.5" class="muted"/>
+<rect x="373.9" y="98.4" width="7.1" height="71.6" rx="1.5" class="muted"/>
+<rect x="382.2" y="110.9" width="7.1" height="59.1" rx="1.5" class="muted"/>
+<rect x="390.5" y="114.8" width="7.1" height="55.2" rx="1.5" class="muted"/>
+<rect x="398.8" y="124.8" width="7.1" height="45.2" rx="1.5" class="muted"/>
+<rect x="407.1" y="138.2" width="7.1" height="31.8" rx="1.5" class="muted"/>
+<rect x="415.4" y="146.8" width="7.1" height="23.2" rx="1.5" class="muted"/>
+<rect x="423.8" y="151.2" width="7.1" height="18.8" rx="1.5" class="muted"/>
+<rect x="432.1" y="153.9" width="7.1" height="16.1" rx="1.5" class="muted"/>
+<rect x="440.4" y="155.8" width="7.1" height="14.2" rx="1.5" class="muted"/>
+<rect x="448.7" y="156.8" width="7.1" height="13.2" rx="1.5" class="muted"/>
+<rect x="457.0" y="158.2" width="7.1" height="11.8" rx="1.5" class="muted"/>
+<rect x="465.3" y="159.2" width="7.1" height="10.8" rx="1.5" class="warn"/>
+<rect x="473.7" y="160.3" width="7.1" height="9.7" rx="1.5" class="warn"/>
+<rect x="482.0" y="155.2" width="7.1" height="14.8" rx="1.5" class="warn"/>
+<rect x="490.3" y="149.7" width="7.1" height="20.3" rx="1.5" class="warn"/>
+<rect x="24" y="170" width="632" height="1" class="track"/>
+<text x="57.3" y="188" font-size="11" text-anchor="middle" class="muted">−10</text>
+<text x="123.8" y="188" font-size="11" text-anchor="middle" class="muted">−8</text>
+<text x="190.3" y="188" font-size="11" text-anchor="middle" class="muted">−6</text>
+<text x="256.8" y="188" font-size="11" text-anchor="middle" class="muted">−4</text>
+<text x="323.4" y="188" font-size="11" text-anchor="middle" class="muted">−2</text>
+<text x="389.9" y="188" font-size="11" text-anchor="middle" class="muted">0</text>
+<text x="456.4" y="188" font-size="11" text-anchor="middle" class="muted">+2</text>
+<text x="522.9" y="188" font-size="11" text-anchor="middle" class="muted">+4</text>
+<text x="589.5" y="188" font-size="11" text-anchor="middle" class="muted">+6</text>
+<text x="656.0" y="188" font-size="11" text-anchor="middle" class="muted">+8</text>
+<text x="656" y="206" font-size="11" text-anchor="end" class="muted">stop da un grigio medio</text>
+<text x="57.3" y="226" font-size="12.5" class="text">Quello che mostra una conversione semplice, bianco a +2,5 stop</text>
+<rect x="57.3" y="232" width="414.9" height="10" rx="3" class="other"/>
+<text x="57.3" y="268" font-size="12.5" class="text">Quello che mostra AgX di base, nero a −10 stop, bianco a +6,5</text>
+<rect x="57.3" y="274" width="548.8" height="10" rx="3" fill="#F7A41D"/>
+</svg>

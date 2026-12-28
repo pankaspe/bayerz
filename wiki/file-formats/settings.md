@@ -56,7 +56,7 @@ the command line are never saved.
 | `library_names` | Names under the Library's photos: `.shown`, `.hidden` | `.shown` |
 | `library_filters` | The Library's [filter bar](../library/filters.md): `.shown`, `.hidden` | `.shown` |
 | `filmstrip` | The darkroom's [filmstrip](../darkroom/window.md#the-filmstrip): `.shown`, `.hidden` | `.shown` |
-| `animations` | Whether the photo shown large in the Library grows out of its thumbnail: `.shown`, `.reduced` | `.shown` |
+| `animations` | Whether modules, panels, menus and the photo shown large in the Library move when they open and close: `.shown`, `.reduced` | `.shown` |
 | `filmstrip_size` | The filmstrip's pictures' height, 40 to 200 pixels | 54 |
 | `folders` | The Library's Folders tab: `.tree`, `.pinned` | `.tree` |
 | `log` | What [the log](../darkroom/settings.md#the-log) takes: `.errors`, `.detailed` | `.errors` |

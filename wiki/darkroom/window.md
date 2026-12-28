@@ -10,6 +10,8 @@ The darkroom is Bayerz's window: the photo in the middle, the module sidebar on 
 (or the left: [Settings](settings.md#the-settings)), two low bars on top. It draws everything itself, the title bar included, in neutral greys so
 that nothing around the photo tints your judgement of its colour.
 
+![The darkroom, in Italian: a grey metal mountain shelter mirrored in a small lake, before and after side by side; on the right the histogram and the module sidebar with a colour grading layer open on its three wheels; under the photo the tools and shooting data, then the filmstrip.](../images/screens/darkroom.webp "The darkroom: before and after side by side, a Colour grading layer open, the filmstrip below.")
+
 ## The title bar
 
 - **The logo**, on the left: a click slides out the version and where photos are developed

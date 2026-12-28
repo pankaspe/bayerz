@@ -7,6 +7,8 @@ a copy: files stay where they are, and Bayerz never moves or renames anything by
 can rename, copy, move and delete photos from it, as in a file manager
 ([Working with files](files.md)).
 
+![The Library, in Italian: at the top the filter bar with stars, camera mode, camera, lens, day, ISO and a small chart of focal lengths; below it eight mountain photos in columns on a mid grey, some with stars, one outlined in orange; on the right the folders, and at the bottom the chosen photo's scope, stars and shooting data.](../images/screens/library.webp "The Library with the filters open. The interface is in Italian here; it speaks English too.")
+
 ## The sidebar
 
 The sidebar, on the right unless [Settings](../darkroom/settings.md#the-settings) say left, is where you choose what the Library shows. At its top, always in

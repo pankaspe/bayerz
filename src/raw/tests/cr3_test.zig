@@ -87,6 +87,29 @@ test "the previews and what the camera says, read whole or block by block" {
     try testing.expectEqual(found.slice()[1], previews.find(try Metadata.read(paged.source(), null)).slice()[1]);
 }
 
+test "a JPEG inside the first box is no preview: its offset is not the file's" {
+    const gpa = testing.allocator;
+    const inside = comptime jpeg(320, 240, 0);
+    // After the header, the count and five entries: where the first long value goes is found below.
+    var at: u32 = 0;
+    for (0..2) |round| {
+        const file = try raw_testing.cr3File(gpa, &@as([44 * 44]u16, @splat(0x2000)), 44, .{ .thumbnail = comptime jpeg(160, 120, 0), .first = &.{
+            .{ .tag = 513, .value = .{ .longs = &.{at} } },
+            .{ .tag = 514, .value = .{ .longs = &.{inside.len} } },
+            .{ .tag = 700, .value = .{ .undef = inside } },
+        } });
+        defer gpa.free(file);
+        const m = try Metadata.read(.init(file), null);
+        if (round == 0) {
+            at = @intCast(std.mem.indexOf(u8, m.tiff.src.bytes, inside).?);
+            continue;
+        }
+        const found = previews.find(m);
+        try testing.expectEqual(1, found.len);
+        try testing.expectEqual(160, found.slice()[0].width);
+    }
+}
+
 fn loadAny(gpa: Allocator, bytes: []const u8) !void {
     var image = loader.load(gpa, core.testing.fuzz_io, .init(bytes), null) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -137,6 +160,5 @@ test "damaged: the reason, cut anywhere, a byte changed, allocation failure, fuz
         describe(gpa, broken) catch {};
         b.* = was;
     };
-    try testing.expect(small.len <= 2 * core.testing.max_fuzz_input);
-    try core.testing.fuzzParser(loadAny, &.{small[0..@min(small.len, core.testing.max_fuzz_input)]});
+    try core.testing.fuzzParserUpTo(2 * core.testing.max_fuzz_input, loadAny, &.{small});
 }

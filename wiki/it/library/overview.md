@@ -1,0 +1,64 @@
+# La Libreria
+
+Dove trovi le tue foto: un indice delle tue cartelle, mai una copia, con la sua barra laterale e i suoi tasti.
+
+La Libreria è la prima scheda: è lì che trovi le tue foto. Ne tiene un **indice**, mai una copia: i file
+restano dove sono, e Bayerz non sposta né rinomina mai niente da solo. Da qui puoi rinominare, copiare,
+spostare ed eliminare le foto, come in un gestore file ([Lavorare con i file](files.md)).
+
+![La Libreria: in alto la barra dei filtri con stelle, modalità della fotocamera, fotocamera, obiettivo, giorno, ISO e un piccolo grafico delle focali; sotto, otto foto di montagna in colonne su un grigio medio, alcune con le stelle, una con il contorno arancione; a destra le cartelle, e in basso il grafico, le stelle e i dati di scatto della foto scelta.](../../images/screens/library.webp "La Libreria con i filtri aperti.")
+
+## La barra laterale
+
+La barra laterale, a destra se le [Impostazioni](../darkroom/settings.md#the-settings) non dicono a sinistra,
+è dove scegli che cosa mostra la Libreria. In cima, sempre visibili, **Tutte le foto** ([per data](timeline.md))
+e **Segnate**, le foto che hai [segnato](ratings.md#marked-photos) per tornarci. Sotto, tre schede:
+
+- **Cartelle**: le tue [cartelle](folders.md#folders) e quelle al loro interno, come un albero; **Aggiungi
+  cartella…**, in fondo, ne aggiunge una.
+- **Per data**: gli anni, ognuno con quante foto contiene; un clic su un anno lo apre sui suoi mesi, e uno su
+  un mese lo porta in cima alla griglia.
+- **Gallerie**: le tue [gallerie](galleries.md) e i filtri che hai salvato; **Nuova galleria** ne crea una.
+
+Le foto si possono [trascinare](grid.md#dragging-photos) dalla griglia su una cartella o una galleria.
+
+Ogni riga ha un'icona, un nome e un conto; quella mostrata ha una barra arancione a sinistra e il nome in
+grassetto. Sotto l'elenco, la **foto scelta**: il suo nome e una **(i)** per [sapere tutto di lei](info.md),
+l'istogramma della sua miniatura, cinque grandi stelle da cliccare, il suo segno (**Segna** / **Segnata**),
+fotocamera e obiettivo su una riga ed esposizione su quella dopo, e le gallerie in cui si trova. La barra
+laterale si nasconde e si mostra con il pulsante a destra della riga sopra la griglia, o con `Ctrl+B`.
+
+I file RAW di un formato che Bayerz non legge ancora (3FR, X3F…) sono nella griglia come una scheda grigia con
+il loro tipo e **non ancora letto**. Aprine uno per vedere [che cosa manca](../darkroom/opening-photos.md#a-camera-not-supported-yet)
+e segnalarlo. Si possono rinominare, copiare, spostare e mettere nel Cestino come gli altri, ma non valutare,
+segnare, esportare o confrontare, e la striscia delle foto li salta. La barra sotto la griglia dice quanti ce
+ne sono nella cartella; fermaci sopra il puntatore per vedere di che tipo. **Tutte le foto**, **Per data** e i
+numeri accanto alle cartelle contano solo i file che Bayerz legge.
+
+## La tastiera
+
+La Libreria si può usare senza il mouse:
+
+| Tasto | Che cosa fa |
+|---|---|
+| `←` `→` `↑` `↓` | Sceglie la foto o la cartella accanto, sopra o sotto; la griglia segue. |
+| `Inizio` `Fine` | La prima o l'ultima. |
+| `Pag Su` `Pag Giù` | Una schermata su o giù, nella stessa colonna (nelle righe, la più vicina in orizzontale). |
+| `Maiusc` + questi | Seleziona dall'ultima cliccata a quella raggiunta (`Ctrl+Maiusc` aggiunge alla selezione). |
+| `Ctrl` + questi | Si sposta senza selezionare; `Ctrl+Spazio` seleziona o deseleziona quella raggiunta. |
+| `Ctrl+A` | Seleziona tutto. |
+| `Esc` | Non seleziona niente. |
+| `Spazio` | Mostra la foto scelta in grande sopra la griglia; con due o più selezionate, [le confronta](../viewer/comparing.md). Un altro `Spazio` torna indietro; `Esc` chiude prima le sue informazioni, poi torna indietro. |
+| `Invio` | Apre la foto scelta in una scheda, o entra nella cartella scelta; con più foto selezionate, le apre tutte. |
+| `Backspace` | La cartella superiore. |
+| `1` … `5` | Dà alle foto selezionate da 1 a 5 stelle. |
+| `0` | Toglie la valutazione. |
+| `X` | Le scarta, o toglie lo scarto. |
+| `S` | Apre o chiude la [serie](ratings.md#series) della foto scelta. |
+| `M` | [Segna](ratings.md#marked-photos) le foto selezionate, o toglie il segno. |
+| `B` | Mette le foto selezionate nell'ultima [galleria](galleries.md) usata (la prima volta, ne chiede il nome). |
+| `F2` | Rinomina la foto o la cartella scelta. |
+| `Ctrl+Maiusc+N` | Crea una cartella dentro quella mostrata. |
+| `Canc` | Sposta nel Cestino le foto selezionate, o la cartella scelta; in una galleria, le toglie da lì (i file restano). |
+| `Maiusc+Canc` | Elimina definitivamente le foto selezionate (prima chiede). |
+| `Menu` o `Maiusc+F10` | Il menu della selezione, come un clic destro. |

@@ -19,6 +19,9 @@ pub const Error = error{
 };
 
 const max_components = 4;
+/// Most tables a stream defines: four are used, and each one costs far more to prepare than to
+/// write down.
+const max_tables = 16;
 
 /// How many pixels share their two colours.
 pub const Sampling = enum {
@@ -90,6 +93,7 @@ pub const Decoder = struct {
         var have_frame = false;
         var ids: [max_components]u8 = undefined;
         var restart_interval: u32 = 0;
+        var defined: usize = 0;
         var at: usize = 2;
         while (true) {
             // Fill bytes (0xFF) may come before a marker.
@@ -112,6 +116,8 @@ pub const Decoder = struct {
                         var total: usize = 0;
                         for (counts) |c| total += c;
                         if (p + 17 + total > seg.len) return invalid(diag, "broken huffman table", seg_at);
+                        defined += 1;
+                        if (defined > max_tables) return invalid(diag, "too many huffman tables", seg_at);
                         d.tables[seg[p] & 0x0F] = Huffman.init(counts, seg[p + 17 ..][0..total]) catch
                             return invalid(diag, "impossible huffman codes", seg_at);
                         p += 17 + total;

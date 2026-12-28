@@ -43,6 +43,20 @@ The graph, in words:
   light up to about 6.5 stops above mid grey still has its own shade. Shadows roll into black
   the same way, down to about 10 stops below mid grey.
 
+## A real photo
+
+The light of one photo of a sunset, taken with an OM System OM-1 and measured from its RAW.
+
+![A histogram of the light one photo recorded, in stops from a mid grey. Most of it lies between 7 stops below and 1 stop above; a thin tail, the sun, reaches 3 stops above. A plain conversion cuts everything past 2.5 stops; AgX's range ends at 6.5.](../images/photo-light.svg)
+
+Most of the photo lies between about 7 stops below mid grey (the cliff) and 1 stop above (the
+sky). A thin tail reaches 3 stops above: the sun.
+
+- **A plain conversion** (black level, white balance, the camera's colours and the sRGB curve,
+  nothing more) shows white at about 2.5 stops above mid grey. Everything brighter, 0.31 % of the
+  photo, is cut flat.
+- **AgX** puts white 6.5 stops above mid grey by default, so the whole range fits.
+
 ## What this means while you edit
 
 - **Exposure behaves like the camera's.** +1 EV doubles the light, exactly as one more stop
@@ -79,4 +93,5 @@ For the curious, the exact numbers:
 - AgX reads the light on a logarithmic scale (in stops) around an 18 % grey. By default it
   spans 16.5 stops, from −10 to +6.5. Its curve, then Rec. 2020 to sRGB, then sRGB's own
   encoding, give the picture you see.
-- The screen and every exported file get **sRGB** for now. Other output profiles come later.
+- The screen gets **sRGB**. An exported file gets sRGB too, unless you choose another
+  [colour profile](../darkroom/export.md).

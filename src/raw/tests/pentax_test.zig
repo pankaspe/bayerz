@@ -73,7 +73,7 @@ test "levels, borders, white balance, saved highlights" {
         .{ .tag = 0x201, .value = .{ .shorts = &.{ 16384, 8192, 8192, 10240 } } },
     };
     // Black goes by place, whatever the pattern; white balance by colour.
-    for ([_][4]u8{ .{ 0, 1, 1, 2 }, .{ 2, 1, 1, 0 } }) |cfa| for ([_]bool{ true, false }) |saved| {
+    for ([_][4]u8{ .{ 0, 1, 1, 2 }, .{ 2, 1, 1, 0 }, .{ 1, 0, 2, 1 }, .{ 1, 2, 0, 1 } }) |cfa| for ([_]bool{ true, false }) |saved| {
         var n = note;
         if (!saved) n[2].value = .{ .bytes = &.{ 0, 2, 0, 0 } };
         const file = try raw_testing.pefFile(gpa, px, 48, .{ .cfa = cfa, .note = &n });

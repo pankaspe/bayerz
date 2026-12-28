@@ -93,7 +93,7 @@ The fixed chain of steps from the sensor's counts to the finished picture. See
 ### RAW file
 
 The sensor's counts as the camera saved them, with what the camera says about them. Not a
-picture yet. Bayerz reads ORF (OM System, Olympus) and DNG.
+picture yet. The ones Bayerz reads are in [Supported files](../file-formats/supported-files.md).
 
 ### Rec. 2020
 
@@ -119,8 +119,8 @@ A saved moment of an edit's history, to come back to. See
 
 ### sRGB
 
-The colour space of most screens and of the web. Every picture Bayerz shows or writes is
-sRGB for now.
+The colour space of most screens and of the web. Bayerz shows every picture in sRGB, and
+writes it in sRGB unless you choose another profile.
 
 ### Tone mapping
 

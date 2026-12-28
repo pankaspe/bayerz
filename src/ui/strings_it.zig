@@ -116,6 +116,7 @@ pub const words: std.enums.EnumFieldStruct(Str, []const u8, null) = .{
     .report_copied = "Copiato.",
     .report_opened = "Il rapporto è nel browser: rileggilo lì, poi invialo.",
     .report_not_opened = "Non è stato possibile aprire un browser: l'indirizzo con il rapporto è negli appunti.",
+    .page_not_opened = "Non è stato possibile aprire un browser: l'indirizzo della pagina è negli appunti.",
     .settings_log = "Registro",
     .settings_log_takes = "Cosa registra",
     .settings_log_takes_hint = "Il registro resta su questo computer e non viene mai inviato. Errori e arresti anomali si scrivono sempre; dettagliato aggiunge i moduli e gli strumenti usati e quanto dura ogni passo, per capire una lentezza o qualcosa di strano.",

@@ -437,6 +437,18 @@ The device reads the commands, the atlas and the picture from host memory across
 900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
 60 frames/s.
 
+#### 0.15.0 (2026-12-28; quiet machine, boost on)
+
+`zig build bench` against the baseline saved with 0.14.12: no case slower. Two cases flagged in single runs were repeated in turn with v0.14.12:
+
+| Case | v0.14.12 | v0.15.0 |
+|---|---|---|
+| `kernel.highlights_apply_20mp_mt`, aligned | 15.6-16.0 ms (10 runs) | 15.1-16.8 ms (10 runs) |
+| `raw.om1_metadata_10k` | 15.8-16.1 ms (6 runs) | 15.7-16.2 ms, one of 17.1 (6 runs) |
+
+The highlights had come out 10 % slower (17.2 ms against 15.7, ten runs each, in turn) with the same machine code to the instruction: the linker had put a
+loop 16 bytes off. That function is now aligned to 64 bytes. The saved baseline stays 0.14.12's.
+
 #### Ahead of 0.15.0 (0.14.12, 2026-12-26; quiet machine, boost on)
 
 `zig build bench` whole, twice, alternating with v0.13.0 built in a worktree; then once more on the final code and **saved**.

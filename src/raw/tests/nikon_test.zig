@@ -8,6 +8,7 @@ const Diagnostic = core.Diagnostic;
 const nikon = @import("../nikon.zig");
 const loader = @import("../load.zig");
 const Metadata = @import("../Metadata.zig");
+const PagedFile = @import("../PagedFile.zig");
 const SensorImage = @import("../SensorImage.zig");
 const raw_testing = @import("../testing.zig");
 const Field = raw_testing.TiffBuilder.Field;
@@ -439,4 +440,41 @@ test "allocation failure, a file cut anywhere, fuzz" {
         for (0..f.len) |n| try loadAny(gpa, f[0..n]);
     }
     try core.testing.fuzzParser(loadAny, &files);
+}
+
+test "read block by block: all of it before the rows are shared out, an error when the file got shorter" {
+    const gpa = testing.allocator;
+    const px = try noise(gpa, 512 * 400, 4095, 12);
+    defer gpa.free(px);
+    const small = try gpa.alloc(u8, 256 * 400 * 3);
+    defer gpa.free(small);
+    @memset(small, 0x55);
+    for ([_]raw_testing.NefOptions{ .{ .layout = .packed12, .bits = 12, .rows_per_strip = 100 }, .{ .bits = 12, .data = small } }) |o| {
+        const width: u32 = if (o.data == null) 512 else 256;
+        const file = try raw_testing.nefFile(gpa, px[0 .. width * 400], width, o);
+        defer gpa.free(file);
+        // The small raw says its balance; without one it is refused before or after, all the same here.
+        for ([_]bool{ false, true }) |cut| {
+            var tmp = testing.tmpDir(.{});
+            defer tmp.cleanup();
+            try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.NEF", .data = file });
+            const handle = try tmp.dir.openFile(testing.io, "a.NEF", .{ .mode = .read_write });
+            defer handle.close(testing.io);
+            var paged: PagedFile = try .init(gpa, testing.io, handle);
+            defer paged.deinit(gpa);
+            const m = try Metadata.read(paged.source(), null);
+            if (cut) {
+                try handle.setLength(testing.io, PagedFile.block_size);
+                try testing.expectError(error.InvalidData, nikon.open(m, null, null));
+                try testing.expect(paged.read_failed);
+            } else {
+                const r = try nikon.open(m, null, null);
+                const reads = paged.reads;
+                const image = try nikon.decode(gpa, gpa, testing.io, r, null);
+                defer gpa.free(image.pixels);
+                try testing.expectEqual(reads, paged.reads);
+                if (o.data == null) try testing.expectEqualSlices(u16, px, image.pixels);
+            }
+        }
+    }
 }

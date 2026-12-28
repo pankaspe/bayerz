@@ -224,7 +224,7 @@ fn openSmall(m: Metadata, ifd: Tiff.Ifd, d: ljpeg.Decoder, diag: ?*Diagnostic) E
     if (ifd.ints(tag.slices, 3)) |s| if (s.len() == 3 and s.get(0) != 0) {
         slices = s.get(0);
         slice = s.get(1);
-        if (slice == 0 or slice % unit != 0 or slices > width or slices * slice >= line or slices * slice + s.get(2) != line) {
+        if (slice == 0 or slice % unit != 0 or slices > width or slices *| slice >= line or slices * slice +| s.get(2) != line) {
             return invalid(diag, "cr2 slices do not fit the sensor data", slice);
         }
     };
@@ -350,7 +350,7 @@ pub fn areas(m: Metadata, n: ?Tiff.Ifd, width: u32, height: u32) Areas {
     const size: [2]?u64 = if (m.exif.exif_ifd) |x| .{ x.int(Exif.tag.pixel_x_dimension), x.int(Exif.tag.pixel_y_dimension) } else .{ null, null };
     if (if (n) |ifd| ifd.ints(tag.aspect, 16) else null) |a| if (a.len() >= 5 and a.get(1) == size[0] and a.get(2) == size[1]) {
         const c = [4]u64{ a.get(3), a.get(4), a.get(1), a.get(2) };
-        if (c[2] != 0 and c[3] != 0 and c[0] + c[2] <= active.width and c[1] + c[3] <= active.height) {
+        if (c[2] != 0 and c[3] != 0 and c[0] +| c[2] <= active.width and c[1] +| c[3] <= active.height) {
             crop = .{ .x = left + @as(u32, @intCast(c[0])), .y = top + @as(u32, @intCast(c[1])), .width = @intCast(c[2]), .height = @intCast(c[3]) };
         }
     };

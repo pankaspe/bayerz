@@ -150,5 +150,5 @@ test "damaged data: cut anywhere, a byte changed, allocation failure, fuzz" {
         }
         try core.testing.expectAllocationFailureSafe(any, s.*);
     }
-    try core.testing.fuzzParser(any, &seeds);
+    try core.testing.fuzzParserUpTo(4096, any, &seeds);
 }

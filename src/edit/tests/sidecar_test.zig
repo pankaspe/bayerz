@@ -716,7 +716,7 @@ fn fuzzOne(a: std.mem.Allocator, bytes: []const u8) !void {
 }
 
 test "fuzz sidecars" {
-    try core.testing.fuzzParser(fuzzOne, &.{
+    try core.testing.fuzzParserUpTo(4096, fuzzOne, &.{
         sample_text,
         ".{ .schema = 2, .current = \"b\", .variants = .{ .{ .name = \"a\", .edit = .{} }, .{ .name = \"b\", .edit = .{ .instances = .{ .{ .module = .exposure } } } } } }",
         ".{ .schema = 1, .edit = .{} }",

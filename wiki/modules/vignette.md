@@ -17,8 +17,8 @@ darkened the way less light would darken them: bright clouds in a corner stay br
 only less bright, and keep their colour. A positive amount lightens the edges instead (a white
 vignette, a high-key portrait).
 
-This is a creative vignette. The vignetting a lens leaves in the file is taken out by the lens
-corrections, still to come.
+This is a creative vignette. The darker corners a lens leaves in the file are undone by
+[Lens](lens.md).
 
 ## On the photo
 

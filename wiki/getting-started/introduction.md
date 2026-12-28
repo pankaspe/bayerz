@@ -20,7 +20,8 @@ both read and write the same sidecar.
 
 > [!NOTE]
 > Bayerz is pre-alpha. What these pages describe works today, but formats and commands may
-> still change between versions, and only a few cameras are read.
+> still change between versions. The cameras tried, one by one, are in
+> [Supported cameras](../file-formats/supported-cameras.md).
 
 ## What works today
 

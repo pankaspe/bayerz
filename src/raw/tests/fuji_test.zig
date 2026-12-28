@@ -7,6 +7,8 @@ const core = @import("bz_core");
 const Diagnostic = core.Diagnostic;
 const SensorImage = @import("../SensorImage.zig");
 const loader = @import("../load.zig");
+const Metadata = @import("../Metadata.zig");
+const Raf = @import("../Raf.zig");
 const raw_testing = @import("../testing.zig");
 
 fn load(px: []u16, width: u32, o: raw_testing.RafOptions) !SensorImage {
@@ -115,6 +117,24 @@ test "the lens's tables" {
     var plain = try load(&px, 600, .{ .distortion = &none });
     defer plain.deinit(testing.allocator);
     try testing.expect(!plain.lens.any());
+}
+
+test "compressed samples too few for the size stated" {
+    const gpa = testing.allocator;
+    var px: [96 * 12]u16 = @splat(300);
+    const file = try raw_testing.rafFile(gpa, &px, 96, .{ .packing = .compressed });
+    defer gpa.free(file);
+    var image = try loader.load(gpa, testing.io, .init(file), null);
+    image.deinit(gpa);
+    const m = try Metadata.read(.init(file), null);
+    const f = m.raf.?.frame.?;
+    const at = m.raf.?.data.bytes.ptr - file.ptr + @as(usize, @intCast(f.int(Raf.tag.offset).?));
+    // A thousand times as high.
+    std.mem.writeInt(u16, file[at + 5 ..][0..2], 12000, .big);
+    std.mem.writeInt(u16, file[at + 14 ..][0..2], 2000, .big);
+    var d: Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.InvalidData, loader.load(gpa, testing.io, .init(file), &d));
+    try testing.expectEqualStrings("sensor data too short for its size", d.reason);
 }
 
 test "refused, and why" {

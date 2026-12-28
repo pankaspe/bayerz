@@ -14,6 +14,7 @@ last: you never need it to edit your photos.
 ## Getting started
 
 - [Introduction](getting-started/introduction.md)
+- [System requirements](getting-started/requirements.md)
 - [Install](getting-started/install.md)
 - [Your first photo](getting-started/first-photo.md)
 - [Settings](darkroom/settings.md)
@@ -24,6 +25,7 @@ last: you never need it to edit your photos.
 - [From sensor to picture](how-it-works/sensor-to-picture.md)
 - [Scene-referred](how-it-works/scene-referred.md)
 - [The pipeline](how-it-works/pipeline.md)
+- [How fast it is](how-it-works/speed.md)
 - [Glossary](how-it-works/glossary.md)
 
 ## The Library

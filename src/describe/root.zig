@@ -795,7 +795,7 @@ fn textTree(w: *Writer, tree: Tree, diag: ?*core.Diagnostic) Writer.Error!Tiff.W
                 const e = ifd.entry(@intCast(k));
                 try p.w.print("  0x{x:0>4} {s:<28} {s:<9} {d:>7}  ", .{ e.tag, names(e.tag) orelse "", Tiff.typeName(e.type) orelse "?", e.count });
                 try writeValueText(p.w, ifd, e);
-                if (!e.isInline() and e.byteLen() != null) try p.w.print("  @0x{x}", .{p.tree.base + e.offset});
+                if (!e.isInline() and e.byteLen() != null) try p.w.print("  @0x{x}", .{p.tree.base +| e.offset});
                 try p.w.writeByte('\n');
             }
         }
@@ -919,7 +919,7 @@ fn jsonTree(out: *std.json.Stringify, tree: Tree, diag: ?*core.Diagnostic) Write
             try j.beginObject();
             try field(j, "path", pw.buffered());
             try field(j, "offset", p.tree.base + ifd.offset);
-            try field(j, "next", if (ifd.next == 0) 0 else p.tree.base + ifd.next);
+            try field(j, "next", if (ifd.next == 0) 0 else p.tree.base +| ifd.next);
             if (ifd.next_cut) try field(j, "next_cut", true);
             try j.objectField("entries");
             try j.beginArray();
@@ -934,7 +934,7 @@ fn jsonTree(out: *std.json.Stringify, tree: Tree, diag: ?*core.Diagnostic) Write
                 try field(j, "count", e.count);
                 if (e.byteLen()) |n| {
                     try field(j, "size", n);
-                    if (!e.isInline()) try field(j, "offset", p.tree.base + e.offset);
+                    if (!e.isInline()) try field(j, "offset", p.tree.base +| e.offset);
                 }
                 try writeValueJson(j, ifd, e);
                 try j.endObject();

@@ -529,6 +529,7 @@ pub fn build(b: *std.Build) void {
     });
     wiki_module.addAnonymousImport("shortcuts_md", .{ .root_source_file = b.path("wiki/darkroom/shortcuts.md") });
     wiki_module.addAnonymousImport("install_md", .{ .root_source_file = b.path("wiki/getting-started/install.md") });
+    wiki_module.addAnonymousImport("install_it_md", .{ .root_source_file = b.path("wiki/it/getting-started/install.md") });
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = wiki_module })).step);
 
     // LICENSE carries the embedded font's licence too.

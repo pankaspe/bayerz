@@ -53,6 +53,9 @@ pub fn open(r: Raf, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!Raw {
 
     if (data.len >= codec.header_size and codec.isCompressed(data[0..codec.header_size])) {
         const l: codec.Layout = try .parse(data[0..codec.header_size], diag);
+        // Half of the samples may be guessed, the others take a bit at least: nothing is allocated for
+        // a file that cannot hold its image.
+        if (data.len < @as(u64, l.width) * l.height / 16) return invalid(diag, "sensor data too short for its size", data.len);
         return .{ .width = l.width, .height = l.height, .bits = l.bits, .cfa = cfa, .layout = .{ .compressed = l }, .data = data[codec.header_size..] };
     }
     const width = f.int(Raf.tag.width) orelse 0;
@@ -75,7 +78,7 @@ pub fn open(r: Raf, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!Raw {
 fn older(r: Raf, cfa: Cfa, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!Raw {
     const size = r.words(Raf.id.full_size, 2) orelse return unsupported(diag, "raf without its sizes", null);
     const n = try count(size[1], size[0], diag);
-    const data = r.data.slice(0, r.data.len()) catch unreachable;
+    const data = r.data.slice(0, r.data.len()) catch return invalid(diag, "sensor data outside the file", null);
     if (data.len < 2 * n) return unsupported(diag, "raf packed in a way not known", data.len);
     return .{ .width = size[1], .height = size[0], .bits = 14, .cfa = cfa, .layout = .words, .data = data };
 }

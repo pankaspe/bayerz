@@ -76,5 +76,4 @@ From here the picture is light, in a wide colour space, with no ceiling. This is
   balance, the first exposure and AgX always run. Hot pixels, chromatic aberration and
   capture sharpening run until
   you switch them off. Denoise runs once you switch it on.
-- **New modules take their place in this chain** as they arrive: colour grading,
-  local contrast and others. Their pages say where they sit.
+- **A new module takes its place in this chain** when it arrives. Its page says where it sits.

@@ -37,7 +37,6 @@ shadows marked in colour or stripes. **Assessment frame** under it puts it in th
 | Export colour profile | sRGB (the default), Display P3, Adobe RGB (1998), ProPhoto RGB, Rec. 2020 or CMYK (coated press): what photos are written in unless an export says otherwise. The darkroom always shows sRGB. `bayerz render` follows `--profile` only |
 | Animations | Shown (the default) or reduced. Shown: modules slide open and closed, the mask panel slides in beside the photo, menus and sheets fade, a photo shown large grows out of its thumbnail, all in about 0.15 s; what you scroll on a touchpad goes on a little when you lift your fingers. Reduced: everything appears and leaves at once, and scrolling stops with your fingers |
 | Library thumbnails | Bayerz's own (the default: each photo developed small with its edit) or the camera's previews (quicker, the camera's look, no edit); see [the Library](../library/grid.md) |
-
 | Log: what it takes | Errors only (the default) or detailed; see [The log](#the-log) |
 
 ## The log

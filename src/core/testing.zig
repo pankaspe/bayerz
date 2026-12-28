@@ -26,16 +26,37 @@ pub const fuzz_io = std.Io.Threaded.global_single_threaded.io();
 /// input is expected); a panic, a safety-check failure or a leak fails the run.
 /// `corpus` seeds the fuzzer; it is also run once in plain `zig build test`.
 pub fn fuzzParser(comptime parse: ParseFn, corpus: []const []const u8) !void {
+    return fuzzParserUpTo(max_fuzz_input, parse, corpus);
+}
+
+/// `fuzzParser` for a format whose smallest file is longer: inputs up to `max` bytes. Every file
+/// of `corpus` must fit, or its end would never be seen.
+pub fn fuzzParserUpTo(comptime max: usize, comptime parse: ParseFn, corpus: []const []const u8) !void {
+    for (corpus) |c| if (c.len > max) {
+        std.debug.print("a seed of {d} bytes, more than {d}\n", .{ c.len, max });
+        return error.SeedTooLong;
+    };
     const Target = struct {
         // One fuzz iteration runs at a time, so one buffer serves them all.
-        var input: [max_fuzz_input]u8 = undefined;
+        var input: [max]u8 = undefined;
 
         fn one(_: void, smith: *std.testing.Smith) anyerror!void {
             const len = smith.slice(&input);
             parse(std.testing.allocator, input[0..len]) catch {};
         }
     };
-    try std.testing.fuzz({}, Target.one, .{ .corpus = corpus });
+    // A slice is read from a seed as its length in four bytes, then itself: a file as it is would
+    // lose its first four, the mark every parser looks for.
+    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer arena.deinit();
+    const seeds = try arena.allocator().alloc([]const u8, corpus.len);
+    for (seeds, corpus) |*s, c| {
+        const b = try arena.allocator().alloc(u8, 4 + c.len);
+        std.mem.writeInt(u32, b[0..4], @intCast(c.len), .little);
+        @memcpy(b[4..], c);
+        s.* = b;
+    }
+    try std.testing.fuzz({}, Target.one, .{ .corpus = seeds });
 }
 
 /// Runs `parse` on `bytes` once for every allocation it makes, failing that allocation each
@@ -105,4 +126,16 @@ test "expectAllocationFailureSafe rejects a parser that hides out-of-memory" {
 
 test "fuzzParser runs the toy parser" {
     try fuzzParser(Toy.parse, &.{ &.{ 1, 2, 'h', 'i' }, &.{0} });
+}
+
+test "a seed reaches the parser whole" {
+    const Seen = struct {
+        var whole: bool = false;
+        fn parse(_: Allocator, bytes: []const u8) !void {
+            if (std.mem.eql(u8, bytes, "II*\x00 and the rest")) whole = true;
+        }
+    };
+    Seen.whole = false;
+    try fuzzParser(Seen.parse, &.{"II*\x00 and the rest"});
+    if (!@import("builtin").fuzz) try std.testing.expect(Seen.whole);
 }

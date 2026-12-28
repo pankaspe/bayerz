@@ -10,6 +10,13 @@ what to do if it shows again.
 
 ## Open
 
+### X-Trans: a burnt green in the very corner stays at its clip (2026-12-28, 0.14.17, kernels)
+From the review before 0.15.0, by reading. Where the pattern puts four greens in the corner of the picture, a clipped one there finds no other colour beside it
+(`highlights.siteIn`) and is not rebuilt. One site, the same on card and processor. Not fixed: the cure is in the inner loop of every highlight.
+
+### A CR3 of a kilobyte can claim 200 megapixels (2026-12-28, 0.14.17, raw)
+It decodes to a flat grey picture, 400 MB at most, in the isolated helper. Empty bands are legitimate and a dark C-RAW is tiny: no safe minimum is known.
+
 ### DNG: compressions not read, a phone's local brightening not followed (2026-12-27, 0.14.14, raw)
 JPEG XL (52546: the S901E sample), lossy JPEG (34892), deflate and floating point are refused. ProfileGainTableMap, which the iPhone 12 Pro's and the S22 Ultra's
 files carry, is not applied: Bayerz takes the default exposure (+3 EV on the Samsung) alone. Beside the JPEG in each
@@ -127,6 +134,8 @@ name it.
 Again at the 0.13.0 close (2026-12-23), beside memcheck and a build: `bz_analysis`'s binary, 8
 tests with no GPU in them, 1m59 without an answer; alone it passed in 23 s, almost all of it
 Wine's start. The rerun of the gate passed. It is Wine starting under load.
+Again at the 0.15.0 close (2026-12-28), beside the corpus and two fuzz runs: `bz_modules`' binary; alone its 12 tests take
+12 ms once Wine is up, and the rerun passed. Start Wine before the gate, or run the gate alone.
 Again at 0.13.12 (2026-12-24), twice while the corpus ran, another binary each time (`pipe`, `analysis`), each
 passing alone in 2 s; on the quiet machine the step passed whole. Run it with nothing else going.
 

@@ -161,6 +161,58 @@ test "a stream cut anywhere, or with any byte changed: refused or decoded, never
     }
 }
 
+test "more tables than any stream uses" {
+    const gpa = testing.allocator;
+    const v = try source(gpa, 8, 4, 1, 12, 5);
+    defer gpa.free(v);
+    const jpeg = try raw_testing.losslessJpeg(gpa, v, .{ .width = 8, .height = 4, .precision = 12 });
+    defer gpa.free(jpeg);
+    const table = "\xff\xc4\x00\x14\x00\x01" ++ @as([16]u8, @splat(0));
+    for ([_]usize{ 14, 17 }) |n| {
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(gpa);
+        try out.appendSlice(gpa, jpeg[0..2]);
+        for (0..n) |_| try out.appendSlice(gpa, table);
+        try out.appendSlice(gpa, jpeg[2..]);
+        var why: Diagnostic = .{ .reason = "" };
+        if (n == 14) {
+            _ = try ljpeg.Decoder.init(out.items, null);
+        } else {
+            try testing.expectError(error.InvalidData, ljpeg.Decoder.init(out.items, &why));
+            try testing.expectEqualStrings("too many huffman tables", why.reason);
+        }
+    }
+}
+
+fn unitsAny(gpa: Allocator, bytes: []const u8) !void {
+    const d = try ljpeg.Decoder.initSubsampled(bytes, null);
+    if (d.frame.sampling == .full) return;
+    const line = d.unitLineLen();
+    const two = try gpa.alloc(u16, 2 * line);
+    defer gpa.free(two);
+    for ([_]ljpeg.Order{ .place, .stream }) |order| {
+        var it = d.units(order);
+        for (0..d.frame.height / d.frame.sampling.rows()) |y| {
+            it.next(two[y % 2 * line ..][0..line], two[(1 - y % 2) * line ..][0..line], null) catch break;
+        }
+    }
+}
+
+test "fuzz: shared colours" {
+    const gpa = testing.allocator;
+    var seeds: [2][]const u8 = undefined;
+    var made: usize = 0;
+    defer for (seeds[0..made]) |s| gpa.free(s);
+    for ([_]u8{ 0x21, 0x22 }, &seeds) |factors, *s| {
+        const v = try source(gpa, 5, 4, if (factors == 0x22) 6 else 4, 12, 8);
+        defer gpa.free(v);
+        s.* = try raw_testing.subsampledJpeg(gpa, v, .{ .width = 10, .height = if (factors == 0x22) 8 else 4, .components = 3, .precision = 12, .factors = factors });
+        made += 1;
+        try core.testing.expectAllocationFailureSafe(unitsAny, s.*);
+    }
+    try core.testing.fuzzParser(unitsAny, &seeds);
+}
+
 test "allocation failure" {
     const gpa = testing.allocator;
     const v = try source(gpa, 8, 4, 1, 12, 5);

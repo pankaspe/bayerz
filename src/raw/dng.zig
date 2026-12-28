@@ -178,6 +178,14 @@ pub fn open(t: Tiff, diag: ?*Diagnostic) Error!Raw {
 }
 
 /// Collects the full-resolution CFA or linear raw IFD with the most pixels.
+/// Whether the sensor data of a DNG is a mosaic, from its fields alone.
+pub fn holdsMosaic(t: Tiff) bool {
+    var finder: MainFinder = .{};
+    _ = t.walk(&finder, .{ .child_tags = &.{T.sub_ifds} }, null);
+    const ifd = finder.best orelse return false;
+    return ifd.int(T.photometric) == photometric_cfa;
+}
+
 const MainFinder = struct {
     best: ?Tiff.Ifd = null,
     best_area: u64 = 0,

@@ -407,7 +407,8 @@ fn Context(comptime six: bool) type {
             }
         }
 
-        fn rebuildRows(c: *const Self, begin: usize, end: usize) void {
+        /// Aligned: the same loop ran up to a tenth slower where the linker put it 16 bytes off.
+        fn rebuildRows(c: *const Self, begin: usize, end: usize) align(64) void {
             for (begin..end) |y| {
                 var at_value = c.offsets[y];
                 for (0..c.push.width) |x| if (c.clipped(x, y)) {

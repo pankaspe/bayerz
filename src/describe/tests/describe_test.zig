@@ -226,3 +226,36 @@ test "summary: the camera's mode and series, as text rows and JSON" {
     ) != null);
     try describe.check(gpa, w.written(), true);
 }
+
+fn describeAll(gpa: std.mem.Allocator, bytes: []const u8) !void {
+    const m = try raw.Metadata.read(.init(bytes), null);
+    for ([_]describe.Options{ .{}, .{ .json = true }, .{ .structure = true }, .{ .structure = true, .json = true } }) |o| {
+        var w: std.Io.Writer.Allocating = .init(gpa);
+        defer w.deinit();
+        describe.write(&w.writer, o, bytes.len, m) catch return error.OutOfMemory;
+    }
+}
+
+test "every document of a RAF and a CR3: 64-bit offsets that go round, fuzz" {
+    const gpa = testing.allocator;
+    var px: [16 * 8]u16 = @splat(300);
+    const raf = try raw.testing.rafFile(gpa, &px, 16, .{ .packing = .low12, .fuji = .{ .bits = 12 } });
+    defer gpa.free(raf);
+    const cr3 = try raw.testing.cr3File(gpa, &@as([44 * 44]u16, @splat(0x2000)), 44, .{ .crx = .{ .levels = 1 } });
+    defer gpa.free(cr3);
+    // The EXIF of the RAF exchanged for a BigTIFF: an entry's value and the next IFD past any file.
+    const m = try raw.Metadata.read(.init(raf), null);
+    const at: usize = @intCast(m.raf.?.offsetOf(m.tiff.src));
+    const bent = try std.mem.concat(gpa, u8, &.{ raf, &@as([64]u8, @splat(0)) });
+    defer gpa.free(bent);
+    var b: raw.testing.TiffBuilder = try .init(gpa, .little, true);
+    defer b.deinit();
+    const ifd = try b.ifd(&.{.{ .tag = 271, .value = .{ .raw = .{ .type = 2, .count = 100, .data = &(@as([100]u8, @splat('A'))) } } }});
+    b.setFirstIfd(ifd);
+    b.setNext(ifd, std.math.maxInt(u64));
+    b.setField(ifd, 0, std.math.maxInt(u64));
+    @memcpy(bent[at..][0..52], b.out.items[0..52]);
+    try testing.expect((try raw.Metadata.read(.init(bent), null)).tiff.big);
+    try describeAll(gpa, bent);
+    try core.testing.fuzzParserUpTo(2 * core.testing.max_fuzz_input, describeAll, &.{ raf, cr3, bent });
+}

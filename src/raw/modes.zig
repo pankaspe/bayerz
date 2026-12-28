@@ -77,7 +77,7 @@ pub fn of(m: Metadata) Mode {
 /// whose frames it has merged.
 fn holdsMosaic(m: Metadata) bool {
     if (m.ifd0.find(Tiff.tag.dng_version) == null) return true;
-    return (dng.open(m.tiff, null) catch return false).cfa != null;
+    return dng.holdsMosaic(m.tiff);
 }
 
 /// From an Olympus / OM System maker note's CameraSettings: StackedImage and DriveMode.

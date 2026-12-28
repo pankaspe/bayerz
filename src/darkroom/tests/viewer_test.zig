@@ -27,6 +27,13 @@ test "neighbours: the photos before and after, folders skipped" {
     try testing.expectEqual(@as(?usize, 4), Viewer.end(&lib, true));
 }
 
+test "position: only the photos shown are counted" {
+    var lib = try listed(&.{ .{ "Alps", true }, .{ "a.ORF", false }, .{ "b.3FR", false }, .{ "c.ORF", false } });
+    defer lib.deinit();
+    try testing.expectEqual([2]usize{ 1, 2 }, Viewer.position(&lib, 1));
+    try testing.expectEqual([2]usize{ 2, 2 }, Viewer.position(&lib, 3));
+}
+
 test "neighbours: a folder of folders has no photos" {
     var lib = try listed(&.{ .{ "Alps", true }, .{ "trip", true } });
     defer lib.deinit();

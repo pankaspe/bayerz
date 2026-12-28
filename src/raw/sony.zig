@@ -242,10 +242,10 @@ pub fn decode(gpa: Allocator, pixels: Allocator, io: std.Io, r: Raw, diag: ?*Dia
             const job: Rows = .{ .raw = &r, .curve = &curve, .out = image.pixels };
             try core.parallel.forRange(io, r.height, rows_per_task, &job, Rows.run);
         },
-        .tiles => try decodeTiles(gpa, io, r, image.pixels, diag),
+        .tiles => try decodeTiles(gpa, io, r, .full, image.pixels, diag),
         .small => {
             const sampling = try smallSampling(r, diag);
-            try decodeTiles(gpa, io, r, image.pixels, diag);
+            try decodeTiles(gpa, io, r, sampling, image.pixels, diag);
             const picture: ycc.Picture = .{ .width = r.width, .height = r.height, .sampling = sampling, .pixels = image.pixels };
             try picture.finish(io, Colours{});
         },
@@ -387,7 +387,8 @@ inline fn difference(r: *Msb) i32 {
     return if (v >> @intCast(n - 1) == 0) v - (@as(i32, 1) << @intCast(n)) + 1 else v;
 }
 
-fn decodeTiles(gpa: Allocator, io: std.Io, r: Raw, out: []u16, diag: ?*Diagnostic) Error!void {
+/// `sampling`: how a small raw's tiles share their colours; `full` for the mosaic's.
+fn decodeTiles(gpa: Allocator, io: std.Io, r: Raw, sampling: ljpeg.Sampling, out: []u16, diag: ?*Diagnostic) Error!void {
     const n = r.across() * r.down();
     const tile_samples = @as(usize, r.tile[0]) * r.tile[1];
     // Together the scratch tiles are no larger than the image (or are one tile).
@@ -396,6 +397,7 @@ fn decodeTiles(gpa: Allocator, io: std.Io, r: Raw, out: []u16, diag: ?*Diagnosti
     defer gpa.free(scratch);
     const Job = struct {
         raw: *const Raw,
+        sampling: ljpeg.Sampling,
         out: []u16,
         scratch: []u16,
         tiles: usize,
@@ -409,22 +411,22 @@ fn decodeTiles(gpa: Allocator, io: std.Io, r: Raw, out: []u16, diag: ?*Diagnosti
             while (job.failed.load(.monotonic) == 0) {
                 const k = job.next.fetchAdd(1, .monotonic);
                 if (k >= job.tiles) return;
-                oneTile(job.raw.*, k, buf, job.out, null) catch job.failed.store(k + 1, .monotonic);
+                oneTile(job.raw.*, job.sampling, k, buf, job.out, null) catch job.failed.store(k + 1, .monotonic);
             }
         }
     };
-    var job: Job = .{ .raw = &r, .out = out, .scratch = scratch, .tiles = n };
+    var job: Job = .{ .raw = &r, .sampling = sampling, .out = out, .scratch = scratch, .tiles = n };
     try core.parallel.forWorkers(io, workers, &job, Job.run);
     const failed = job.failed.load(.monotonic);
     if (failed != 0) {
         // That tile again, alone, for the reason.
-        try oneTile(r, failed - 1, scratch[0..tile_samples], out, diag);
+        try oneTile(r, sampling, failed - 1, scratch[0..tile_samples], out, diag);
         return invalid(diag, "arw tile failed to decode", null);
     }
 }
 
-fn oneTile(r: Raw, k: usize, scratch: []u16, out: []u16, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!void {
-    return if (r.layout == .small) decodeSmallTile(r, k, scratch, out, diag) else decodeTile(r, k, scratch, out, diag);
+fn oneTile(r: Raw, sampling: ljpeg.Sampling, k: usize, scratch: []u16, out: []u16, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!void {
+    return if (r.layout == .small) decodeSmallTile(r, sampling, k, scratch, out, diag) else decodeTile(r, k, scratch, out, diag);
 }
 
 /// How a small raw shares its colours, as its first tile says.
@@ -436,18 +438,18 @@ fn smallSampling(r: Raw, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!l
 }
 
 /// Decodes tile `k` of a small raw: its units, in their place in `out`.
-fn decodeSmallTile(r: Raw, k: usize, scratch: []u16, out: []u16, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!void {
+fn decodeSmallTile(r: Raw, sampling: ljpeg.Sampling, k: usize, scratch: []u16, out: []u16, diag: ?*Diagnostic) error{ Unsupported, InvalidData }!void {
     const data = r.src.slice(r.offsets.get(k), r.counts.get(k)) catch unreachable; // checked in open
     const d = try ljpeg.Decoder.initSubsampled(data, diag);
-    if (d.frame.width != r.tile[0] or d.frame.height != r.tile[1] or d.frame.sampling != try smallSampling(r, diag)) {
+    if (d.frame.width != r.tile[0] or d.frame.height != r.tile[1] or d.frame.sampling != sampling) {
         return unsupported(diag, "arw small raw's tiles differ", r.offsets.get(k));
     }
     const picture: ycc.Picture = .{ .width = r.width, .height = r.height, .sampling = d.frame.sampling, .pixels = out };
     const left = k % r.across() * r.tile[0];
     const top = k / r.across() * r.tile[1];
     const line = d.unitLineLen();
-    // Two lines: a tile has as many rows at least.
-    std.debug.assert(scratch.len >= 2 * line);
+    // Two lines of units, in the room of a tile's sites: no camera's tiles are a few rows high.
+    if (scratch.len < 2 * line) return unsupported(diag, "arw small raw's tiles too low", r.tile[1]);
     var row = scratch[0..line];
     var up = scratch[line..][0..line];
     var it = d.units(.place);
@@ -652,7 +654,8 @@ pub fn levels(r: Raw, p: Private) Levels {
         },
         .plain16, .tiles => {},
         // A bit more to count with, green one for one, and as many above black.
-        .small => {
+        // A black not below white stays, to be refused.
+        .small => if (out.black[0] < out.white) {
             out.white = out.white - out.black[0] + small_black;
             out.black = @splat(small_black);
         },

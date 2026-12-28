@@ -3359,7 +3359,7 @@ const App = struct {
             .open => app.wants_dialog = true,
             .report, .samples => |asked| {
                 const url = if (asked == .samples) unsupported.samples else try why.missing.?.url(ui.arena(), why.words);
-                why.said = if (app.browse(url)) (if (asked == .samples) null else .opened) else if (app.toClipboard(url)) .not_opened else .no_clipboard;
+                why.said = if (app.browse(url)) (if (asked == .samples) null else .opened) else if (app.toClipboard(url)) (if (asked == .samples) .page_not_opened else .not_opened) else .no_clipboard;
                 ui.requestFrame();
             },
         }
@@ -4091,8 +4091,7 @@ const App = struct {
             var after: std.ArrayList([]const u8) = .empty;
             for ([_]?usize{ near.next, near.previous }) |x| if (x) |i| try after.append(a, try lib.pathOf(a, i));
             o.neighbours = after.items;
-            const folders = lib.folders();
-            o.position = .{ at -| folders + 1, lib.entries.items.len -| folders };
+            o.position = Viewer.position(lib, at);
         }
         if (app.viewer.info) {
             var s = try app.shownOf(ui, ats[focus]);
@@ -4903,7 +4902,8 @@ const App = struct {
         if (try m.item(.{ .str = .file_show }, .{})) try app.showInFileManager(ui, paths);
         if (try m.item(.{ .str = .file_copy_path }, .{})) try app.copyPaths(ui, paths);
         try m.separator();
-        const export_label: Ui.Label = if (paths.len > 1) try ui.format(.export_n, &.{try ui.print("{d}", .{paths.len})}) else .{ .str = .menu_export };
+        const exported = (try Library.readable(a, paths)).len;
+        const export_label: Ui.Label = if (exported > 1) try ui.format(.export_n, &.{try ui.print("{d}", .{exported})}) else .{ .str = .menu_export };
         if (try m.item(export_label, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"E"}), .enabled = !lib.offline and readable })) app.openLibraryExport();
         try m.separator();
         // Marks and galleries.

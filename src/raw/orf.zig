@@ -77,7 +77,7 @@ pub fn decode(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage
         Diagnostic.set(diag, .{ .reason = "orf layout not supported yet", .value = total, .expected = samples * 2 });
         return error.Unsupported;
     };
-    const first = m.tiff.src.slice(offsets.get(0), counts.get(0)) catch unreachable; // checked above
+    const first = m.tiff.src.slice(offsets.get(0), counts.get(0)) catch return invalid(diag, "sensor data outside the file", offsets.get(0));
 
     var image: SensorImage = .{ .width = @intCast(width), .height = @intCast(height), .pixels = undefined };
     switch (layout) {
@@ -107,7 +107,7 @@ pub fn decode(gpa: Allocator, m: Metadata, diag: ?*Diagnostic) Error!SensorImage
             errdefer gpa.free(image.pixels);
             var at: usize = 0;
             for (0..offsets.len()) |k| {
-                const strip = m.tiff.src.slice(offsets.get(k), counts.get(k)) catch unreachable; // checked above
+                const strip = m.tiff.src.slice(offsets.get(k), counts.get(k)) catch return invalid(diag, "sensor data outside the file", offsets.get(k));
                 at += plain(strip, m.tiff.endian, @intCast(16 - valid), image.pixels[at..]);
             }
             // Odd strip lengths drop a byte each: fewer samples than the picture holds.

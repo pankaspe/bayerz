@@ -393,6 +393,31 @@ test "what is refused, and why" {
         try testing.expectError(c.err, loader.load(gpa, testing.io, .init(file), &d));
         try testing.expectEqualStrings(c.reason, d.reason);
     }
+    // 64-bit slices, and a 64-bit aspect ratio, that go round when added.
+    const units = try smallUnits(gpa, 64, 12, 1, .{ 16384, 16384 });
+    defer gpa.free(units);
+    const jpeg = try raw_testing.subsampledJpeg(gpa, units, .{ .width = 64, .height = 12, .components = 3, .precision = 15, .factors = 0x21, .stream = true });
+    defer gpa.free(jpeg);
+    for ([_][3]u64{ .{ 2, 1 << 63, 128 }, .{ 1, 64, std.math.maxInt(u64) } }) |v| {
+        const small = try raw_testing.cr2File(gpa, &.{ 0, 0 }, 2, .{ .jpeg = jpeg, .components = 1, .raw = &.{.{ .tag = 0xC640, .value = .{ .long8s = &v } }}, .note = &.{.{ .tag = 0x4001, .value = .{ .shorts = &small_colors } }} });
+        defer gpa.free(small);
+        var why: Diagnostic = .{ .reason = "" };
+        try testing.expectError(error.InvalidData, loader.load(gpa, testing.io, .init(small), &why));
+        try testing.expectEqualStrings("cr2 slices do not fit the sensor data", why.reason);
+    }
+    {
+        const max = std.math.maxInt(u64);
+        const wide = try noise(gpa, 64 * 40, 0x3FFF, 4);
+        defer gpa.free(wide);
+        const turned = try raw_testing.cr2File(gpa, wide, 64, .{ .size = .{ 30, 30 }, .note = &.{
+            .{ .tag = 0x9A, .value = .{ .long8s = &.{ 1, 30, 30, max, max } } },
+            .{ .tag = 0xE0, .value = .{ .shorts = &sensor } },
+        } });
+        defer gpa.free(turned);
+        var image = try load(turned);
+        defer image.deinit(gpa);
+        try testing.expectEqual(core.Rect{ .x = 24, .y = 8, .width = 38, .height = 30 }, image.crop);
+    }
     // Without Canon's mark it is some TIFF.
     const file = try raw_testing.cr2File(gpa, px, 48, .{});
     defer gpa.free(file);
@@ -435,7 +460,7 @@ test "allocation failure, a file cut anywhere, fuzz" {
     try core.testing.fuzzParser(loadAny, &files);
 }
 
-test "small raws: allocation failure, a file cut anywhere, bytes changed" {
+test "small raws: allocation failure, a file cut anywhere, bytes changed, fuzz" {
     const gpa = testing.allocator;
     var files: [2][]const u8 = undefined;
     var made: usize = 0;
@@ -458,7 +483,7 @@ test "small raws: allocation failure, a file cut anywhere, bytes changed" {
         try core.testing.expectAllocationFailureSafe(loadAny, f.*);
         for (0..f.len) |cut| try loadAny(gpa, f.*[0..cut]);
     }
-    // Longer than what the fuzzer makes: any byte of theirs changed, instead.
+    // Any byte changed, too: files this long are slow to fuzz.
     const copy = try gpa.dupe(u8, files[1]);
     defer gpa.free(copy);
     var prng: std.Random.DefaultPrng = .init(11);
@@ -469,6 +494,7 @@ test "small raws: allocation failure, a file cut anywhere, bytes changed" {
         try loadAny(gpa, copy);
         @memcpy(copy, files[1]);
     }
+    try core.testing.fuzzParserUpTo(4096, loadAny, &files);
 }
 
 test "colour tables of every version, cut anywhere" {

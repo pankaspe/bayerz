@@ -287,7 +287,7 @@ test "fuzz: DNG" {
     const gpa = testing.allocator;
     const files = try smallFiles(gpa);
     defer for (files) |f| gpa.free(f);
-    try core.testing.fuzzParser(decodeAny, &.{ files[0], files[1], files[2] });
+    try core.testing.fuzzParserUpTo(4096, decodeAny, &.{ files[0], files[1], files[2] });
 }
 
 test "64-bit sizes (LONG8) are refused, never multiplied past 64 bits" {
