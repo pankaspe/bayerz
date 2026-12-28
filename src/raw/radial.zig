@@ -40,8 +40,18 @@ pub const Table = struct {
 /// middles are at radius `short`: the polynomial in r² of least squares, errors weighed as
 /// pixels.
 pub fn fit(table: Table, short: f64) ?[4]f32 {
-    for (table.values) |v| if (!(v > 0.25 and v < 4)) return null;
-    const enlarged = table.scale(short);
+    if (!usable(table)) return null;
+    return fitScaled(table, table.scale(short));
+}
+
+/// Whether the factors are a lens's.
+pub fn usable(table: Table) bool {
+    for (table.values) |v| if (!(v > 0.25 and v < 4)) return false;
+    return true;
+}
+
+/// `fit` of a `usable` table, the picture enlarged by `enlarged`.
+pub fn fitScaled(table: Table, enlarged: f64) ?[4]f32 {
     var ata: [4][4]f64 = @splat(@splat(0));
     var atb: [4]f64 = @splat(0);
     const samples = 128;

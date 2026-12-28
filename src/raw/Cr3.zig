@@ -21,6 +21,8 @@ note: ?Tiff.Ifd = null,
 gps: ?Tiff.Ifd = null,
 /// The maker note that holds the colour table.
 colors: ?Tiff.Ifd = null,
+/// The one that holds the lens's corrections.
+lens: ?Tiff.Ifd = null,
 raw: ?Raw = null,
 /// The camera's JPEGs: the full one, the middle one, the thumbnail.
 jpegs: [3]?Range = @splat(null),
@@ -127,7 +129,7 @@ fn track(c: *Cr3, trak: ByteSource) void {
     };
 }
 
-/// Looks for the colour table in the records at `at`: size, kind, then for some kinds TIFFs, each
+/// Looks for the colour table and the lens's corrections in the records at `at`: size, kind, then for some kinds TIFFs, each
 /// after its size and the tag it stands for.
 fn records(c: *Cr3, at: Range) void {
     const src = c.file.sub(at.offset, at.length) catch return;
@@ -143,10 +145,9 @@ fn records(c: *Cr3, at: Range) void {
                 const stands = inner.int(u32, 4, .little) catch break;
                 if (n < 8 or !inner.contains(0, n)) break;
                 if (stands == Exif.tag.maker_note) if (only(inner.sub(8, n - 8) catch null)) |ifd| {
-                    if (ifd.find(0x4001) != null) {
-                        c.colors = ifd;
-                        return;
-                    }
+                    if (c.colors == null and ifd.find(0x4001) != null) c.colors = ifd;
+                    if (c.lens == null and ifd.find(0x4015) != null) c.lens = ifd;
+                    if (c.colors != null and c.lens != null) return;
                 };
                 inner = inner.sub(n, inner.len() - n) catch break;
             }

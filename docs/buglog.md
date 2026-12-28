@@ -46,9 +46,15 @@ supported cameras says "not verified" for this body because of it.
 ### Nikon Coolpix: lens distortion not corrected (2026-12-25, 0.14.6, raw)
 Adobe's DNGs of the A1000, P950 and P1000 carry corrections of the lens; where the NRW states them was not looked for.
 
-### Canon CR3: lens distortion not corrected (2026-12-25, 0.14.8, raw)
-As for the compacts below: Adobe's DNGs of the EOS R samples carry no correction, and the maker note only says that the camera's is on.
-The RF lenses made to be corrected by the camera (16 mm f/2.8, 24-105 mm STM...) open bent, with dark corners.
+### Canon PowerShots: some distortion left near the corners (2026-12-28, 0.14.17, raw)
+The curves in 0x4015 give 93 to 100 % of what the cameras do. Left, at the wide end: G7 X Mark III 1.5 % of the radius at 0.78 (its true map lies halfway between
+the curve read at the recorded and at the corrected radius; the SX70's does not), G9 X Mark II and G1 X Mark III 0.6 to 0.9 % at 0.85 (`r - d/(1 + f/2)` fits the first, the
+second colour's curve the other). No one form fits all: `r/(1 + f)` kept. Two words after the size (43, -89 on a G7 X) are not the optical centre: moving it changes nothing.
+
+### Canon: when the borders are kept is deduced, not read (2026-12-28, 0.14.17, raw)
+The cameras enlarge the corrected picture to fill the frame, but not with the RF-S 18-45 and the RF 28 mm f/2.8, nor with a compact's barrel. No field was found that says it: Bayerz takes
+an RF or fixed lens whose borders would need more than 1 %. An RF zoom with a strong barrel and the correction optional (24-105 L at 24 mm) may
+come out cropped a little tighter than its JPEG. No sample to try. Also 0.26 % of zoom on an M6 Mark II (15-45 at 22 mm), cause not known.
 
 ### Canon R50, ISO 32000: the graphics card and the processor differ by up to 8 steps (2026-12-25, 0.14.8, gpu)
 On a few 8-bit samples of one C-RAW file; 3 on the R100's, 2 on the 200D II's; 26 other files stay within one. Probably the same as the M3 below.
@@ -58,10 +64,8 @@ Debug tests, safe tests and memcheck run together (load 20, 12 of 15 GB of memor
 run ended with 1 of 1501 tests failed and no name in its log. Run again alone, debug and safe: all passed. Cause not known. Run the
 gates one at a time (`-j2`), and keep the whole log.
 
-### Canon compacts: lens distortion not corrected (2026-12-25, 0.14.5, raw)
-Adobe's DNGs of the PowerShot G15, G1 X, G3 X, G5 X, G7 X, G9 X, S95, S100, S110, SX50 and SX60 carry a WarpRectilinear,
-but its numbers are Adobe's own table: nothing in the maker note was found to give them. The photos open with the wide
-end bent. To do: measure it on the camera's JPEG, or find the field.
+### Canon compacts before the G16: lens distortion not corrected (2026-12-25, 0.14.5, raw)
+G15, S95, S100, S110, SX50 and G1 X (0x4015 of version 0x8001 and 0x8002): short tables, the distortion not told apart in them. The newer ones are corrected since 0.14.17.
 
 ### Canon M3: the graphics card and the processor differ on 15 samples (2026-12-25, 0.14.5, gpu)
 One EOS M3 file: 15 of 72 million 8-bit samples differ by more than one step, 22 at most; 11 other models have 1 to 3 such

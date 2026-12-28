@@ -62,9 +62,16 @@ files record no vignetting.
 picture is then enlarged until no empty edge shows, as the camera does for its JPEG. Sony also writes a table for the
 vignetting, but its RAW already has that light evened, so only the distortion is undone.
 
-**Canon** CR2 and CR3 files do not say how to correct the lens in a form Bayerz reads: their photos open uncorrected. It
-matters most on the compact cameras (PowerShot G, S and SX) and on the RF lenses made to be corrected by the
-camera, whose wide end bends straight lines.
+**Canon** CR2 and CR3 files carry, for the lens on the camera, curves of a few values from the centre to beyond the corner:
+how much light is left at each distance, and how far off a point is recorded there. Beside them is what the camera did with
+its own JPEG: which corrections were on, and how much of each (the corners are often raised by 70 % of what the lens
+lost). Bayerz makes the same ones, as much. With **Distortion correction** off in the camera's
+menu, the photo opens with its distortion, as the camera's JPEG is. Nobody
+documents these numbers: they were worked out by measuring the cameras' JPEGs, and on 15 EOS photos with 15 lenses the
+two agree within a pixel or two, but for a zoom of up to 0.3 %. The oldest bodies (20D to 40D, 350D to 450D, 1000D) record nothing.
+
+The **PowerShot** compacts always correct. From the G16 and S120 on, Bayerz undoes nearly all of their distortion; at the
+wide end of a few (G7 X Mark III, G9 X Mark II, G1 X Mark III) a little is left near the corners. The older ones (G9 to G15, S95 to S110, SX50) open uncorrected.
 
 **Nikon** Z cameras write three coefficients and a switch that says whether the camera corrects the lens: a point at
 distance r from the centre of the corrected picture (1 at the corner) lies at r·(1 + a·r² + b·r³ + c·r⁴) in the recorded
@@ -121,6 +128,6 @@ bayerz edit photo.orf set lens.distortion=false
 bayerz render photo.orf -o photo.jpg --set lens.enabled=false   # both off
 ```
 
-Supported today: Olympus and OM System (ORF), Panasonic (RW2), Sony (ARW, distortion), Nikon Z (NEF, distortion) and Fujifilm (RAF) RAW files, and DNG files that carry the opcodes
+Supported today: Olympus and OM System (ORF), Panasonic (RW2), Sony (ARW, distortion), Canon (CR2, CR3), Nikon Z (NEF, distortion) and Fujifilm (RAF) RAW files, and DNG files that carry the opcodes
 above (DJI's drones among them). Other cameras' files record their corrections differently;
 they will come.

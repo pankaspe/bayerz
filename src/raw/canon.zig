@@ -20,6 +20,7 @@ const Metadata = @import("Metadata.zig");
 const SensorImage = @import("SensorImage.zig");
 const CameraDb = @import("CameraDb.zig");
 const ljpeg = @import("ljpeg.zig");
+const canon_lens = @import("canon_lens.zig");
 const ycc = @import("ycc.zig");
 const Cfa = SensorImage.Cfa;
 
@@ -45,6 +46,7 @@ pub const tag = struct {
     pub const aspect: u16 = 0x009A;
     pub const sensor: u16 = 0x00E0;
     pub const color_data: u16 = 0x4001;
+    pub const lens: u16 = 0x4015;
     pub const lighting: u16 = 0x4018;
 };
 
@@ -138,6 +140,15 @@ pub const Small = struct {
 pub fn colorNote(m: Metadata) ?Tiff.Ifd {
     if (m.cr3) |c| if (c.colors) |ifd| return ifd;
     return note(m);
+}
+
+/// The lens's corrections the camera made, for the picture `crop`.
+pub fn lens(m: Metadata, crop: Rect, small: bool) SensorImage.Lens {
+    const n = (if (m.cr3) |c| c.lens else null) orelse note(m) orelse return .{};
+    const b = n.bytes(tag.lens, max_field) orelse return .{};
+    const fixed = if (m.exif.model) |s| std.ascii.startsWithIgnoreCase(s, "canon powershot") else false;
+    const rf = if (m.exif.lens_model) |s| std.mem.startsWith(u8, s, "RF") else false;
+    return canon_lens.read(.{ .bytes = b, .endian = n.tiff.endian }, .{ .crop = crop, .small = small, .drawn = fixed or rf });
 }
 
 /// Finds and checks the sensor data of the CR2 whose metadata is `m`.

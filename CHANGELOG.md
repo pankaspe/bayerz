@@ -4,6 +4,23 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.17] - 2026-12-28
+
+### Added
+- **Canon's lens corrections** (CR2 and CR3): distortion and darker corners are undone as the camera did for its own JPEG, by the Lens row. The maker
+  note holds the curves for EF, EF-S, EF-M and RF lenses, and which corrections were on, by how much (0x4015, worked out on the cameras' JPEGs). On an EOS R100 at 18 mm points
+  were 38 px off (median) and are 1 px off; R50 V 17 to 2, 80D 6.5 to 1.1, M50 16 to 0.9. The RF lenses made to be corrected keep the camera's framing.
+- **PowerShots**: the distortion of those that write CR3, and of the CR2s from the G16, S120 and G1 X Mark II on (G5 X 22 px to 0.5, SX60 6.6 to 0.2).
+
+### Changed
+- Canon photos already edited can look a little different: straighter, with brighter corners. The Lens row turns both off.
+
+### Notes
+- With the camera's own Distortion correction off, the distortion is left, as in the JPEG; so for the corners' light. Of 200 EOS samples 52 have a distortion to undo and 127 a falloff; the others had it off, or record nothing.
+- Left near the corners, up to 1.5 % of the radius: G7 X Mark III, G9 X Mark II, G1 X Mark III at the wide end (bug log). Still uncorrected: PowerShots before the G16.
+- Graphics card and processor within three 8-bit steps, on a handful of samples, on five files. Not tried live, nor on the laptop.
+- To cover at the close of 0.15.0: what 0.14.16 left; fuzzing of the new field (`canon_lens`) at 1M.
+
 ## [0.14.16] - 2026-12-28
 
 ### Fixed

@@ -358,6 +358,7 @@ fn canonFinished(gpa: Allocator, pixels: Allocator, decoded: SensorImage, m: Met
         balanced(&image.color, .{ b[0] / b[1], 1, b[2] / b[1] });
     }
     image.orientation = orientationOf(m.exif);
+    image.lens = canon.lens(m, image.crop, small);
     return image;
 }
 
