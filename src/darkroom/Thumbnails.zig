@@ -707,7 +707,7 @@ pub fn progress(th: *const Thumbnails) struct { done: usize, of: usize } {
 pub fn busy(th: *Thumbnails) bool {
     if (th.lane.busy()) return true;
     for (th.larges.items) |l| if (l.wanted and l.needed()) return true;
-    for (th.folder.items) |e| if (!e.done(th.camera_only) and !e.unknown and !e.camera_failed and !e.render_failed) return true;
+    for (th.folder.items) |e| if (!e.done(th.camera_only)) return true;
     return false;
 }
 

@@ -80,3 +80,26 @@ test "fringes end cleanly when allocations fail" {
         }
     }.run, .{img});
 }
+
+test "the least contrast that counts is over a stop, and any width of neighbourhood reads alike" {
+    // `pixel` stops at a stop of contrast without reading it out.
+    for ([_]fringe.Level{ .low, .high }) |level| try testing.expect(fringe.Push.init(level, 9, 9, false).?.edge_from > 1);
+    // A dark dot anywhere in the neighbourhood of a purple pixel greys it; just outside, no.
+    for ([_]bool{ false, true }) |half| for ([_]fringe.Level{ .low, .high }) |level| {
+        const r: i32 = @intCast(fringe.Push.init(level, 31, 31, half).?.radius);
+        var dy: i32 = -r - 1;
+        while (dy <= r + 1) : (dy += 1) {
+            var dx: i32 = -r - 1;
+            while (dx <= r + 1) : (dx += 1) {
+                if (dx == 0 and dy == 0) continue;
+                var img = try core.Image.init(gpa, 31, 31);
+                defer img.deinit(gpa);
+                @memset(img.pixels, purple);
+                img.pixels[@intCast((15 + dy) * 31 + 15 + dx)] = .{ 0.001, 0.001, 0.001, 1 };
+                try fringe.apply(gpa, testing.io, img, level, half);
+                const inside = @abs(dx) <= r and @abs(dy) <= r;
+                try testing.expectEqual(inside, chroma(img.pixels[15 * 31 + 15]) < 0.9 * chroma(purple));
+            }
+        }
+    };
+}

@@ -141,3 +141,40 @@ test "the corner's icons pick the scope; a waveform, parade or vectorscope is an
     try frames(&ui, &s, now);
     try testing.expectEqual(@as(usize, 0), images(&ui));
 }
+
+test "a trace is drawn at its size on the screen, even counts evenly" {
+    // Any number of pixels over the cells: even cells stay even, and nothing is lost at an edge.
+    const flat: [256]f32 = @splat(200);
+    for ([_]usize{ 1, 97, 128, 255, 256, 292, 584 }) |of| for (0..of) |i| {
+        try testing.expectApproxEqAbs(@as(f32, 200), scopes.blended(&flat, 1, flat.len, i, of), 1e-3);
+    };
+    // One lit cell keeps its weight wherever it falls among the pixels (stretched whole, up to 42 % off).
+    for ([_]usize{ 20, 21, 22, 23, 24 }) |lit| {
+        var one: [64]f32 = @splat(0);
+        one[lit] = 100;
+        var lit_sum: f32 = 0;
+        for (0..90) |i| lit_sum += scopes.blended(&one, 1, one.len, i, 90);
+        try testing.expectApproxEqRel(@as(f32, 100.0 * 90.0 / 64.0), lit_sum, 0.15);
+    }
+
+    const fonts = try Fonts.init();
+    var ui: Ui = .init(testing.allocator, .{ .regular = &fonts.regular, .semibold = &fonts.semibold }, try .fromLogical(400, 300, .one), .{});
+    defer ui.deinit();
+    const d = try testing.allocator.create(Data);
+    defer testing.allocator.destroy(d);
+    // A width that gives some columns one pixel and others two.
+    var words: [907]u32 = @splat(0x808080);
+    d.count(&words, 907, 1);
+    var s: Scene = .{ .kind = .waveform, .data = d };
+    try frames(&ui, &s, 0);
+    var seen = false;
+    for (ui.packet()) |c| if (c == .image) {
+        seen = true;
+        const im = c.image;
+        try testing.expectEqual(@as(i64, im.box.x1 - im.box.x0), im.width);
+        try testing.expectEqual(@as(i64, im.box.y1 - im.box.y0), im.height);
+        // Every column of an even grey alike.
+        for (0..im.height) |y| for (1..im.width) |x| try testing.expectEqual(im.pixels[y * im.width], im.pixels[y * im.width + x]);
+    };
+    try testing.expect(seen);
+}

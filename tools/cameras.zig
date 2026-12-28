@@ -315,7 +315,7 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
         \\  one LibRaw reads. Small files (Canon's sRAW and mRAW, Sony's M and S, Nikon's small raw) hold finished
         \\  pixels, which each program scales in its own way: those were developed beside the full-size photo.
         \\- **Verified, but not every kind of its files opens**: as above, but the camera can also write a
-        \\  kind of RAW Bayerz does not read yet (Nikon's High Efficiency, Sony's newest compressed files).
+        \\  kind of RAW Bayerz does not read yet (Nikon's High Efficiency, covered by patents, or Sony's newest compressed files).
         \\- **Opens, not verified**: photos open and develop, but the values read were not found identical to
         \\  another program's.
         \\- **Not supported**: the photo does not open, or cannot be developed. Its tab says why, and offers to report the camera.

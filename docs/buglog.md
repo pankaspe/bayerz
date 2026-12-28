@@ -58,10 +58,6 @@ Debug tests, safe tests and memcheck run together (load 20, 12 of 15 GB of memor
 run ended with 1 of 1501 tests failed and no name in its log. Run again alone, debug and safe: all passed. Cause not known. Run the
 gates one at a time (`-j2`), and keep the whole log.
 
-### CR3: the middle preview read four bytes late (2026-12-25, found and fixed before 0.14.8)
-The size of the PRVW box's JPEG is one word before it, not two as in THMB. Found by the test on a made file; on real ones the preview was
-only missing.
-
 ### Canon compacts: lens distortion not corrected (2026-12-25, 0.14.5, raw)
 Adobe's DNGs of the PowerShot G15, G1 X, G3 X, G5 X, G7 X, G9 X, S95, S100, S110, SX50 and SX60 carry a WarpRectilinear,
 but its numbers are Adobe's own table: nothing in the maker note was found to give them. The photos open with the wide
@@ -75,11 +71,6 @@ sample by sample.
 ### Canon white levels: the 40D is lowered by hand (2026-12-25, 0.14.5, raw)
 Adobe's white is 16100 from ISO 200, but a file at ISO 200 clips at 13825. The database has 13600 (12600 at 160, 320…).
 The 7D, 450D and others follow the file's own white when it is lower. To check with more clipped files.
-
-### `open_uri` lets the portal go at its first reply (2026-12-24, 0.13.9, platform)
-From the review, not seen: `platform/dbus/open_uri.zig` closes its connection right after the portal's
-first answer. Where the desktop must first ask which program opens the address, the portal may drop
-the request with its caller. To try on a desktop with no default browser.
 
 ### The window's own program has no tests (2026-12-23, 0.13.0 close, darkroom)
 `App` in `darkroom/app.zig` is made only by its `run`, with its lanes, pool, developer and
@@ -96,14 +87,6 @@ tile by tile, each pixel on its own, so a blur of what is under a float needs a 
 own over the finished frame. Since 0.12.19 the grid is not even built under the open viewer
 (it slowed it); it only shows while the photo grows or shrinks. To do if the author wants it:
 a backdrop pass in the renderer.
-
-### `Thumbnails.busy` misses a re-look of a photo whose camera preview failed (2026-12-19, 0.12.10, library)
-Writing the rating test: after `changed(path)` on a photo whose camera preview had failed
-(the synthetic ORF has none), `busy()` returned false while the photo still waited to be looked
-at again (`!camera_failed` in its condition), so a loop "until not busy" stopped early. The
-window calls `step` every frame, so the look still happens there; only code that waits on
-`busy()` (tests, a PNG render) is affected. The test steps until the entry is looked at. To
-do if it matters: count `!looked` entries as busy whatever their camera preview.
 
 ### Some clicks in the Library take 0.3-1 s to show (2026-12-18, 0.12.4, library)
 The author's first live test (`--timings`, `fotografia/test`, thumbnails being made) logged
@@ -157,6 +140,10 @@ fringe on by default), 29 % of the CPU develop. Its changelog measured the GPU o
 and the estimate on the CPU (~21 ms). The CPU is the fallback (the laptop's UHD 620 renders
 ≈ CPU): worth a look at the CA kernel's CPU path (threads? a per-pixel search?) before the
 laptop's next round. To do: profile `develop` stage by stage on the CPU (`perf`).
+
+0.14.16 (2026-12-28), stage by stage on two OM-1 photos (Ryzen 7 5700G): reading the shift 7-11 ms, correcting it 68 (only when there is one), purple fringe 79-111,
+so ≈ 160 ms at most, not 275. The fringe now reads its neighbourhoods by vectors and takes logarithms only near an edge: 55-87 ms, same picture to the bit. What is
+left is mostly memory (planes of 80 MB made and copied): copying them on every core gained nothing. Next, if it matters: bands that keep only the rows they need.
 
 ### Adobe's converter skips Panasonic's distortion on the newer bodies (2026-12-17, 0.11.48, raw)
 On the GH5 Mark II, GH6, GH7, G9 Mark II and S5 files the DNG converter 19.0 writes an identity
@@ -499,17 +486,6 @@ Twice the equalizer's: each pixel goes through AgX's curve (for the zone brightn
 Oklab there and back. If the CPU path matters (laptop without Vulkan), a table of the
 brightness by luminance (one entry per 1/64 stop) would take the curve out.
 
-### Faint dark vertical lines over the darkroom's fitted preview (seen 0.11.15)
-
-2026-12-10, darkroom, `--png-plain` of OM-1 `_C090003` (dim dusk, dark forest) at Fit 17 %:
-thin darker vertical lines every few pixels across the whole photo, most visible in the dark
-sky and forest. Present without any adjustment (a fresh copy, no sidecar), so not the colour
-equalizer's. `render --size 907` of the same file (about the preview's size) shows none. Lead:
-the preview path at a small scale (superpixels, then `scale` and the display kernel to the
-viewport) rather than the develop; compare the preview's developed image with the render at
-the same size, then the display step. Not looked into yet; ask the author whether the window
-shows it too.
-
 ### The colour equalizer's nodes are fixed slots (0.11.15, by design)
 
 Six per curve in the parameters (`saturation_1` … `saturation_6`, each with `_at` and
@@ -595,21 +571,6 @@ max-of-block instead of the mean.
 - **To do**: if it does not, run the full chain for previews too (234 ms instead of 56 ms,
   only when a denoise slider moves: the base is kept).
 
-### A view at half size or less is denoised with no margin (0.11.3)
-- **Seen**: 2026-12-05, 0.11.3, by reading the code: a view shown at half size or less
-  (superpixels) develops its area with no margin, so its edges are denoised from mirrored
-  sites, a little less than inside (the darkroom's whole-photo view is the whole: no edge).
-  A part of a zoomed-out view then differs from the whole within ~30 px of its edge.
-- **To do**: an even margin for superpixel views too (the scale step then cuts the area).
-
-
-### The scope and the clipped shares count the mask view (0.11.2)
-- **Seen**: 2026-12-05, 0.11.2: while a mask is shown over the photo, the histogram and the
-  bar's clipped shares are those of the grey-and-yellow view (shadows 0.95 % on
-  `_6140057.ORF`, from 0.04 %), not of the photo. The clipping marks are hidden meanwhile.
-- **To do**: keep the scope and shares of the last develop without the mask while one is
-  shown, or say "mask" over the scope.
-
 ### A hue range speckles on a noisy sky (0.11.2)
 - **Seen**: 2026-12-05, 0.11.2: `exposure:sky` by hue alone on `_6140057.ORF` (ISO 200,
   dark blue sky) leaves pixels in and out at random: the noise moves their hue across the
@@ -624,33 +585,6 @@ max-of-block instead of the mean.
   file that cannot be read leaves `exposure.ev` out, with a note.
 - **To do**: carry the baseline exposure in the facts the helper already reads cheaply
   (`bz_describe.Facts`, 3 ms), and read that instead.
-
-### The GPU's locks spin while another thread holds them (0.11.0 review)
-- **Seen**: 2026-12-05, the review at the 0.11.0 close: `gpu.Context.Locks.hold` spins and
-  yields. `transfer` is held for a whole upload or download (fences included), so the
-  interface's thread switching photos (`Developer.show`) while a lane uploads a 20 MP RAW
-  (40 MB) spins for as long, one core busy. No deadlock (always `transfer` before `queue` or
-  `memory`).
-- **To do**: a futex wait (`std.Io.Mutex` or the like) in place of the spin; time a tab switch
-  during a first open, before and after.
-
-### The sidebar keeps one action a frame (0.11.0 review)
-- **Seen**: 2026-12-05, the review: `Sidebar.action` is one optional, so a Ctrl+Z in the same
-  frame as a click in the History tab loses one; the queue of changes (8) drops any more in
-  one frame. Not seen by hand.
-- **To do**: if ever seen, a small queue of actions as for the changes.
-
-### A tab whose photo fails to be retired when memory runs out (0.11.0 review)
-- **Seen**: 2026-12-05, the review: in `App.service`, `retire` failing for memory halfway
-  through the closed photos leaves one off the map but not freed (a small leak, no crash).
-- **To do**: retire before taking the photo off the map, or reserve the room first.
-
-### Waveform and parade show faint vertical stripes (seen 0.10.17)
-- **Seen**: 2026-12-04, in the PNGs of the scopes: the waveform's 256 columns (the parade's
-  128 a channel) are stretched to the scope's width nearest pixel, so some columns are drawn
-  one pixel wider than their neighbours and the trace looks finely striped.
-- **To do**: if the author minds, draw the image at the box's width in physical pixels
-  (count columns from the box, or blend neighbouring columns when stretching).
 
 ### A module's on/off switch flips late after a pause (seen 0.11.2)
 - **Seen**: 2026-12-05, by the author: an exposure instance with a mask, switched on, then off
@@ -689,13 +623,6 @@ max-of-block instead of the mean.
   not what the log times). One click shown after 1.55 s, unknown which (gpu 9.9 ms, the turn
   itself: it right after a tab shown from warm in 382 ms). `drfit` GPU vs CPU PNG: 14 samples
   differ by up to 78 (the whole window: likely the split line or a mark; not examined).
-
-### `bayerz-sign` says only `FileNotFound` (seen 0.7.0)
-- **Seen**: 2026-11-27, signing 0.7.0: the key had moved to `~/chiave-bayerz/`, and `sign`
-  printed `error: FileNotFound` with no file named; `verify` before signing said the same of
-  the missing `SHA256SUMS.minisig`.
-- **To do**: name the file and what it is (key, file to sign, signature) in each error, with a
-  test per case. Next patch.
 
 ### `test-windows`: "test runner failed to respond" once, then passed (seen 0.9.2)
 - **Seen**: 2026-11-29, 0.9.2: with every module's Windows tests running under Wine at once,
@@ -918,6 +845,94 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### `open_uri` lets the portal go at its first reply (2026-12-24, 0.13.9, platform)
+From the review, not seen: `platform/dbus/open_uri.zig` closes its connection right after the portal's
+first answer. Where the desktop must first ask which program opens the address, the portal may drop
+the request with its caller. To try on a desktop with no default browser.
+**Solved in 0.14.16 (2026-12-28)**: The connection stays open until the next address is asked for, or Bayerz closes. Not tried on a desktop that asks for the program.
+
+### `Thumbnails.busy` misses a re-look of a photo whose camera preview failed (2026-12-19, 0.12.10, library)
+Writing the rating test: after `changed(path)` on a photo whose camera preview had failed
+(the synthetic ORF has none), `busy()` returned false while the photo still waited to be looked
+at again (`!camera_failed` in its condition), so a loop "until not busy" stopped early. The
+window calls `step` every frame, so the look still happens there; only code that waits on
+`busy()` (tests, a PNG render) is affected. The test steps until the entry is looked at. To
+do if it matters: count `!looked` entries as busy whatever their camera preview.
+**Solved in 0.14.16 (2026-12-28)**: An entry is waited for until nothing more is to be made of it; the rating test waits on `busy` again.
+
+### A view at half size or less is denoised with no margin (0.11.3)
+- **Seen**: 2026-12-05, 0.11.3, by reading the code: a view shown at half size or less
+  (superpixels) develops its area with no margin, so its edges are denoised from mirrored
+  sites, a little less than inside (the darkroom's whole-photo view is the whole: no edge).
+  A part of a zoomed-out view then differs from the whole within ~30 px of its edge.
+- **To do**: an even margin for superpixel views too (the scale step then cuts the area).
+**Solved in 0.14.16 (2026-12-28)**: Such views get the margin of the others, on whole cells. Test: a part denoised at half size is the whole's within 1e-5.
+
+### The GPU's locks spin while another thread holds them (0.11.0 review)
+- **Seen**: 2026-12-05, the review at the 0.11.0 close: `gpu.Context.Locks.hold` spins and
+  yields. `transfer` is held for a whole upload or download (fences included), so the
+  interface's thread switching photos (`Developer.show`) while a lane uploads a 20 MP RAW
+  (40 MB) spins for as long, one core busy. No deadlock (always `transfer` before `queue` or
+  `memory`).
+- **To do**: a futex wait (`std.Io.Mutex` or the like) in place of the spin; time a tab switch
+  during a first open, before and after.
+**Solved in 0.14.16 (2026-12-28)**: After 200 tries the wait sleeps 50 µs at a time. Tab switches not timed before and after.
+
+### The sidebar keeps one action a frame (0.11.0 review)
+- **Seen**: 2026-12-05, the review: `Sidebar.action` is one optional, so a Ctrl+Z in the same
+  frame as a click in the History tab loses one; the queue of changes (8) drops any more in
+  one frame. Not seen by hand.
+- **To do**: if ever seen, a small queue of actions as for the changes.
+**Solved in 0.14.16 (2026-12-28)**: A key and a click of one frame have a place each, the key's done first. Two clicks in one frame cannot be.
+
+### A tab whose photo fails to be retired when memory runs out (0.11.0 review)
+- **Seen**: 2026-12-05, the review: in `App.service`, `retire` failing for memory halfway
+  through the closed photos leaves one off the map but not freed (a small leak, no crash).
+- **To do**: retire before taking the photo off the map, or reserve the room first.
+**Solved in 0.14.16 (2026-12-28)**: Room is asked for while the photo is still in the map, so a photo taken off it is always kept or freed.
+
+### Waveform and parade show faint vertical stripes (seen 0.10.17)
+- **Seen**: 2026-12-04, in the PNGs of the scopes: the waveform's 256 columns (the parade's
+  128 a channel) are stretched to the scope's width nearest pixel, so some columns are drawn
+  one pixel wider than their neighbours and the trace looks finely striped.
+- **To do**: if the author minds, draw the image at the box's width in physical pixels
+  (count columns from the box, or blend neighbouring columns when stretching).
+**Solved in 0.14.16 (2026-12-28)**: Two causes. The trace is made at its size on the screen, cells blended by a tent; and each column is weighed by the
+pixels it counted (a view 907 wide gives some columns two samples, others one). Test: an even grey 907 wide gives even columns.
+
+### `bayerz-sign` says only `FileNotFound` (seen 0.7.0)
+- **Seen**: 2026-11-27, signing 0.7.0: the key had moved to `~/chiave-bayerz/`, and `sign`
+  printed `error: FileNotFound` with no file named; `verify` before signing said the same of
+  the missing `SHA256SUMS.minisig`.
+- **To do**: name the file and what it is (key, file to sign, signature) in each error, with a
+  test per case. Next patch.
+**Solved in 0.14.16 (2026-12-28)**: Each file is named with what it is (key, file, signature), with a test.
+
+### Faint dark vertical lines over the darkroom's fitted preview (seen 0.11.15)
+
+2026-12-10, darkroom, `--png-plain` of OM-1 `_C090003` (dim dusk, dark forest) at Fit 17 %:
+thin darker vertical lines every few pixels across the whole photo, most visible in the dark
+sky and forest. Present without any adjustment (a fresh copy, no sidecar), so not the colour
+equalizer's. `render --size 907` of the same file (about the preview's size) shows none. Lead:
+the preview path at a small scale (superpixels, then `scale` and the display kernel to the
+viewport) rather than the develop; compare the preview's developed image with the render at
+the same size, then the display step. Not looked into yet; ask the author whether the window
+shows it too.
+**Gone, cause not found** (2026-12-28, 0.14.15): the same photo, the same command: the darkroom's fitted view and `render --size 907` are the same picture, 0 pixels
+apart, and no column of the sky stands out by more than 0.2 of 255.
+
+### The scope and the clipped shares count the mask view (0.11.2)
+- **Seen**: 2026-12-05, 0.11.2: while a mask is shown over the photo, the histogram and the
+  bar's clipped shares are those of the grey-and-yellow view (shadows 0.95 % on
+  `_6140057.ORF`, from 0.04 %), not of the photo. The clipping marks are hidden meanwhile.
+- **To do**: keep the scope and shares of the last develop without the mask while one is
+  shown, or say "mask" over the scope.
+**Solved in 0.11.41** (the scopes keep the photo's while a mask is shown); left here by mistake until 2026-12-28.
+
+### CR3: the middle preview read four bytes late (2026-12-25, found and fixed before 0.14.8)
+The size of the PRVW box's JPEG is one word before it, not two as in THMB. Found by the test on a made file; on real ones the preview was
+only missing.
 
 ### Lateral aberration: a lens past 6 sites is left as it is (2026-12-26, 0.14.11, kernels)
 `chromatic.max_shift` is 6: a model asking for more is taken for a misreading. The X-T3's sample reads 5.997, and its camera says 6.1 at the corner: a

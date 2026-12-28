@@ -279,6 +279,8 @@ pub const Sidebar = struct {
     photo: [2]u32 = .{ 0, 0 },
     /// What the History tab, or a key of the edit, asked this frame.
     action: ?history.Action = null,
+    /// What a key of the same frame asks, done first.
+    key_action: ?history.Action = null,
     history: history.State = .{},
     /// The instance whose mask the panel showed in the last frame: the bar's tools
     /// draw its shapes.
@@ -841,9 +843,11 @@ pub const Sidebar = struct {
             try s.askMask(doc, ask);
             ui.requestFrame();
         }
-        const a = s.action orelse return;
-        s.action = null;
-        try history.apply(&s.history, doc, clip, a);
+        for ([_]*?history.Action{ &s.key_action, &s.action }) |asked| {
+            const a = asked.* orelse continue;
+            asked.* = null;
+            try history.apply(&s.history, doc, clip, a);
+        }
     }
 
     /// What `ask` wants of the named masks, on `doc`. A change the edit refuses is dropped.
@@ -882,7 +886,7 @@ pub const Sidebar = struct {
     /// the sidebar is shown or not;
     /// `apply` does what they ask.
     pub fn keys(s: *Sidebar, ui: *Ui) void {
-        history.keys(ui, &s.action);
+        history.keys(ui, &s.key_action);
         maskKey(ui, s);
         layerKeys(ui, s);
         toolKeys(ui, s);

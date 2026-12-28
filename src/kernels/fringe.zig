@@ -6,6 +6,7 @@
 //! light) is kept, and so is the blue of a sky, which lies outside the fringe's hues.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const core = @import("bz_core");
 const mask = @import("mask.zig");
 const Allocator = std.mem.Allocator;
@@ -21,7 +22,7 @@ pub const Level = enum(u8) {
 pub const reach = 4;
 
 pub const Mode = enum(u32) {
-    /// Each pixel's luminance, in stops, into the plane.
+    /// Each pixel's luminance, off zero, into the plane.
     luminance,
     /// The fringes greyed, in the picture.
     fix,
@@ -82,11 +83,49 @@ inline fn smooth(from: f32, full: f32, x: f32) f32 {
     return t * t * (3 - 2 * t);
 }
 
+/// The smallest and the largest of `l` over columns `x0` to `x1`, rows `y0` to `y1`.
+inline fn extremes(l: anytype, w: u32, x0: u32, x1: u32, y0: u32, y1: u32) [2]f32 {
+    if (comptime !builtin.cpu.arch.isSpirV()) {
+        // A whole neighbourhood's row is covered by two vectors, one on the other in part.
+        switch (x1 - x0 + 1) {
+            inline 5, 7, 9 => |n| return extremesOf(if (n == 9) 8 else 4, n, l.v, w, x0, y0, y1),
+            else => {},
+        }
+    }
+    var lo: f32 = std.math.inf(f32);
+    var hi: f32 = -std.math.inf(f32);
+    var y = y0;
+    while (y <= y1) : (y += 1) {
+        var x = x0;
+        while (x <= x1) : (x += 1) {
+            const s = l.v[y * w + x];
+            lo = @min(lo, s);
+            hi = @max(hi, s);
+        }
+    }
+    return .{ lo, hi };
+}
+
+inline fn extremesOf(comptime lanes: comptime_int, comptime n: comptime_int, v: []const f32, w: u32, x0: u32, y0: u32, y1: u32) [2]f32 {
+    const V = @Vector(lanes, f32);
+    var lo: V = @splat(std.math.inf(f32));
+    var hi: V = @splat(-std.math.inf(f32));
+    var y = y0;
+    while (y <= y1) : (y += 1) {
+        const row = v[y * w + x0 ..][0..n];
+        const a: V = row[0..lanes].*;
+        const b: V = row[n - lanes ..][0..lanes].*;
+        lo = @min(lo, @min(a, b));
+        hi = @max(hi, @max(a, b));
+    }
+    return .{ @reduce(.Min, lo), @reduce(.Max, hi) };
+}
+
 /// Pixel `i` of the pass `p` (a pointer to a `Push`): `pic` the picture, `l` the plane of
 /// luminances.
 pub inline fn pixel(p: anytype, pic: anytype, l: anytype, i: u32) void {
     if (p.mode == @backingInt(Mode.luminance)) {
-        l.v[i] = std.math.log2(@max(luminanceOf(pic.v[i]), 1e-4));
+        l.v[i] = @max(luminanceOf(pic.v[i]), 1e-4);
         return;
     }
     const v = pic.v[i];
@@ -111,18 +150,11 @@ pub inline fn pixel(p: anytype, pic: anytype, l: anytype, i: u32) void {
     const x1 = if (x + r < w) x + r else w - 1;
     const y0 = if (row >= r) row - r else 0;
     const y1 = if (row + r < h) row + r else h - 1;
-    var lo: f32 = std.math.inf(f32);
-    var hi: f32 = -std.math.inf(f32);
-    var yy = y0;
-    while (yy <= y1) : (yy += 1) {
-        var xx = x0;
-        while (xx <= x1) : (xx += 1) {
-            const s = l.v[yy * w + xx];
-            lo = @min(lo, s);
-            hi = @max(hi, s);
-        }
-    }
-    const near = smooth(p.edge_from, p.edge_full, hi - lo);
+    const ends = extremes(l, w, x0, x1, y0, y1);
+    // Within a stop: no edge at any level, and no logarithm to take.
+    if (!(ends[1] > 2 * ends[0])) return;
+    const stops = std.math.log2(ends[1]) - std.math.log2(ends[0]);
+    const near = smooth(p.edge_from, p.edge_full, stops);
     const amount = p.strength * in_hue * near * smooth(0.05, 0.15, chroma);
     if (!(amount > 0)) return;
     const keep = 1 - amount;
@@ -139,19 +171,26 @@ pub fn apply(gpa: Allocator, io: std.Io, image: core.Image, level: Level, half: 
     const l = try gpa.alloc(f32, image.pixels.len);
     defer gpa.free(l);
     const Ctx = struct {
+        const Ctx = @This();
+
         push: Push,
         pic: Pixels,
         l: Plane,
 
-        fn rows(c: *const @This(), begin: usize, end: usize) void {
-            const w = c.push.width;
-            for (begin..end) |row| for (0..w) |col| pixel(&c.push, c.pic, c.l, @intCast(row * w + col));
+        /// The pass known when compiling, so no pixel asks which it is.
+        fn Rows(comptime mode: Mode) type {
+            return struct {
+                fn run(c: *const Ctx, begin: usize, end: usize) void {
+                    const p = c.push.with(mode);
+                    for (begin..end) |row| for (0..p.width) |col| pixel(&p, c.pic, c.l, @intCast(row * p.width + col));
+                }
+            };
         }
     };
     const grain = core.parallel.suggestGrain(core.parallel.cpuCount(), push.height, 16);
     inline for (.{ Mode.luminance, Mode.fix }) |mode| {
-        var ctx: Ctx = .{ .push = push.with(mode), .pic = .{ .v = image.pixels }, .l = .{ .v = l } };
-        try core.parallel.forRange(io, push.height, grain, &ctx, Ctx.rows);
+        var ctx: Ctx = .{ .push = push, .pic = .{ .v = image.pixels }, .l = .{ .v = l } };
+        try core.parallel.forRange(io, push.height, grain, &ctx, Ctx.Rows(mode).run);
     }
 }
 

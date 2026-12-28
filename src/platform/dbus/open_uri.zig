@@ -7,6 +7,7 @@ const Allocator = std.mem.Allocator;
 const wire = @import("wire.zig");
 const address = @import("address.zig");
 const Value = wire.Value;
+const Connection = if (builtin.os.tag == .linux) @import("Connection.zig") else void;
 
 /// The `OpenURI` call for `uri`, no window named and no options.
 pub fn openMessage(arena: Allocator, uri: []const u8) Allocator.Error!wire.Outgoing {
@@ -25,27 +26,29 @@ pub fn openMessage(arena: Allocator, uri: []const u8) Allocator.Error!wire.Outgo
     };
 }
 
-pub const Opened = enum {
-    opened,
-    /// The desktop has no portal that opens addresses.
-    none,
-    /// Asked; no answer yet (the portal may be starting).
-    asked,
+/// An address asked for.
+pub const Asked = struct {
+    /// Null when the desktop has no portal that opens addresses. Else to be kept (then
+    /// `deinit`ed) for as long as the user may be choosing the program: the portal's first
+    /// answer only says it heard, and it may drop a request whose caller leaves the bus.
+    connection: ?Connection,
 };
 
-/// Asks the desktop to open `uri`, waiting a moment for its answer.
+/// Asks the desktop to open `uri`, waiting a moment for its answer (a portal still starting
+/// may give none yet).
 pub const open = if (builtin.os.tag == .linux) openOn else void;
 
-fn openOn(gpa: Allocator, socket: address.Socket, uri: []const u8) !Opened {
-    const Connection = @import("Connection.zig");
+fn openOn(gpa: Allocator, socket: address.Socket, uri: []const u8) !Asked {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     var c = try Connection.open(gpa, socket, 2_000);
-    defer c.deinit();
+    errdefer c.deinit();
     var reply = c.call(try openMessage(arena_state.allocator(), uri), 1_500) catch |err| switch (err) {
-        error.Timeout => return .asked,
+        error.Timeout => return .{ .connection = c },
         else => return err,
     };
     defer reply.deinit();
-    return if (reply.message.type == .@"error") .none else .opened;
+    if (reply.message.type != .@"error") return .{ .connection = c };
+    c.deinit();
+    return .{ .connection = null };
 }

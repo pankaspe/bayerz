@@ -147,7 +147,7 @@ fn yieldToFrame(r: *Recording) Context.Error!void {
     // By the clock; by the count of pauses where there is none.
     const t1 = monotonic();
     var n: u32 = 0;
-    while (c.locks.frame.waits() and monotonic() -| t1 < max_wait_ns and n < max_wait_ns / pause_ns) : (n += 1) pause();
+    while (c.locks.frame.waits() and monotonic() -| t1 < max_wait_ns and n < max_wait_ns / pause_ns) : (n += 1) Context.nap(pause_ns);
 }
 
 /// Every batch sent is done.
@@ -157,18 +157,6 @@ fn awaitSent(r: *Recording) Context.Error!void {
         _ = try vk.check(c.device.commands.waitForFences(c.device.handle, 1, @ptrCast(&f), .true, std.math.maxInt(u64)));
         p.* = false;
     };
-}
-
-fn pause() void {
-    switch (builtin.os.tag) {
-        .linux => _ = std.os.linux.nanosleep(&.{ .sec = 0, .nsec = pause_ns }, null),
-        .windows => {
-            // Relative, in 100 ns units; the system rounds it up to its timer's tick.
-            const interval: std.os.windows.LARGE_INTEGER = -@as(i64, pause_ns / 100);
-            _ = std.os.windows.ntdll.NtDelayExecution(.FALSE, &interval);
-        },
-        else => std.Thread.yield() catch {},
-    }
 }
 
 fn monotonic() u64 {

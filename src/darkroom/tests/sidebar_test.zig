@@ -2934,3 +2934,26 @@ test "how the photo was taken stands under the scope on every tab" {
         try testing.expect(d.shows("ISO 200") and d.shows("1/640 s") and d.shows("OM-1 · OLYMPUS M.12-100mm F4.0"));
     }
 }
+
+test "a key and a click of the same frame are both done, the key first" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var doc = try Document.open(testing.allocator, testing.io, tmp.dir, "shot.orf");
+    defer doc.deinit();
+    const regular: font.Font = try .init(font.plex.regular);
+    const semibold: font.Font = try .init(font.plex.semibold);
+    var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
+    defer d.ui.deinit();
+    try d.run();
+    try doc.change("exposure.ev", "1");
+    try doc.change("exposure.ev", "2");
+    d.scene.side.key_action = .undo;
+    d.scene.side.action = .{ .pin = null };
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expectEqual(null, d.scene.side.key_action);
+    try testing.expectEqual(null, d.scene.side.action);
+    // The point pinned is the one undone to.
+    try testing.expectEqual(1, doc.edit.find(.exposure, "").?.params.exposure.ev);
+    try testing.expectEqual(1, doc.sidecar.active().snapshots.items.len);
+}

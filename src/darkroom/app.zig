@@ -38,6 +38,7 @@
 //! is, while the RAW is read again.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const core = @import("bz_core");
 const font = @import("bz_font");
 const codec = @import("bz_codec");
@@ -1523,6 +1524,9 @@ const App = struct {
     developing: Lane(Developing),
     /// Photos whose tab closed while a develop of theirs ran: freed when it ends.
     retired: std.ArrayList(*Photo) = .empty,
+    /// The last address asked of the portal: it may drop a request whose caller has gone while
+    /// the user is still choosing the program.
+    browsing: ?dbus.Connection = null,
     /// A develop failed: the program ends.
     develop_failed: ?anyerror = null,
     library: Library,
@@ -1726,6 +1730,7 @@ const App = struct {
         app.report.deinit();
         app.gpa.free(app.cards_shown);
         app.gpa.free(app.cards);
+        if (comptime builtin.os.tag == .linux) if (app.browsing) |*c| c.deinit();
         for (app.retired.items) |p| p.destroy();
         app.retired.deinit(app.gpa);
         for (app.pending.items) |p| app.gpa.free(p.path);
@@ -1959,11 +1964,14 @@ const App = struct {
     /// `url` opened in the browser; false when the desktop cannot.
     fn browse(app: *App, url: []const u8) bool {
         const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch return false;
-        const opened = dbus.open_uri.open(app.gpa, socket, url) catch |err| {
+        const asked = dbus.open_uri.open(app.gpa, socket, url) catch |err| {
             std.log.warn("browser: {t}", .{err});
             return false;
         };
-        return opened != .none;
+        const connection = asked.connection orelse return false;
+        if (app.browsing) |*c| c.deinit();
+        app.browsing = connection;
+        return true;
     }
 
     /// The report read from the log and shown.
@@ -2482,8 +2490,9 @@ const App = struct {
             },
             .failed => |why| {
                 try app.failures.ensureUnusedCapacity(app.gpa, 1);
+                try app.roomToRetire();
                 // A cold photo's RAW gone meanwhile: its tab says why.
-                if (app.photos.fetchSwapRemove(t.key)) |kv| app.drop(kv.value);
+                if (app.photos.fetchSwapRemove(t.key)) |kv| app.retire(kv.value);
                 app.failures.putAssumeCapacity(t.key, why);
             },
             .out_of_memory => unreachable,
@@ -2567,12 +2576,13 @@ const App = struct {
         app.shell.tabs.activate(bz_ui.shell.library);
     }
 
-    /// Frees `photo`, out of the map, once no develop of it runs.
-    fn retire(app: *App, photo: *Photo) !void {
+    /// Frees `photo`, out of the map, once no develop of it runs. `app.retired` has room for it
+    /// (`roomToRetire`, asked while the photo is still in the map).
+    fn retire(app: *App, photo: *Photo) void {
         // Its edit may have changed: its thumbnail is looked at again (the Library is shown
         // next, and this photo is no longer among the open ones then).
         app.thumbnails.changed(photo.path);
-        if (app.developing.current()) |t| if (t.photo == photo) return app.retired.append(app.gpa, photo);
+        if (app.developing.current()) |t| if (t.photo == photo) return app.retired.appendAssumeCapacity(photo);
         photo.destroy();
     }
 
@@ -2592,9 +2602,10 @@ const App = struct {
         } else null);
         errdefer why.deinit(app.gpa);
         try app.failures.ensureUnusedCapacity(app.gpa, 1);
+        try app.roomToRetire();
         const kv = app.photos.fetchSwapRemove(key) orelse return why.deinit(app.gpa);
         if (app.developed == key) app.developed = null;
-        app.drop(kv.value);
+        app.retire(kv.value);
         if (app.failures.fetchSwapRemove(key)) |old| {
             var f = old.value;
             f.deinit(app.gpa);
@@ -2603,9 +2614,8 @@ const App = struct {
         app.titled = null;
     }
 
-    /// `retire`, the photo leaked rather than freed under a running develop when memory fails.
-    fn drop(app: *App, photo: *Photo) void {
-        app.retire(photo) catch std.log.err("{s}: not freed (out of memory)", .{photo.name});
+    fn roomToRetire(app: *App) Allocator.Error!void {
+        return app.retired.ensureUnusedCapacity(app.gpa, 1);
     }
 
     /// The photo whose develop is running, if any.
@@ -2687,7 +2697,8 @@ const App = struct {
     /// and what the lanes finished. True when something changed.
     /// What was the tab `key`'s, its tab closed: its photo, its failure, its opening.
     fn letTabGo(app: *App, key: u64) !void {
-        if (app.photos.fetchSwapRemove(key)) |kv| try app.retire(kv.value);
+        try app.roomToRetire();
+        if (app.photos.fetchSwapRemove(key)) |kv| app.retire(kv.value);
         if (app.failures.fetchSwapRemove(key)) |kv| {
             var f = kv.value;
             f.deinit(app.gpa);

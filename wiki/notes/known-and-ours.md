@@ -51,7 +51,7 @@ published the same thing before us. If we find it, this page will say so.
 ## What it costs, what it gives
 
 Every new camera, every bug and every odd driver is ours to deal with. Some doors stay closed: Nikon's High
-Efficiency files use a patented compression with no public description, and Bayerz does not read them.
+Efficiency files use a compression covered by patents, TicoRAW, and for now Bayerz does not read them.
 
 In return we can change any part and check the whole. When the denoise learnt X-Trans, its core was
 rewritten for both kinds of sensor. We then developed four Bayer photos with the old version and the new

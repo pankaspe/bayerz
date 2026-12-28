@@ -4,6 +4,29 @@ All notable changes to Bayerz are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.16] - 2026-12-28
+
+### Fixed
+- **Raw denoise at the edge of a zoomed-out part**: a view at half size or less was denoised a little less along its edges, for want of the
+  neighbours around it. It now has the margin every other view has, and is the same as in the whole photo.
+- **Waveform and parade** no longer show faint vertical stripes, and the parade no longer leaves some columns out: the trace is made at the size it has
+  on the screen.
+- **Links on desktops that ask which program to use**: Bayerz stays on the bus while the choice is open, where the portal could drop the request.
+- A key and a click in the same frame of the History tab are both done (the click could be lost, or the key).
+- A closed photo is no longer left in memory when memory runs out at that very moment.
+- A thread waiting for the graphics card's transfers sleeps instead of keeping a core busy.
+- `bayerz-sign` names the file it cannot read, and what it is.
+
+### Changed
+- **Purple fringe is quicker on the processor**: 79 to 55 ms and 111 to 87 ms on two 20 MP photos, the same picture to the bit on both.
+- **Nikon's High Efficiency files** stay out for now, since their compression (TicoRAW) is covered by patents: said in the README and the wiki, with what to set
+  on the camera instead.
+
+### Notes
+- The dark vertical lines once seen over the fitted photo are gone: that view and an export of the same size are the same picture, 0 pixels apart.
+- Not tried live: a link on a desktop that asks for the program, the scopes on a fractional scale.
+- To cover at the close of 0.15.0: what 0.14.15 left; tab switches while a photo is being uploaded, on the laptop.
+
 ## [0.14.15] - 2026-12-27
 
 ### Added

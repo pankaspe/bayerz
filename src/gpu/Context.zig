@@ -134,10 +134,24 @@ pub const Locks = struct {
     pub fn hold(m: *std.atomic.Mutex) void {
         var spins: u32 = 0;
         while (!m.tryLock()) : (spins +|= 1) {
-            if (spins < 100) std.atomic.spinLoopHint() else std.Thread.yield() catch {};
+            // Another thread's whole transfer may be under way: no core kept busy for it.
+            if (spins < 100) std.atomic.spinLoopHint() else if (spins < 200) std.Thread.yield() catch {} else nap(50 * std.time.ns_per_us);
         }
     }
 };
+
+/// Leaves the core for about `ns` nanoseconds.
+pub fn nap(comptime ns: u32) void {
+    switch (builtin.os.tag) {
+        .linux => _ = std.os.linux.nanosleep(&.{ .sec = 0, .nsec = ns }, null),
+        .windows => {
+            // Relative, in 100 ns units; the system rounds it up to its timer's tick.
+            const interval: std.os.windows.LARGE_INTEGER = -@as(i64, ns / 100);
+            _ = std.os.windows.ntdll.NtDelayExecution(.FALSE, &interval);
+        },
+        else => std.Thread.yield() catch {},
+    }
+}
 
 /// A frame being made: from the buffer asked for to its recording done, on one thread.
 pub const Frame = struct {

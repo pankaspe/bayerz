@@ -64,12 +64,12 @@ pub fn main(init: std.process.Init) !u8 {
     }
 
     if (std.mem.eql(u8, command, "sign") and (args.len == 4 or args.len == 5)) {
-        const key_text = try cwd.readFileAlloc(io, args[2], gpa, .limited(4096));
+        const key_text = try read(gpa, io, err, "secret key", args[2], 4096) orelse return 1;
         defer {
             std.crypto.secureZero(u8, key_text);
             gpa.free(key_text);
         }
-        const message = try cwd.readFileAlloc(io, args[3], gpa, .limited64(1 << 30));
+        const message = try read(gpa, io, err, "file to sign", args[3], 1 << 30) orelse return 1;
         defer gpa.free(message);
         var pw: Password = .{};
         defer pw.clear();
@@ -97,15 +97,15 @@ pub fn main(init: std.process.Init) !u8 {
     }
 
     if (std.mem.eql(u8, command, "verify") and args.len == 4) {
-        const key_text = try cwd.readFileAlloc(io, args[2], gpa, .limited(4096));
+        const key_text = try read(gpa, io, err, "public key", args[2], 4096) orelse return 1;
         defer gpa.free(key_text);
-        const message = try cwd.readFileAlloc(io, args[3], gpa, .limited64(1 << 30));
+        const message = try read(gpa, io, err, "file to verify", args[3], 1 << 30) orelse return 1;
         defer gpa.free(message);
         const sig_path = try std.fmt.allocPrint(arena, "{s}.minisig", .{args[3]});
-        const sig_text = try cwd.readFileAlloc(io, sig_path, gpa, .limited(minisign.max_signature_file + 1));
+        const sig_text = try read(gpa, io, err, "signature", sig_path, minisign.max_signature_file + 1) orelse return 1;
         defer gpa.free(sig_text);
-        const key = try minisign.PublicKey.fromFile(key_text);
-        const sig = try minisign.Signature.fromFile(sig_text);
+        const key = minisign.PublicKey.fromFile(key_text) catch |e| return refused(err, "public key", args[2], e);
+        const sig = minisign.Signature.fromFile(sig_text) catch |e| return refused(err, "signature", sig_path, e);
         sig.verify(key, message) catch |e| {
             try err.print("bayerz-sign: {s}: {s}\n", .{ args[3], @errorName(e) });
             return 1;
@@ -114,6 +114,24 @@ pub fn main(init: std.process.Init) !u8 {
         return 0;
     }
     return usage(err);
+}
+
+/// The file at `path`, at most `limit` bytes; null when it cannot be read, said on `err` with
+/// what the file is.
+fn read(gpa: std.mem.Allocator, io: std.Io, err: *std.Io.Writer, what: []const u8, path: []const u8, limit: u64) !?[]u8 {
+    return std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited64(limit)) catch |e| {
+        if (e == error.OutOfMemory) return error.OutOfMemory;
+        _ = try refused(err, what, path, e);
+        return null;
+    };
+}
+
+fn refused(err: *std.Io.Writer, what: []const u8, path: []const u8, e: anyerror) !u8 {
+    switch (e) {
+        error.FileNotFound => try err.print("bayerz-sign: no {s} at {s}\n", .{ what, path }),
+        else => try err.print("bayerz-sign: {s} {s}: {s}\n", .{ what, path, @errorName(e) }),
+    }
+    return 1;
 }
 
 fn usage(err: *std.Io.Writer) !u8 {
@@ -183,3 +201,26 @@ const Password = struct {
         std.crypto.secureZero(u8, &p.buf);
     }
 };
+
+test "a file missing, too long or of another kind is named, with what it is" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "long.pub", .data = "0123456789" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+    for ([_]struct { what: []const u8, name: []const u8, says: []const u8 }{
+        .{ .what = "secret key", .name = "gone.key", .says = "bayerz-sign: no secret key at " },
+        .{ .what = "file to sign", .name = "SHA256SUMS", .says = "bayerz-sign: no file to sign at " },
+        .{ .what = "signature", .name = "SHA256SUMS.minisig", .says = "bayerz-sign: no signature at " },
+        .{ .what = "public key", .name = "long.pub", .says = "bayerz-sign: public key " },
+    }) |c| {
+        var said: std.Io.Writer.Allocating = .init(testing.allocator);
+        defer said.deinit();
+        const path = try std.fs.path.join(testing.allocator, &.{ root, c.name });
+        defer testing.allocator.free(path);
+        try testing.expectEqual(null, try read(testing.allocator, testing.io, &said.writer, c.what, path, 4));
+        try testing.expect(std.mem.startsWith(u8, said.written(), c.says));
+        try testing.expect(std.mem.indexOf(u8, said.written(), path) != null);
+    }
+}

@@ -386,13 +386,10 @@ test "a rating is read with the edit, and a sidecar holding only one is no edit"
     try bz_edit.rating.write(gpa, io, tmp.dir, "a.ORF", .rejected);
     e.wanted = null;
     th.changed(a);
-    // Its camera preview failed, so `busy` does not wait for the look: step until it is back.
-    var rounds: usize = 0;
-    while (!e.looked or e.busy) : (rounds += 1) {
-        try testing.expect(rounds < 10_000);
-        _ = try th.step();
-        if (th.lane.busy()) try io.sleep(.fromMilliseconds(1), .awake);
-    }
+    // Its camera preview failed, and it still waits to be looked at.
+    try testing.expect(th.busy());
+    try settle(&th);
+    try testing.expect(e.looked);
     try testing.expectEqual(.rejected, e.shownRating());
     try testing.expect(!e.edited());
 }

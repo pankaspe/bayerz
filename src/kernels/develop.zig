@@ -380,23 +380,24 @@ pub const View = struct {
         const absolute: core.Rect = .{ .x = crop.x + area.x, .y = crop.y + area.y, .width = area.width, .height = area.height };
         // Half the size or less: a superpixel per 2 × 2 cell, far cheaper than the demosaic.
         const half = width * 2 <= spans[0] and height * 2 <= spans[1] and area.width >= 2 and area.height >= 2;
-        // Else the demosaic sees a margin of real neighbours around the area (within the
-        // camera's picture), so the part is the same as in the whole picture.
-        var developed: core.Rect = if (half) absolute else around(absolute, marginOf(image.cfa), crop);
+        // The chain sees a margin of real neighbours around the area (within the camera's
+        // picture), so the part is the same as in the whole picture.
+        var developed: core.Rect = around(absolute, marginOf(image.cfa), crop);
+        // Superpixels stay on the area's own cells.
+        if (half) developed = evenWith(developed, absolute, crop);
         // With a lens that bends the picture, also what the area is read from.
         if (distortionOf(image)) |m| {
             const read = m.reach(area);
             const at: core.Rect = .{ .x = crop.x + read.x, .y = crop.y + read.y, .width = read.width, .height = read.height };
-            const pad: u32 = if (half) lens_reach * 2 else marginOf(image.cfa) + lens_reach;
+            const pad: u32 = marginOf(image.cfa) + lens_reach * @as(u32, if (half) 2 else 1);
             developed = cover(developed, around(at, pad, crop));
-            // Superpixels stay on the area's own cells.
             if (half) developed = evenWith(developed, absolute, crop);
         }
         const size: [2]f32 = .{ @floatFromInt(crop.width), @floatFromInt(crop.height) };
         const inside: core.Rect = .{ .x = developed.x - crop.x, .y = developed.y - crop.y, .width = developed.width, .height = developed.height };
         if (retouch.reach(spots, size, inside)) |read| {
             const at: core.Rect = .{ .x = crop.x + read.x, .y = crop.y + read.y, .width = read.width, .height = read.height };
-            developed = cover(developed, if (half) at else around(at, marginOf(image.cfa), crop));
+            developed = cover(developed, around(at, marginOf(image.cfa), crop));
             if (half) developed = evenWith(developed, absolute, crop);
         }
         return .{ .area = absolute, .developed = developed, .width = width, .height = height, .half = half, .frame = v.frame };
@@ -572,7 +573,7 @@ pub fn marginOf(cfa: ?raw.SensorImage.Cfa) u32 {
 pub const Resolved = struct {
     /// The part of the picture asked for.
     area: core.Rect,
-    /// What is normalised and demosaiced: the area, with a margin when demosaiced in full.
+    /// What is normalised and demosaiced: the area, with a margin.
     developed: core.Rect,
     width: u32,
     height: u32,
@@ -1586,6 +1587,33 @@ test "a smaller view: superpixels at half size or less, the demosaic above" {
         .{ .area = .{ .x = 0, .y = 0, .width = 10, .height = 10 }, .width = 11 },
         .{ .width = crop.width + 1 },
     }) |v| try testing.expectError(error.OutOfBounds, v.resolve(img));
+}
+
+test "a part shown at half its size is the whole's, denoised to its edges" {
+    const gpa = testing.allocator;
+    var img = try texture(gpa, 480, 400);
+    defer img.deinit(gpa);
+    // Noise for the denoise to take out.
+    var prng: std.Random.DefaultPrng = .init(7);
+    for (img.pixels) |*px| px.* +|= prng.random().uintLessThan(u16, 60);
+    const c = img.crop;
+    const w = c.width / 4 * 2;
+    const h = c.height / 4 * 2;
+    const made: Making = .{ .denoise = .{} };
+    var whole = try base(gpa, testing.io, img, .{ .area = .sized(2 * w, 2 * h), .width = w, .height = h }, made);
+    defer whole.deinit(gpa);
+    const at: core.Rect = .{ .x = 180, .y = 140, .width = 80, .height = 60 };
+    const view: View = .{ .area = at, .width = 40, .height = 30 };
+    const r = try view.resolve(img);
+    try testing.expect(r.half and r.developed.x < r.area.x and r.developed.bottom() > r.area.bottom());
+    try testing.expect((r.area.x - r.developed.x) % 2 == 0 and (r.area.y - r.developed.y) % 2 == 0);
+    var part = try base(gpa, testing.io, img, view, made);
+    defer part.deinit(gpa);
+    for (0..30) |y| for (0..40) |x| {
+        const want: [4]f32 = whole.pixels[(y + 70) * whole.width + x + 90];
+        const got: [4]f32 = part.pixels[y * part.width + x];
+        for (want, got) |a, b| try testing.expectApproxEqAbs(a, b, 1e-5);
+    };
 }
 
 test "base then finish is develop, and finish leaves the base as it was" {

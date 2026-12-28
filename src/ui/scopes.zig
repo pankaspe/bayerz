@@ -196,7 +196,7 @@ fn paintScope(v: *const Paint, p: *Painter, a: Rect) Allocator.Error!void {
         },
         .waveform => {
             try levelLines(p, a, v.grid);
-            if (v.data) |d| try density(p, a, wave_columns, levels, d.waveform, &.{v.trace & 0xffffff});
+            if (v.data) |d| try trace(p, a, wave_columns, d.waveform, v.trace & 0xffffff);
         },
         .parade => {
             const gap: f32 = 3;
@@ -205,7 +205,7 @@ fn paintScope(v: *const Paint, p: *Painter, a: Rect) Allocator.Error!void {
                 const x = a.x + @as(f32, @floatFromInt(c)) * (w + gap);
                 const part: Rect = .{ .x = x, .y = a.y, .w = w, .h = a.h };
                 try levelLines(p, part, v.grid);
-                if (v.data) |d| try density(p, part, parade_columns, levels, &d.parade[c], &.{channel_colors[c]});
+                if (v.data) |d| try trace(p, part, parade_columns, &d.parade[c], channel_colors[c]);
             }
         },
         .vectorscope => try paintVector(v, p, a),
@@ -220,10 +220,73 @@ fn levelLines(p: *Painter, a: Rect, color: u32) Allocator.Error!void {
     }
 }
 
-/// Counts as an image over `a`, row 0 at the bottom: each cell `colors` (one per cell, or one
-/// for all, row 0 at the top) as bright as it is full, on a log scale so a few pixels still show.
+/// Counts as an image of `color` over `a`, row 0 at the bottom, made at the size it has on the
+/// screen: cells stretched whole would be some a pixel wider than others, and stripe the trace.
+fn trace(p: *Painter, a: Rect, comptime cols: usize, counts: *const [levels][cols]u32, color: u32) Allocator.Error!void {
+    // Each column by the pixels it counted: a width no multiple of the columns gives some more.
+    var totals: [cols]u32 = @splat(0);
+    for (counts) |row| for (&totals, row) |*t, n| {
+        t.* += n;
+    };
+    const fullest: f32 = @floatFromInt(std.mem.max(u32, &totals));
+    var peak: f32 = 0;
+    for (counts) |row| for (row, totals) |n, t| {
+        if (n > 0) peak = @max(peak, evened(n, t, fullest));
+    };
+    if (peak == 0) return;
+    const s = p.ui.geometry.scale.factor();
+    const width = sidePixels(a.x, a.w, s);
+    const height = sidePixels(a.y, a.h, s);
+    if (width == 0 or height == 0) return;
+    const arena = p.ui.arena();
+    const top = @log(1 + peak);
+    const across = try arena.alloc(f32, levels * width);
+    for (0..levels) |r| {
+        var cells: [cols]f32 = undefined;
+        for (&cells, counts[levels - 1 - r], totals) |*c, n, t| c.* = if (n == 0) 0 else @floatFromInt(alphaOf(@log(1 + evened(n, t, fullest)) / top));
+        for (0..width) |x| across[r * width + x] = blended(&cells, 1, cols, x, width);
+    }
+    const px = try arena.alloc(u32, width * height);
+    for (0..height) |y| for (0..width) |x| {
+        const alpha: u32 = @intFromFloat(@round(blended(across[x..], width, levels, y, height)));
+        px[y * width + x] = if (alpha == 0) 0 else alpha << 24 | color;
+    };
+    try p.image(a, width, height, px);
+}
+
+/// `n` of a column that counted `total`, as if it had counted `fullest`.
+fn evened(n: u32, total: u32, fullest: f32) f32 {
+    return @as(f32, @floatFromInt(n)) * (fullest / @as(f32, @floatFromInt(total)));
+}
+
+/// The pixels a side of `length` from `at` covers at scale `s`, as boxes are snapped.
+fn sidePixels(at: f32, length: f32, s: f32) u32 {
+    return @intFromFloat(std.math.clamp(@round((at + length) * s) - @round(at * s), 0, 8192));
+}
+
+/// Pixel `i` of `of` over `n` cells (one every `stride` of `cells`): the cells about its middle,
+/// weighed by a tent as wide as a cell or a pixel, the wider.
+pub fn blended(cells: []const f32, stride: usize, n: usize, i: usize, of: usize) f32 {
+    const step = @as(f32, @floatFromInt(n)) / @as(f32, @floatFromInt(of));
+    const reach = @max(1, step);
+    const at = (@as(f32, @floatFromInt(i)) + 0.5) * step - 0.5;
+    const last: f32 = @floatFromInt(n - 1);
+    var k: usize = @intFromFloat(@max(0, @ceil(at - reach)));
+    const end: usize = @intFromFloat(@min(last, @floor(at + reach)));
+    var sum: f32 = 0;
+    var weights: f32 = 0;
+    while (k <= end) : (k += 1) {
+        const w = reach - @abs(@as(f32, @floatFromInt(k)) - at);
+        sum += w * cells[k * stride];
+        weights += w;
+    }
+    return if (weights > 0) sum / weights else 0;
+}
+
+/// Counts as an image over `a`, row 0 at the bottom: each cell its own of `colors` (row 0 at the
+/// top) as bright as it is full, on a log scale so a few pixels still show.
 fn density(p: *Painter, a: Rect, comptime cols: usize, comptime rows: usize, counts: *const [rows][cols]u32, colors: []const u32) Allocator.Error!void {
-    std.debug.assert(colors.len == 1 or colors.len == cols * rows);
+    std.debug.assert(colors.len == cols * rows);
     var peak: u32 = 0;
     for (counts) |row| for (row) |c| {
         peak = @max(peak, c);
@@ -234,8 +297,7 @@ fn density(p: *Painter, a: Rect, comptime cols: usize, comptime rows: usize, cou
     for (0..rows) |r| for (0..cols) |c| {
         const n = counts[rows - 1 - r][c];
         const i = r * cols + c;
-        const color = if (colors.len == 1) colors[0] else colors[i];
-        px[i] = if (n == 0) 0 else alphaOf(@log(1 + @as(f32, @floatFromInt(n))) / top) << 24 | color;
+        px[i] = if (n == 0) 0 else alphaOf(@log(1 + @as(f32, @floatFromInt(n))) / top) << 24 | colors[i];
     };
     try p.image(a, cols, rows, px);
 }

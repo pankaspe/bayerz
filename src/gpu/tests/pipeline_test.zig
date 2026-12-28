@@ -1202,6 +1202,7 @@ test "crop: the device agrees with the CPU, turned or not, with a lens, in parts
                     .{ .region = .{ .x = 10, .y = 7, .width = kept[0] / 2, .height = kept[1] / 2 }, .w = 0, .h = 0 },
                     .{ .region = .{}, .w = kept[0] / 2, .h = kept[1] / 2 },
                     .{ .region = .{}, .w = kept[0] / 3, .h = kept[1] / 3 },
+                    .{ .region = .{ .x = 10, .y = 7, .width = kept[0] / 2, .height = kept[1] / 2 }, .w = kept[0] / 5, .h = kept[1] / 5 },
                 }) |v| {
                     const view = try kernels.develop.framedView(image, crop, v.region, v.w, v.h);
                     var want = try kernels.develop.developView(testing.allocator, testing.io, image, view, .{ .crop = crop });

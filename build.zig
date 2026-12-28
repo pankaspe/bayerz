@@ -1119,6 +1119,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{.{ .name = "bz_dist", .module = engineModules(b, b.graph.host, .safe, false).dist }},
         }),
     });
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = sign_tool.root_module })).step);
     const run_sign = b.addRunArtifact(sign_tool);
     run_sign.addPassthruArgs();
     run_sign.stdio = .inherit;
