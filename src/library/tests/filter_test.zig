@@ -161,6 +161,39 @@ test "words typed: fields, comparisons, ranges, negation, any word" {
     try testing.expectEqual(@as(usize, 0), (try filter.terms(a, "   ")).len);
 }
 
+test "the files' kinds narrow, are counted and written" {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const files = [_]Facts{ .{ .name = "a.ORF" }, .{ .name = "a.JPG", .rating = 4 }, .{ .name = "b.jpeg" }, .{ .name = "c.rw2" } };
+    var keep: [files.len]bool = undefined;
+    var f = try filter.read(gpa, "type=jpg");
+    defer f.deinit(gpa);
+    try testing.expectEqual(@as(usize, 1), f.active());
+    const c = try filter.apply(arena.allocator(), &f, &files, &keep);
+    try testing.expectEqualSlices(bool, &.{ false, true, true, false }, &keep);
+    try testing.expectEqual(@as(u32, 2), c.kinds.get(.jpg));
+    try testing.expectEqual(@as(u32, 2), c.kinds.get(.raw));
+    try testing.expect(c.given.contains(.raw) and c.given.contains(.jpg) and !c.given.contains(.other));
+    // The other groups count what the kind lets through.
+    try testing.expectEqual(@as(u32, 1), c.stars[4]);
+    try testing.expectEqual(@as(u32, 2), c.stars[0]);
+    f.kinds.insert(.raw);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try filter.write(&f, &out.writer);
+    try testing.expectEqualStrings("type=raw,jpg", out.written());
+    var g = try filter.read(gpa, out.written());
+    defer g.deinit(gpa);
+    try testing.expect(f.eql(&g));
+    // A RAW not read yet is a RAW; an unknown kind is a word.
+    try testing.expect(try filter.passesByName(arena.allocator(), &f, "x.3FR"));
+    f.kinds.remove(.raw);
+    try testing.expect(!try filter.passesByName(arena.allocator(), &f, "x.3FR"));
+    var h = try filter.read(gpa, "type=gif");
+    defer h.deinit(gpa);
+    try testing.expectEqualStrings("type=gif", h.text.items);
+}
+
 test "the typed words narrow with the chosen" {
     var f: filter.Filter = .{};
     defer f.deinit(gpa);
@@ -311,7 +344,7 @@ test "reading and applying a line survives every allocation failing" {
 }
 
 test "fuzz: filter line" {
-    try core.testing.fuzzParser(readOne, &.{ "stars>=3 edited camera=\"OM-1\" iso=200..6400 focal=12..100", "mode=live_nd,bracket -rejected day=2025-04-23 \"a b\"", "iso=200,400,800 iso=1,2" });
+    try core.testing.fuzzParser(readOne, &.{ "type=raw,jpg,other", "stars>=3 edited camera=\"OM-1\" iso=200..6400 focal=12..100", "mode=live_nd,bracket -rejected day=2025-04-23 \"a b\"", "iso=200,400,800 iso=1,2" });
 }
 
 test "a file only its name is known of passes by its name alone" {

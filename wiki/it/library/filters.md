@@ -13,6 +13,7 @@ uno sfondo più tenue. Un altro clic su una scelta la toglie. Ogni parola si leg
 
 | Gruppo | Scelte |
 |---|---|
+| **Tipo** | **RAW**, **JPG** o **Tutti**. La riga c'è solo quando le foto non sono tutte dello stesso tipo. |
 | **Stelle** | **Tutte**, poi cinque stelle: fai clic sulla terza e si vedono solo le foto con tre stelle (di nuovo: tutte). **e più**, accanto, mostra le foto con quelle stelle o di più. Il numerino dopo le stelle conta le foto della stella sotto il puntatore, o di quella scelta. Poi **Non scartate** e **Scartate**, **Modificate** e **Non modificate**. |
 | **Modo** | Le modalità della fotocamera: **Singola** (nessuna), **High Res**, **Live ND**, **HDR**, **Focus stacking**, **Bracketing**, **Raffica** (e **Altro** quando ce ne sono: live composite, live time, esposizione multipla). Più scelte insieme mostrano le foto di una qualsiasi. |
 | **Fotocamera**, **Obiettivo** | Prima i più usati, ogni fotocamera con il suo modello (il nome completo è nel suggerimento); gli altri dietro **+N**, in un elenco. |
@@ -32,6 +33,7 @@ nell'obiettivo. Accetta anche le scelte della barra scritte a parole, e altro:
 | `camera:om` `lens:"12-40"` | La fotocamera o l'obiettivo contiene quelle lettere (`camera="OM-1"`: esattamente quello). |
 | `iso>=3200` `focal<=50` `f<=4` | Confronti (`>=`, `<=`, `>`, `<`, `=`); `focal` in millimetri, `f` il diaframma. |
 | `iso=200..800` `focal=12..` | Un intervallo; un estremo si può omettere. |
+| `type=raw` `type=jpg` | Solo i RAW; solo i JPEG. |
 | `iso=200,400` | Una qualsiasi di quelle sensibilità. |
 | `stars=3` `stars>=3` `stars=0` | Esattamente tre stelle; almeno tre; nessuna. |
 | `day=2025-04-23` | Scattate quel giorno. |

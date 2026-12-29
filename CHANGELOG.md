@@ -6,6 +6,32 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-29
+
+JPEGs in the Library.
+
+### Added
+- **JPEG files in the Library and in the image viewer**, beside the RAWs: a light blue strip on the left edge and a **JPG** tag tell them apart. They are looked at, compared, rated, marked,
+  put in galleries, renamed, copied, moved and trashed; not developed, not exported, not in the filmstrip. A double click or `Enter` shows one in the viewer.
+- Filter by **type** (RAW, JPG; `type=raw`, `type=jpg` typed), shown when a folder holds more than one kind.
+- **A JPEG reader of our own** (`raw.jpeg`), run in the isolated helper: baseline and progressive, grey or colour, whole or at a half, a quarter, an eighth. Colours are brought to sRGB
+  from the profile in the file, or from Adobe RGB when a camera only notes it.
+- `bayerz info` reads a JPEG's shooting data.
+
+### Changed
+- The numbers beside the folders, **All photos** and **By date** count the JPEGs too. A JPEG beside its RAW is a photo of its own for now.
+- A JPEG given to the darkroom is refused as such, no longer as a damaged RAW.
+
+### Checked
+- At full size, pixels identical to `djpeg`'s on 30 made kinds and on 60 real photos.
+- 62 camera JPEGs of 20 MP: thumbnails in 2.7 s, files already in memory (about 11 s the first time, from the disk, with other work going on); one in the viewer in 0.16 to 0.17 s,
+  at 1:1 in 0.41 to 0.44 s.
+- Drawn to pictures with real files: grid, filters, viewer, compare; `info` through the isolated helper.
+
+### Known limits
+- CMYK, 12-bit and arithmetic-coded JPEGs are refused. TIFF, PNG and WebP are not listed yet.
+- Not tried live in the window, nor on the laptop. For the minor's close: a long fuzz of `raw` and `isolate`, the Windows tests.
+
 ## [0.15.2] - 2026-12-29
 
 Export to WebP with a quality.

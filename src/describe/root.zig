@@ -252,6 +252,8 @@ pub fn summaryText(w: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) Wr
         if (g.altitude) |a| try w.print(", {d:.1} m{s}", .{ a.value(), if (g.below_sea_level) " below sea level" else "" });
         try w.writeByte('\n');
     }
+    // The rest is of the sensor: nothing a finished picture has.
+    if (m.picture != null) return;
     if (s.black_levels) |b| try row(w, "Black levels", "{d} {d} {d} {d}", .{ b[0], b[1], b[2], b[3] });
     if (s.crop) |c| try row(w, "Image area", "{d} × {d} at ({d}, {d})", .{ c.width, c.height, c.left, c.top });
     if (s.color_matrix) |c| try row(w, "Colour matrix", "{d} {d} {d} / {d} {d} {d} / {d} {d} {d} (÷256)", .{ c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8] });
@@ -267,12 +269,24 @@ pub fn fileRow(w: *Writer, file: []const u8) Writer.Error!void {
     try row(w, "File", "{f}", .{text(file)});
 }
 
+/// The summary of a picture that says nothing but its format (`JPEG`).
+pub fn writePicture(w: *Writer, json: bool, size: u64, format: []const u8) Writer.Error!void {
+    if (!json) return row(w, "Format", "{s}, {d} bytes", .{ format, size });
+    var j: std.json.Stringify = .{ .writer = w };
+    try j.beginObject();
+    try j.objectField("format");
+    try j.write(.{ .container = format, .size = size });
+    try j.endObject();
+    return w.writeByte('\n');
+}
+
 fn row(w: *Writer, name: []const u8, comptime fmt: []const u8, args: anytype) Writer.Error!void {
     try w.print("{s:<15}" ++ fmt ++ "\n", .{name} ++ args);
 }
 
 /// The RAW format, or the container's name when it is not one with its own.
 fn formatName(m: raw.Metadata) []const u8 {
+    if (m.picture) |p| return p;
     return if (raw.sony.isArw(m)) "ARW" else if (raw.canon.isCr2(m)) "CR2" else if (m.cr3 != null) "CR3" else if (m.raf != null) "RAF" else if (raw.nikon.isNef(m)) (if (raw.nikon.isCoolpix(m)) "NRW" else "NEF") else if (raw.samsung.isSrw(m)) "SRW" else if (m.ifd0.find(Tiff.tag.dng_version) == null and raw.pentax.isPef(m)) "PEF" else containerName(m.tiff.kind);
 }
 
@@ -429,8 +443,9 @@ pub fn summaryJson(out: *Writer, file: ?[]const u8, size: u64, m: raw.Metadata) 
         if (s.crop) |c| try field(&j, "image_area", c);
         try j.endObject();
     }
+    // A picture's own thumbnail is counted from its EXIF, not the file: left out.
     const list = raw.previews.find(m);
-    if (list.len != 0) try field(&j, "previews", list.slice());
+    if (list.len != 0 and m.picture == null) try field(&j, "previews", list.slice());
     if (m.maker_note_problem) |d| {
         try j.objectField("warnings");
         try j.beginArray();

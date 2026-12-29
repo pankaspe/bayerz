@@ -18,6 +18,8 @@ const Metadata = @This();
 tiff: Tiff,
 ifd0: Tiff.Ifd,
 exif: Exif,
+/// A picture that is not a RAW: its format's name; `tiff` is then its EXIF, not the file.
+picture: ?[]const u8 = null,
 olympus_note: ?olympus.MakerNote = null,
 /// An RW2's maker note, when it can be read.
 panasonic_note: ?Tiff.Ifd = null,

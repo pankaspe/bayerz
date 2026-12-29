@@ -227,7 +227,7 @@ const Hostile = struct {
         return h.expectRefusedBy(.decode, reply, fd, reason);
     }
 
-    const Ask = union(enum) { decode, describe: protocol.Describe, preview, small };
+    const Ask = union(enum) { decode, describe: protocol.Describe, preview, small, picture };
 
     /// `expectRefused`, the request being `ask`.
     fn expectRefusedBy(h: *Hostile, ask: Ask, reply: []const u8, fd: ?linux.fd_t, reason: []const u8) !void {
@@ -243,6 +243,7 @@ const Hostile = struct {
             .describe => |o| try testing.expectError(error.HelperFailed, h.iso.describe(gpa, io, f, o, &report)),
             .preview => try testing.expectError(error.HelperFailed, h.iso.preview(gpa, io, f, &report)),
             .small => try testing.expectError(error.HelperFailed, h.iso.small(gpa, io, f, &report)),
+            .picture => try testing.expectError(error.HelperFailed, h.iso.picture(gpa, io, f, 0, &report)),
         }
         try testing.expectEqualStrings(reason, report.diagnostic.reason);
         // Drain the request it sent, closing the file descriptor that came with it.
@@ -618,4 +619,28 @@ test "a hostile helper: small pictures it makes up are refused" {
     try h.expectRefusedBy(.small, &S.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .width = 2, .height = 2 }), try sealedBytes("abcdefghijk"), "helper payload not a sealed region of its size");
     try h.expectRefusedBy(.small, &S.encode(.{ .id = h.id(), .status = .ok, .diagnostic = .{}, .width = 2, .height = 2 }), null, "helper reply and payload do not match");
     try h.expectRefusedBy(.small, &S.encode(.{ .id = h.id(), .status = .unsupported, .diagnostic = .{}, .width = 2, .height = 2 }), null, "helper sent a malformed reply");
+}
+
+test "a hostile helper: pictures it makes up are refused" {
+    var h: Hostile = undefined;
+    try h.init();
+    defer h.deinit();
+    const P = protocol.PictureReply;
+    const ok: P.Fields = .{ .id = 0, .status = .ok, .diagnostic = .{}, .width = 2, .height = 2, .full_width = 4, .full_height = 4 };
+    const Case = struct { width: u32 = 2, full: u32 = 4, status: protocol.Status = .ok, bytes: ?[]const u8 = "x", why: []const u8 };
+    for ([_]Case{
+        .{ .width = 0, .why = "helper picture out of limits" },
+        .{ .width = 5, .why = "helper picture out of limits" },
+        .{ .full = 1 << 30, .why = "helper picture out of limits" },
+        .{ .bytes = "abcdefghijk", .why = "helper payload not a sealed region of its size" },
+        .{ .bytes = null, .why = "helper reply and payload do not match" },
+        .{ .status = .unsupported, .bytes = null, .why = "helper sent a malformed reply" },
+    }) |c| {
+        var r = ok;
+        r.id = h.id();
+        r.width = c.width;
+        r.full_width = c.full;
+        r.status = c.status;
+        try h.expectRefusedBy(.picture, &P.encode(r), if (c.bytes) |b| try sealedBytes(b) else null, c.why);
+    }
 }

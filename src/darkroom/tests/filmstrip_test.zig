@@ -55,6 +55,11 @@ test "a file not read yet keeps its place in the grid, none in the strip, and as
     try th.show(&.{.{ .path = "/p/b.3FR" }});
     try testing.expectEqual(@as(usize, 0), th.strip.items.len);
     try testing.expect(!th.busy());
+    // A picture that is not a RAW cannot be developed: in the grid only.
+    try th.show(&.{ .{ .path = "/p/a.JPG" }, .{ .path = "/p/a.ORF" } });
+    try testing.expect(!th.peek(0).?.unread);
+    try testing.expectEqual(@as(usize, 1), th.strip.items.len);
+    try th.show(&.{.{ .path = "/p/b.3FR" }});
     const pr = th.progress();
     try testing.expectEqual(pr.of, pr.done);
 }

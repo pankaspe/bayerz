@@ -761,7 +761,7 @@ pub fn view(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options) Ui.Error!A
         ui.close();
     }
     try ui.open(.none, .{ .width = .fill, .height = .px(hints_height), .direction = .row, .align_x = .center });
-    if (chrome) try ui.text(.none, .{ .str = if (single) .viewer_keys else .viewer_compare_keys }, .{ .size = t.small_size, .color = hint_color });
+    if (chrome) try ui.text(.none, .{ .str = if (!single) .viewer_compare_keys else if (grid.pictureFormat(o.photos[0].name) != null) .viewer_picture_keys else .viewer_keys }, .{ .size = t.small_size, .color = hint_color });
     ui.close();
     ui.close();
 
@@ -862,6 +862,7 @@ fn cell(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options, index: usize, 
         if (chrome) {
             try ui.open(.none, .{ .width = .fill, .direction = .row, .align_y = .center, .gap = 6 });
             try ui.textIn(.none, .{ .data = ph.name }, .{ .size = t.text_size, .weight = if (index == focus) .semibold else .regular, .color = t.text }, .{ .width = .fill, .clip = true });
+            if (grid.pictureFormat(ph.name)) |f| try grid.formatTag(ui, f);
             if (making) try ui.text(.none, .{ .str = .viewer_making_full }, .{ .size = t.small_size, .color = t.text_dim });
             try ui.open(.none, .{ .direction = .row, .gap = grid.Stars.spacing, .align_y = .center });
             if (try grid.starRow(ui, Id.from(pid, @src(), 0), ph.rating, t.text_dim)) |given| if (!o.offline) {
@@ -908,6 +909,8 @@ fn hud(v: *Viewer, ui: *Ui, id: Id, ph: Photo, offline: bool) Ui.Error!?Action {
     try ui.open(.none, .{ .direction = .column, .gap = 4 });
     try ui.open(.none, .{ .direction = .row, .gap = 10, .align_y = .center });
     try ui.text(.none, .{ .data = ph.name }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
+    const format = grid.pictureFormat(ph.name);
+    if (format) |f| try grid.formatTag(ui, f);
     if (ph.taken) |secs| {
         const day = @divFloor(secs, std.time.s_per_day);
         const date = try ui.resolve(try days.date(ui, day, true));
@@ -946,9 +949,12 @@ fn hud(v: *Viewer, ui: *Ui, id: Id, ph: Photo, offline: bool) Ui.Error!?Action {
         v.zoom.on = !v.zoom.on;
         ui.requestFrame();
     }
-    const open_id = Id.from(id, @src(), 0);
-    if (try w.button(ui, open_id, .{ .str = .viewer_open }, .{ .kind = .ghost })) action = .{ .open = 0 };
-    try w.tooltip(ui, open_id, .{ .str = .viewer_open_tip });
+    // Nothing to develop in a picture that is not a RAW.
+    if (format == null) {
+        const open_id = Id.from(id, @src(), 0);
+        if (try w.button(ui, open_id, .{ .str = .viewer_open }, .{ .kind = .ghost })) action = .{ .open = 0 };
+        try w.tooltip(ui, open_id, .{ .str = .viewer_open_tip });
+    }
     ui.close();
     ui.close();
     ui.close();

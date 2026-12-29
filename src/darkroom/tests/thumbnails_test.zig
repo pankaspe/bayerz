@@ -5,6 +5,7 @@ const library = @import("bz_library");
 const Thumbnails = @import("../Thumbnails.zig");
 const thumbs = library.thumbs;
 const bz_edit = @import("bz_edit");
+const codec = @import("bz_codec");
 const testing = std.testing;
 const gpa = testing.allocator;
 const io = testing.io;
@@ -131,6 +132,47 @@ test "a folder's thumbnails: developed, kept in the cache, made again when the e
         try testing.expect(e.offline);
         try testing.expectEqual(thumbs.Kind.render, e.have.?.kind);
         try testing.expect(e.edited());
+    }
+}
+
+test "a JPEG shown as it is: made once, rated, large in the viewer, unreadable when damaged" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var px: [90 * 60 * 3]u8 = undefined;
+    for (0..90 * 60) |i| px[i * 3 ..][0..3].* = .{ 200, 100, 50 };
+    var file: std.Io.Writer.Allocating = .init(gpa);
+    defer file.deinit();
+    try codec.jpeg.encode(gpa, io, &file.writer, .{ .width = 90, .height = 60, .channels = .rgb, .samples = .{ .@"8" = &px } }, .{ .quality = 100 });
+    try tmp.dir.writeFile(io, .{ .sub_path = "a.jpg", .data = file.written() });
+    try bz_edit.rating.write(gpa, io, tmp.dir, "a.jpg", .three);
+    try tmp.dir.writeFile(io, .{ .sub_path = "b.JPG", .data = file.written()[0..40] });
+    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(root);
+    const a = try std.fs.path.join(gpa, &.{ root, "a.jpg" });
+    defer gpa.free(a);
+    const b = try std.fs.path.join(gpa, &.{ root, "b.JPG" });
+    defer gpa.free(b);
+    // The same whether RAWs show the camera's preview or are developed.
+    for ([_]bool{ false, true }) |camera_only| {
+        var th: Thumbnails = try .init(gpa, io, null);
+        defer th.deinit();
+        th.camera_only = camera_only;
+        try th.start(.in_process, null);
+        defer th.stop();
+        try th.show(&.{ .{ .path = a }, .{ .path = b } });
+        try th.wantLarge(&.{a}, .{ 45, 45 });
+        try settle(&th);
+        const e = th.folder.items[0];
+        try testing.expectEqual(@as(u32, 90), e.have.?.width);
+        try testing.expect(!e.provisional(camera_only) and !e.unreadable(camera_only) and !e.edited());
+        try testing.expectEqual(@as(u8, 3), e.shownRating().stars());
+        try testing.expect(th.folder.items[1].unreadable(camera_only));
+        try testing.expect(!th.busy());
+        const l = th.large(a).?;
+        try testing.expectEqual(@as(u32, 45), l.width);
+        try testing.expectEqual(@as(u32, 30), l.height);
+        const p = l.words.?[l.words.?.len / 2];
+        for ([_]u32{ p >> 16 & 0xff, p >> 8 & 0xff, p & 0xff }, [_]u32{ 200, 100, 50 }) |got, want| try testing.expect(@max(got, want) - @min(got, want) <= 2);
     }
 }
 

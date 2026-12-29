@@ -38,6 +38,19 @@ compared, and the filmstrip leaves them out. The bar under the grid says how man
 pointer there to see which kinds. **All photos**, **By date** and the numbers beside the folders count only the
 files Bayerz reads.
 
+## Pictures that are not RAW
+
+JPEG files, your camera's or those you exported, are in the grid beside the RAWs. A light blue strip on
+their left edge and a **JPG** tag tell them apart; a RAW has neither. A double click or `Enter` shows one large
+[in the viewer](../viewer/viewing.md): it is a finished picture, so there is nothing to develop, it has no tab in the
+darkroom, and it is not exported or shown in the filmstrip. All the rest works as for a RAW: stars, marks, galleries,
+comparing (with a RAW too), renaming, copying, moving, the trash, and the [filters](filters.md), where **Type** shows only
+the RAWs or only the JPGs.
+
+Their colours are read with the profile inside the file, or as Adobe RGB when a camera only notes that, as OM System
+and Olympus do. JPEGs in CMYK are not read. A JPEG beside a RAW of the same name is, for now, a photo of its own: stars or a move
+given to one are not given to the other.
+
 ## The keyboard
 
 The Library can be used without the mouse:
@@ -52,7 +65,7 @@ The Library can be used without the mouse:
 | `Ctrl+A` | Select everything. |
 | `Esc` | Select nothing. |
 | `Space` | Show the chosen photo large over the grid; with two or more selected, [compare them](../viewer/comparing.md). `Space` again goes back; `Esc` closes its Info first, then goes back. |
-| `Enter` | Open the chosen photo in a tab, or go into the chosen folder; with several selected, open them all. |
+| `Enter` | Open the chosen photo in a tab (a JPEG in the viewer), or go into the chosen folder; with several selected, open them all. |
 | `Backspace` | The folder above. |
 | `1` … `5` | Rate the selected photos 1 to 5 stars. |
 | `0` | Take their rating away. |

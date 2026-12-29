@@ -368,7 +368,7 @@ test "a folder counted, then to the trash whole; a file beside it of its sidecar
     const path = try std.fs.path.join(gpa, &.{ root, "Foto", "uscita" });
     defer gpa.free(path);
     const n = try files.countInside(gpa, io, path, 100);
-    try testing.expectEqual(files.Inside{ .photos = 1, .others = 2, .folders = 1 }, n);
+    try testing.expectEqual(files.Inside{ .photos = 2, .others = 1, .folders = 1 }, n);
     try testing.expect((try files.countInside(gpa, io, path, 2)).more);
     const jpg = try std.fs.path.join(gpa, &.{ path, "none" });
     defer gpa.free(jpg);

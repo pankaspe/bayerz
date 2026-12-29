@@ -11,13 +11,19 @@ test "RAW photos by their extension, any case" {
     for ([_][]const u8{ "a.jpg", "orf", "a.orf.xmp", "a.rw2.bz", "a.3fr", "" }) |n| try testing.expect(!scan.isRaw(n));
 }
 
+test "pictures listed beside the RAWs, never taken for one" {
+    for ([_][]const u8{ "a.jpg", "b.JPG", "c.Jpeg" }) |n| try testing.expect(scan.isPicture(n) and scan.isPhoto(n) and !scan.isRaw(n));
+    for ([_][]const u8{ "a.orf", "a.jpg.bz", "jpg", "a.png", "" }) |n| try testing.expect(!scan.isPicture(n));
+    try testing.expect(scan.isPhoto("a.orf"));
+}
+
 fn write(d: std.Io.Dir, name: []const u8, bytes: []const u8) !void {
     var f = try d.createFile(io, name, .{});
     defer f.close(io);
     try f.writeStreamingAll(io, bytes);
 }
 
-test "a place listed: RAW files in every folder, hidden ones and linked folders left out" {
+test "a place listed: photos in every folder, hidden ones and linked folders left out" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const d = tmp.dir;
@@ -44,10 +50,11 @@ test "a place listed: RAW files in every folder, hidden ones and linked folders 
             return std.mem.order(u8, a, b) == .lt;
         }
     }.lt);
-    try testing.expectEqual(@as(usize, 3), names.items.len);
-    try testing.expectEqualStrings("2025/Alpi/b.rw2", names.items[0]);
-    try testing.expectEqualStrings("a.ORF", names.items[1]);
-    try testing.expectEqualStrings("linked.orf", names.items[2]);
+    try testing.expectEqual(@as(usize, 4), names.items.len);
+    try testing.expectEqualStrings("2025/Alpi/b.jpg", names.items[0]);
+    try testing.expectEqualStrings("2025/Alpi/b.rw2", names.items[1]);
+    try testing.expectEqualStrings("a.ORF", names.items[2]);
+    try testing.expectEqualStrings("linked.orf", names.items[3]);
     for (l.files.items) |f| if (std.mem.eql(u8, f.path, "2025/Alpi/b.rw2")) try testing.expectEqual(@as(u64, 4), f.size);
     try testing.expectEqualStrings("", l.folders.items[0]);
     try testing.expectEqual(@as(usize, 4), l.folders.items.len); // "", 2025, vuota, 2025/Alpi

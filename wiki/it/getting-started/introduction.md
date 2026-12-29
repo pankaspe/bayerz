@@ -42,7 +42,7 @@ vede dall'altra: tutte e due leggono e scrivono lo stesso file delle modifiche.
   su un'altra.
 - La camera oscura: foto in schede, la finestra per aprire i file del tuo desktop, zoom, indicatori
   di clipping, prima e dopo, una vista per valutare il colore, tre temi neutri.
-- La Libreria, con le miniature sviluppate da Bayerz, e le foto confrontate affiancate.
+- La Libreria, con le miniature sviluppate da Bayerz, i JPEG accanto ai RAW, e le foto confrontate affiancate.
 - L'esportazione da una finestra o in secondo piano, con i profili colore di uscita, in JPEG, PNG e
   TIFF (8 o 16 bit) e WebP, senza perdita o con una qualità, una foto o una cartella intera alla volta.
 

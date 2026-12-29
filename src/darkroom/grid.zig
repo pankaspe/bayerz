@@ -1116,7 +1116,14 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
     const stars_shown = over and !e.folder and !dim and entry != null and thumb.words != null and !thumb.unreadable;
     thumb.hide_rating = stars_shown;
     const unread = !e.folder and !e.shows();
+    const format = if (!e.folder and thumb.words != null) pictureFormat(e.name) else null;
+    thumb.strip = format != null;
     if (unread) try unreadCard(ui, name, ink.dim, z) else try ui.leaf(.none, .{ .width = .fill, .height = .px(z.pic[1]), .paint = try ui.paintWith(ThumbPaint, thumb, paintThumb) });
+    if (format) |f| {
+        try ui.open(.none, .{ .float = .{ .within = true, .anchor = .parent, .at = .{ .start, .start }, .pivot = .{ .start, .start }, .offset = .{ .x = pad + thumb.fit.x + 4, .y = pad + thumb.fit.y + 4 } } });
+        try formatTag(ui, f);
+        ui.close();
+    }
     var rated: ?Rating = null;
     if (stars_shown) rated = try hoverStars(ui, id, thumb, entry.?.shownRating());
     const series = if (e.stack.count > 1) try seriesMark(ui, id, e, thumb, z) else false;
@@ -1148,6 +1155,22 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
     if (opened) return .opened;
     if (menu) return .menu;
     return if (clicked) .clicked else .none;
+}
+
+/// The colour of what is not a RAW: a strip beside the picture, and its tag.
+pub const format_color = 0xff8fe0f5;
+const format_ink = 0xff101010;
+
+/// The format of a picture that is not a RAW, as its tag says it; null for a RAW.
+pub fn pictureFormat(name: []const u8) ?[]const u8 {
+    return if (Library.isPicture(name)) "JPG" else null;
+}
+
+/// The tag naming a picture's format: words, so that the colour is never alone.
+pub fn formatTag(ui: *Ui, format: []const u8) Ui.Error!void {
+    try ui.open(.none, .{ .padding = .{ .left = 5, .right = 5, .top = 1, .bottom = 1 }, .radius = 3, .fill = format_color });
+    try ui.text(.none, .{ .data = format }, .{ .size = ui.theme.small_size, .weight = .semibold, .color = format_ink });
+    ui.close();
 }
 
 const hover_gap = 2;
@@ -1305,6 +1328,8 @@ pub const ThumbPaint = struct {
     marked: bool = false,
     /// Waiting to be exported: an arrow out of a tray.
     waiting: bool = false,
+    /// Not a RAW: a strip on its left, outside the picture.
+    strip: bool = false,
 };
 
 pub fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!void {
@@ -1322,6 +1347,7 @@ pub fn paintThumb(v: *const ThumbPaint, p: *Painter, a: Rect) Allocator.Error!vo
         try p.rect(behind, fill, 2, 0);
         try p.rect(behind, 0x66000000, 2, 1);
     };
+    if (v.strip) try p.rect(.{ .x = r.x - 3, .y = r.y, .w = 3, .h = r.h }, format_color, 0, 0);
     try p.image(r, v.width, v.height, words);
     if (v.dim) try p.rect(r, 0x99000000, 0, 0);
     // A rejected photo is dimmed too, and marked.

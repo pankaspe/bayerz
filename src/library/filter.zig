@@ -6,7 +6,7 @@
 //! A filter is also a line of text (`write`, `read`): what is saved under a name, and what can
 //! be typed. Its terms, separated by spaces (a value with spaces in double quotes):
 //!   `stars=3` (exactly 3 stars), `stars>=3` (at least 3; `stars=0` none), `rejected` / `-rejected`, `edited` /
-//!   `-edited`, `mode=high_res,live_nd` (`modeName`), `camera="OM-1"` and `lens="…"` (exactly,
+//!   `-edited`, `type=raw,jpg,other` (what the file is), `mode=high_res,live_nd` (`modeName`), `camera="OM-1"` and `lens="…"` (exactly,
 //!   any case; `camera:om` holds the letters), `day=2025-04-23`, `iso=200,400` (any of these
 //!   speeds), `iso=200..6400` (an end may be left out), `iso>=3200`, `focal<=50`
 //!   (millimetres), `f<=4` (aperture), `name:_C09`;
@@ -18,9 +18,10 @@ const Writer = std.Io.Writer;
 const modes = @import("bz_raw").modes;
 const Index = @import("Index.zig");
 const timeline = @import("timeline.zig");
+const scan = @import("scan.zig");
 
 /// The groups of choices, in the bar's order.
-pub const Group = enum { stars, rejected, edited, mode, camera, lens, day, iso, focal, text };
+pub const Group = enum { kind, stars, rejected, edited, mode, camera, lens, day, iso, focal, text };
 
 /// The camera's modes as the bar offers them.
 pub const Mode = enum {
@@ -55,6 +56,20 @@ pub fn modeOf(m: modes.Mode) Mode {
 pub fn modeName(m: Mode) []const u8 {
     return @tagName(m);
 }
+
+/// What a file is, by its name.
+pub const Kind = enum {
+    raw,
+    jpg,
+    /// Any other picture.
+    other,
+
+    pub fn of(name: []const u8) Kind {
+        const ext = std.fs.path.extension(name);
+        if (std.ascii.eqlIgnoreCase(ext, ".jpg") or std.ascii.eqlIgnoreCase(ext, ".jpeg")) return .jpg;
+        return if (scan.isPicture(name)) .other else .raw;
+    }
+};
 
 pub const Flag = enum { any, yes, no };
 
@@ -170,6 +185,8 @@ pub const Picks = struct {
 };
 
 pub const Filter = struct {
+    /// Any of these; none: any kind.
+    kinds: std.EnumSet(Kind) = .empty,
     /// This many stars (or more, `stars_more`); 0: any.
     stars: u8 = 0,
     stars_more: bool = false,
@@ -213,6 +230,7 @@ pub const Filter = struct {
 
     pub fn narrows(f: *const Filter, g: Group) bool {
         return switch (g) {
+            .kind => f.kinds.count() > 0,
             .stars => f.stars > 0,
             .rejected => f.rejected != .any,
             .edited => f.edited != .any,
@@ -228,6 +246,7 @@ pub const Filter = struct {
 
     /// Every group let go.
     pub fn clear(f: *Filter, gpa: Allocator) void {
+        f.kinds = .empty;
         f.stars = 0;
         f.stars_more = false;
         f.rejected = .any;
@@ -284,7 +303,7 @@ pub const Filter = struct {
     }
 
     pub fn eql(a: *const Filter, b: *const Filter) bool {
-        return a.stars == b.stars and (a.stars == 0 or a.stars_more == b.stars_more) and a.rejected == b.rejected and a.edited == b.edited and
+        return a.kinds.eql(b.kinds) and a.stars == b.stars and (a.stars == 0 or a.stars_more == b.stars_more) and a.rejected == b.rejected and a.edited == b.edited and
             a.modes.eql(b.modes) and a.cameras.eql(&b.cameras) and a.lenses.eql(&b.lenses) and
             std.mem.eql(i64, a.days.items, b.days.items) and std.mem.eql(u32, a.isos.items, b.isos.items) and std.meta.eql(a.iso, b.iso) and
             std.meta.eql(a.focal, b.focal) and std.mem.eql(u8, a.text.items, b.text.items);
@@ -292,7 +311,7 @@ pub const Filter = struct {
 
     /// A copy, owning its own texts.
     pub fn clone(f: *const Filter, gpa: Allocator) Allocator.Error!Filter {
-        var c: Filter = .{ .stars = f.stars, .stars_more = f.stars_more, .rejected = f.rejected, .edited = f.edited, .modes = f.modes, .iso = f.iso, .focal = f.focal };
+        var c: Filter = .{ .kinds = f.kinds, .stars = f.stars, .stars_more = f.stars_more, .rejected = f.rejected, .edited = f.edited, .modes = f.modes, .iso = f.iso, .focal = f.focal };
         errdefer c.deinit(gpa);
         for (f.cameras.items.items) |s| try c.cameras.add(gpa, s);
         for (f.lenses.items.items) |s| try c.lenses.add(gpa, s);
@@ -531,6 +550,9 @@ pub const Counts = struct {
     /// Photos given, and let through.
     total: u32 = 0,
     shown: u32 = 0,
+    kinds: std.EnumArray(Kind, u32) = .initFill(0),
+    /// The kinds of the photos given, whatever is let through.
+    given: std.EnumSet(Kind) = .empty,
     /// `stars[n]`: with at least `n` stars (`stars[0]`: all).
     stars: [6]u32 = @splat(0),
     /// `stars_exact[n]`: with `n` stars (0: none, or rejected).
@@ -558,7 +580,8 @@ pub const Counts = struct {
 /// Whether `f` lets through a file only its name is known of: nothing but words typed, all in
 /// its name.
 pub fn passesByName(a: Allocator, f: *const Filter, name: []const u8) Allocator.Error!bool {
-    for (std.enums.values(Group)) |g| if (g != .text and f.narrows(g)) return false;
+    for (std.enums.values(Group)) |g| if (g != .text and g != .kind and f.narrows(g)) return false;
+    if (f.kinds.count() > 0 and !f.kinds.contains(.of(name))) return false;
     for (try terms(a, f.text.items)) |t| {
         if (t.field != .any and t.field != .name) return false;
         if (!matches(t, .{ .name = name })) return false;
@@ -591,6 +614,9 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
         const iso_n = if (p.iso > 0) try isos.getOrPutValue(a, p.iso, 0) else null;
         const focal_n = if (p.focal > 0) try focals.getOrPutValue(a, p.focal, 0) else null;
         var fails: G = .empty;
+        const kind: Kind = .of(p.name);
+        c.given.insert(kind);
+        if (f.kinds.count() > 0 and !f.kinds.contains(kind)) fails.insert(.kind);
         if (f.stars > 0 and (if (f.stars_more) p.stars() < f.stars else p.stars() != f.stars)) fails.insert(.stars);
         switch (f.rejected) {
             .any => {},
@@ -625,6 +651,7 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
                 return o == null or o.? == g;
             }
         };
+        if (counts.in(only, .kind)) c.kinds.getPtr(kind).* += 1;
         if (counts.in(only, .stars)) {
             for (0..p.stars() + 1) |n| c.stars[n] += 1;
             c.stars_exact[p.stars()] += 1;
@@ -698,6 +725,17 @@ pub fn write(f: *const Filter, w: *Writer) Writer.Error!void {
             s.* = true;
         }
     };
+    if (f.kinds.count() > 0) {
+        try S.space(w, &sep);
+        try w.writeAll("type=");
+        var it = f.kinds.iterator();
+        var first = true;
+        while (it.next()) |k| {
+            if (!first) try w.writeByte(',');
+            first = false;
+            try w.writeAll(@tagName(k));
+        }
+    }
     if (f.stars > 0) {
         try S.space(w, &sep);
         try w.print("stars{s}{d}", .{ if (f.stars_more) ">=" else "=", f.stars });
@@ -816,6 +854,13 @@ fn lift(gpa: Allocator, f: *Filter, word: []const u8) Allocator.Error!bool {
             try list.append(gpa, n);
         }
         for (list.items) |n| if (!f.hasIso(n)) try f.toggleIso(gpa, n);
+        return true;
+    }
+    if (std.mem.startsWith(u8, word, "type=")) {
+        var set: std.EnumSet(Kind) = .empty;
+        var names = std.mem.splitScalar(u8, word["type=".len..], ',');
+        while (names.next()) |k| set.insert(std.meta.stringToEnum(Kind, k) orelse return false);
+        f.kinds = set;
         return true;
     }
     if (std.mem.startsWith(u8, word, "mode=")) {

@@ -278,6 +278,8 @@ pub const Read = struct {
 
 /// Reads the RGB matrix/TRC space of the profile in `bytes` (untrusted).
 pub fn read(gpa: Allocator, bytes: []const u8) ReadError!Read {
+    // Untrusted bytes: checked in every build.
+    @setRuntimeSafety(true);
     if (bytes.len < header_size + 4 or bytes.len > max_size) return error.InvalidProfile;
     const size = std.mem.readInt(u32, bytes[0..4], .big);
     if (size < header_size + 4 or size > bytes.len) return error.InvalidProfile;
@@ -340,6 +342,8 @@ fn s15At(p: *const [4]u8) f64 {
 
 /// A `curv` or `para` element as a curve; a table goes into `table` (owned).
 fn curveOf(gpa: Allocator, e: []const u8, table: *[]u16) ReadError!profile.Curve {
+    // Untrusted bytes: checked in every build.
+    @setRuntimeSafety(true);
     if (e.len < 12) return error.InvalidProfile;
     if (std.mem.eql(u8, e[0..4], "curv")) {
         const n = std.mem.readInt(u32, e[8..12], .big);
@@ -643,6 +647,8 @@ fn clutAt(a: Allocator, e: []const u8, at: u32, inputs: u8, outputs: u8) ReadErr
 
 /// The description element (`desc` in version 2, `mluc` in 4) as a plain name, owned.
 fn describe(gpa: Allocator, e: ?[]const u8) Allocator.Error![]u8 {
+    // Untrusted bytes: checked in every build.
+    @setRuntimeSafety(true);
     var buf: [79]u8 = undefined;
     var len: usize = 0;
     if (e) |d| if (d.len >= 12) {

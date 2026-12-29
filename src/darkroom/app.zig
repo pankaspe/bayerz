@@ -1774,7 +1774,7 @@ const App = struct {
     fn openLibraryExport(app: *App) void {
         const picked = app.library.pickedCount();
         if (app.library.offline or picked.photos == 0) return;
-        if (picked.readable() == 0) return app.say_notice(.unread_not_done);
+        if (picked.exportable() == 0) return app.say_notice(if (picked.pictures > 0) .picture_not_exported else .unread_not_done);
         app.export_library = true;
         app.export_window.open = true;
     }
@@ -2906,7 +2906,7 @@ const App = struct {
         sh.exporting = app.exportStatus(ui.now);
         if (sh.exporting != null and app.export_shown_until > ui.now) ui.wakeAt(app.export_shown_until);
         sh.library_search = app.filters.available;
-        sh.library_export = sh.tabs.active == bz_ui.shell.library and !app.library.offline and app.library.pickedCount().readable() > 0;
+        sh.library_export = sh.tabs.active == bz_ui.shell.library and !app.library.offline and app.library.pickedCount().exportable() > 0;
         if (try bz_ui.shell.bar(ui, sh)) |c| switch (c) {
             .quit => app.askQuit(false),
             .open => app.wants_dialog = true,
@@ -2982,7 +2982,7 @@ const App = struct {
         if (sh.sheet == null and sh.tabs.active == bz_ui.shell.library and app.export_library and app.export_window.open) {
             const l = ui.geometry.logical();
             const area: bz_ui.Ui.Rect = .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) };
-            const paths = try Library.readable(ui.arena(), try app.library.pickedFrames(ui.arena()));
+            const paths = try Library.developed(ui.arena(), try app.library.pickedFrames(ui.arena()));
             const facts = app.libraryExportPhoto(ui.arena(), paths);
             switch (try exporting_ui.window(ui, ui.id(@src()), &app.export_window, facts, area)) {
                 .none => {},
@@ -3699,7 +3699,8 @@ const App = struct {
                 const p = x.photos.items[n];
                 f = .of(x, p, name);
                 shots[i] = .{
-                    .series = p.mode.series,
+                    // The camera's JPEG of a frame is not another frame.
+                    .series = if (Library.isPicture(name)) null else p.mode.series,
                     .camera = try std.fmt.allocPrint(a, "{d}/{d}", .{ p.camera, p.serial }),
                     .time = if (p.taken == bz_library.Index.no_time) null else p.taken,
                     .exposure_s = p.exposure,
@@ -4105,7 +4106,7 @@ const App = struct {
             .next => app.view(true),
             .close => app.stopViewing(),
             .focus => |k| app.focusCompared(k),
-            .open => |k| try app.queueOpen(photos[k].path),
+            .open => |k| if (!Library.isPicture(photos[k].path)) try app.queueOpen(photos[k].path),
             .rate => |r| if (!lib.offline) {
                 try app.rate(&.{photos[r.index].path}, .{ .set = r.rating });
                 // Shown fixed at once, not at the pointer's next move.
@@ -4893,7 +4894,7 @@ const App = struct {
         const readable = n.readable() > 0;
         const open_label: Ui.Label = if (paths.len > 1) try ui.format(.file_open_n, &.{try ui.print("{d}", .{paths.len})}) else .{ .str = .file_open };
         if (try m.item(open_label, .{ .shortcut = .{ .str = .key_enter } })) {
-            for (paths) |p| try app.queueOpen(p);
+            try app.openPaths(paths);
         }
         // The chosen photo's series opened in the list, or closed.
         if (lib.selected) |i| if (i < lib.entries.items.len and lib.entries.items[i].stack.count > 1) {
@@ -4903,9 +4904,9 @@ const App = struct {
         if (try m.item(.{ .str = .file_show }, .{})) try app.showInFileManager(ui, paths);
         if (try m.item(.{ .str = .file_copy_path }, .{})) try app.copyPaths(ui, paths);
         try m.separator();
-        const exported = (try Library.readable(a, paths)).len;
+        const exported = (try Library.developed(a, paths)).len;
         const export_label: Ui.Label = if (exported > 1) try ui.format(.export_n, &.{try ui.print("{d}", .{exported})}) else .{ .str = .menu_export };
-        if (try m.item(export_label, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"E"}), .enabled = !lib.offline and readable })) app.openLibraryExport();
+        if (try m.item(export_label, .{ .shortcut = try ui.format(.shortcut_ctrl, &.{"E"}), .enabled = !lib.offline and exported > 0 })) app.openLibraryExport();
         try m.separator();
         // Marks and galleries.
         const st = &app.sources;
@@ -5094,7 +5095,11 @@ const App = struct {
                 .escape => if (press) {
                     if (app.viewer.info) app.viewer.info = false else app.stopViewing();
                 },
-                .enter, .keypad_enter => if (press) if (app.viewerFocus()) |at| try app.queueOpen(try lib.pathOf(ui.arena(), at)),
+                .enter, .keypad_enter => if (press) if (app.viewerFocus()) |at| {
+                    const path = try lib.pathOf(ui.arena(), at);
+                    // Opened already: nothing to develop in it.
+                    if (!Library.isPicture(path)) try app.queueOpen(path) else if (!many) app.stopViewing();
+                },
                 .m => if (press) if (app.viewerFocus()) |at| try app.toggleMarks(&.{try lib.pathOf(ui.arena(), at)}),
                 .i => if (press) {
                     app.viewer.info = !app.viewer.info;
@@ -5180,8 +5185,7 @@ const App = struct {
         const lib = &app.library;
         const n = lib.pickedCount();
         if (n.photos + n.folders > 1) {
-            for (try lib.pickedFrames(ui.arena())) |p| try app.queueOpen(p);
-            return;
+            return app.openPaths(try lib.pickedFrames(ui.arena()));
         }
         const i = lib.selected orelse return;
         if (i >= lib.entries.items.len) return;
@@ -5192,7 +5196,18 @@ const App = struct {
     fn openFrames(app: *App, ui: *Ui, i: usize) !void {
         var paths: std.ArrayList([]const u8) = .empty;
         try app.library.framesOf(ui.arena(), i, &paths);
-        for (paths.items) |p| try app.queueOpen(p);
+        try app.openPaths(paths.items);
+    }
+
+    /// Photos of the Library opened: the RAWs in tabs; pictures alone, which are not developed,
+    /// in the viewer.
+    fn openPaths(app: *App, paths: []const []const u8) !void {
+        var tabs: usize = 0;
+        for (paths) |p| if (!Library.isPicture(p)) {
+            try app.queueOpen(p);
+            tabs += 1;
+        };
+        if (tabs == 0 and paths.len > 0) try app.startViewing();
     }
 
     /// The folder's RAW photos and folders: a double click (or Enter) opens a photo or goes in.

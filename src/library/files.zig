@@ -164,7 +164,7 @@ pub fn countInside(gpa: Allocator, io: std.Io, path: []const u8, most: u32) Allo
             if (kind == .directory) {
                 n.folders += 1;
                 try left.append(a, try std.fs.path.join(a, &.{ at, e.name }));
-            } else if (scan.isRaw(e.name)) {
+            } else if (scan.isPhoto(e.name)) {
                 n.photos += 1;
             } else if (!sidecarOfPhoto(e.name)) n.others += 1;
         }
@@ -173,7 +173,7 @@ pub fn countInside(gpa: Allocator, io: std.Io, path: []const u8, most: u32) Allo
 }
 
 fn sidecarOfPhoto(name: []const u8) bool {
-    return std.mem.endsWith(u8, name, sidecar_extension) and scan.isRaw(name[0 .. name.len - sidecar_extension.len]);
+    return std.mem.endsWith(u8, name, sidecar_extension) and scan.isPhoto(name[0 .. name.len - sidecar_extension.len]);
 }
 
 /// Names that differ in case only: on a file system that ignores case, the same file.

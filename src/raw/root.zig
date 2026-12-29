@@ -66,6 +66,8 @@ pub const pairs = @import("pairs.zig");
 pub const radial = @import("radial.zig");
 /// Baseline JPEG read at an eighth of its size: each block's mean (a camera's own JPEG).
 pub const jpeg_small = @import("jpeg_small.zig");
+/// JPEG pictures, whole or made small while read.
+pub const jpeg = @import("jpeg.zig");
 /// Lossless JPEG.
 pub const ljpeg = @import("ljpeg.zig");
 pub const ycc = @import("ycc.zig");

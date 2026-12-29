@@ -159,7 +159,7 @@ test "the copy leaves out names, folders and the user, the same photo always the
         \\error: photo-1.ORF: cannot open (FileNotFound)
         \\info: photo-2.RW2: read in 90 ms
         \\info: photo-1.ORF.bz: cannot be read
-        \\info: exported folder-1/file-1.jpg (10 × 20, 5 bytes)
+        \\info: exported folder-1/photo-3.jpg (10 × 20, 5 bytes)
         \\info: library: folder-1 listed; folder-2 listed
         \\warning: settings.zon, line 3: theme
         \\warning: home is (path) y, also (path) and:(path) by (user), not adamant 1/2 a / b

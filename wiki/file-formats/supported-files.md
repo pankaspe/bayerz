@@ -34,6 +34,10 @@ when a [Colour grading](../modules/colour-grading.md#match) is matched to the ca
 helper reads it (or the preview inside the RAW) at an eighth of its size, baseline JPEGs
 only.
 
+**JPEG** files are shown in the [Library](../library/overview.md#pictures-that-are-not-raw) and in the image viewer, not
+developed: baseline and progressive, 8 bits, in grey or in colour. CMYK, 12-bit and arithmetic-coded ones are refused. They too are read by
+`bayerz-decode`.
+
 ### Small raws
 
 Canon's **sRAW and mRAW**, Sony's lossless **M and S** and Nikon's **small raw** hold fewer, finished pixels: the camera

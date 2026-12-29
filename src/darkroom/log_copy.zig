@@ -63,7 +63,7 @@ const Copy = struct {
         // The edit beside a photo is that photo's.
         const edit = ".bz";
         const of = if (std.mem.endsWith(u8, base, edit)) base[0 .. base.len - edit.len] else base;
-        if (bz_library.scan.isRaw(of)) {
+        if (bz_library.scan.isPhoto(of)) {
             const ext = std.fs.path.extension(of);
             return c.w.print("photo-{d}{s}{s}", .{ try number(c.a, &c.photos, of), ext, if (of.len < base.len) edit else "" });
         }

@@ -1,4 +1,4 @@
-//! Bringing a place's photos in the index up to date: list its RAW files (`list`), see which
+//! Bringing a place's photos in the index up to date: list its photos (`list`), see which
 //! are new or changed by size and modification time (`plan`: only those are read again; a
 //! photo whose sidecar alone changed has only that read again), and record what was read
 //! (`apply`). A file gone from one path and found at another with the
@@ -19,6 +19,20 @@ pub fn isRaw(name: []const u8) bool {
     return false;
 }
 
+/// The extensions of pictures that are not RAW, looked at and not developed, any case.
+const picture_extensions = [_][]const u8{ ".jpg", ".jpeg" };
+
+pub fn isPicture(name: []const u8) bool {
+    const ext = std.fs.path.extension(name);
+    for (picture_extensions) |e| if (std.ascii.eqlIgnoreCase(ext, e)) return true;
+    return false;
+}
+
+/// A file the Library lists: a RAW it develops, or a picture it only shows.
+pub fn isPhoto(name: []const u8) bool {
+    return isRaw(name) or isPicture(name);
+}
+
 /// Folders gone into at most, from the place's own.
 pub const max_depth = 32;
 /// Folders listed at most in a place.
@@ -36,7 +50,7 @@ pub const Found = struct {
 /// The extension of a photo's sidecar.
 pub const sidecar_extension = ".bz";
 
-/// A place's RAW files and folders, texts in `arena`.
+/// A place's photos and folders, texts in `arena`.
 pub const Listing = struct {
     arena: std.heap.ArenaAllocator,
     files: std.ArrayList(Found) = .empty,
@@ -63,7 +77,7 @@ pub const Listing = struct {
     }
 };
 
-/// Lists the RAW files under `root` (absolute), hidden entries left out. Folders linked to are
+/// Lists the photos under `root` (absolute), hidden entries left out. Folders linked to are
 /// not gone into (a link can make a loop); files linked to are listed.
 pub fn list(gpa: Allocator, io: std.Io, root: []const u8) Allocator.Error!Listing {
     var l: Listing = .{ .arena = .init(gpa) };
@@ -106,7 +120,7 @@ pub fn list(gpa: Allocator, io: std.Io, root: []const u8) Allocator.Error!Listin
                     try depths.append(gpa, depth + 1);
                 },
                 .file, .sym_link => {
-                    if (!isRaw(e.name)) continue;
+                    if (!isPhoto(e.name)) continue;
                     if (l.files.items.len >= Index.max_photos) {
                         l.incomplete = true;
                         continue;

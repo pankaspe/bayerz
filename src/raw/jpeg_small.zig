@@ -313,7 +313,7 @@ fn block(bits: *Bits, dc: *const Huffman, ac: *const Huffman) Error!i32 {
 }
 
 /// A coefficient's value from its `s` extra bits `v`.
-fn extend(v: u32, s: u5) i32 {
+pub fn extend(v: u32, s: u5) i32 {
     if (s == 0) return 0;
     const half = @as(u32, 1) << (s - 1);
     return if (v >= half) @intCast(v) else @as(i32, @intCast(v)) - @as(i32, @intCast((half << 1) - 1));
@@ -321,7 +321,7 @@ fn extend(v: u32, s: u5) i32 {
 
 /// The entropy-coded bits, their stuffed bytes undone. At a marker, zeros follow (as libjpeg
 /// reads a damaged file): the scan ends where the blocks do.
-const Bits = struct {
+pub const Bits = struct {
     bytes: []const u8,
     pos: usize,
     acc: u64 = 0,
@@ -330,6 +330,20 @@ const Bits = struct {
     at_marker: bool = false,
 
     fn fill(b: *Bits) void {
+        if (b.pos + 8 <= b.bytes.len and !b.at_marker) {
+            const v = std.mem.readInt(u64, b.bytes[b.pos..][0..8], .big);
+            // No byte of 0xFF among them (a zero byte in the complement): as they are.
+            const c = ~v;
+            if ((c -% 0x0101010101010101) & ~c & 0x8080808080808080 == 0) {
+                const take: u7 = (64 - b.n) / 8;
+                if (take == 0) return;
+                const kept = v >> @intCast(64 - 8 * take) << @intCast(64 - 8 * take);
+                b.acc |= std.math.shr(u64, kept, b.n);
+                b.n += 8 * take;
+                b.pos += take;
+                return;
+            }
+        }
         while (b.n <= 56) {
             var v: u8 = 0;
             if (!b.at_marker) {
@@ -348,26 +362,26 @@ const Bits = struct {
         }
     }
 
-    fn peek(b: *Bits, k: u5) u32 {
+    pub fn peek(b: *Bits, k: u5) u32 {
         if (b.n < k) b.fill();
         if (k == 0) return 0;
         return @intCast(b.acc >> @intCast(64 - @as(u7, k)));
     }
 
-    fn skip(b: *Bits, k: u5) void {
+    pub fn skip(b: *Bits, k: u5) void {
         if (b.n < k) b.fill();
         b.acc = std.math.shl(u64, b.acc, k);
         b.n -= k;
     }
 
-    fn get(b: *Bits, k: u5) u32 {
+    pub fn get(b: *Bits, k: u5) u32 {
         const v = b.peek(k);
         b.skip(k);
         return v;
     }
 
     /// Past restart marker `m`, the bits before it dropped.
-    fn restart(b: *Bits, m: u3) Error!void {
+    pub fn restart(b: *Bits, m: u3) Error!void {
         b.acc = 0;
         b.n = 0;
         // Fill bytes before a marker are allowed.
@@ -379,7 +393,7 @@ const Bits = struct {
 };
 
 /// A Huffman table: codes of up to 9 bits looked up at once, longer ones by length.
-const Huffman = struct {
+pub const Huffman = struct {
     const fast_bits = 9;
     /// By the next `fast_bits` bits: the code's length (0: longer) and its value.
     fast: [1 << fast_bits]struct { len: u8, value: u8 },
@@ -388,7 +402,7 @@ const Huffman = struct {
     offset: [17]i32,
     values: [256]u8,
 
-    fn init(counts: *const [16]u8, values: []const u8) Error!Huffman {
+    pub fn init(counts: *const [16]u8, values: []const u8) Error!Huffman {
         var h: Huffman = .{ .fast = @splat(.{ .len = 0, .value = 0 }), .max_code = @splat(-1), .offset = @splat(0), .values = @splat(0) };
         @memcpy(h.values[0..values.len], values);
         var code: u32 = 0;
@@ -412,7 +426,7 @@ const Huffman = struct {
         return h;
     }
 
-    fn decode(h: *const Huffman, b: *Bits) Error!u8 {
+    pub inline fn decode(h: *const Huffman, b: *Bits) Error!u8 {
         const f = h.fast[b.peek(fast_bits)];
         if (f.len != 0) {
             b.skip(@intCast(f.len));

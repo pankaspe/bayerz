@@ -147,7 +147,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .optimize = optimize,
         .imports = &.{.{ .name = "bz_core", .module = core }},
     });
-    // The tests write the JPEGs the helper reads small.
+    // The helper reads colour profiles with it; the tests write JPEGs.
     isolate.addImport("bz_codec", codec);
     // Vulkan: loaded at run time with the system's dlopen, which needs libc.
     const gpu = b.createModule(.{
@@ -722,6 +722,21 @@ pub fn build(b: *std.Build) void {
     run_cameras.addPassthruArgs();
     run_cameras.stdio = .inherit;
     b.step("cameras", "Supported cameras (-- survey [--reference FILE] DIR... | -- page)").dependOn(&run_cameras.step);
+
+    // jpeg-read: the JPEG reader timed, and its pixels written to compare with another's.
+    const jpeg_read = b.addExecutable(.{
+        .name = "jpeg-read",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/jpeg_read.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "bz_raw", .module = raw }},
+        }),
+    });
+    b.step("jpeg-read-install", "Build the JPEG reader's tool in zig-out/tools").dependOn(&b.addInstallArtifact(jpeg_read, .{ .dest_dir = .{ .override = .{ .custom = "tools" } } }).step);
+    const run_jpeg_read = b.addRunArtifact(jpeg_read);
+    run_jpeg_read.addPassthruArgs();
+    b.step("jpeg-read", "Time the JPEG reader (-- [--scale full|half|quarter|eighth] [--out PPM] FILE...)").dependOn(&run_jpeg_read.step);
 
     // demosaic-eval: demosaicing quality on real photographs.
     const demosaic_eval = b.addExecutable(.{

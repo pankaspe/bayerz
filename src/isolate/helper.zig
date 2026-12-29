@@ -14,6 +14,7 @@ const core = @import("bz_core");
 const raw = @import("bz_raw");
 const describe_ = @import("bz_describe");
 const protocol = @import("protocol.zig");
+const picture_ = @import("picture.zig");
 const Channel = @import("Channel.zig");
 const SharedMemory = @import("SharedMemory.zig");
 const Request = protocol.Request;
@@ -76,6 +77,7 @@ pub fn handle(gpa: Allocator, io: std.Io, packet: []const u8, file: ?std.Io.File
             .describe => failAs(protocol.DescribeReply, request.id, .bad_request, why),
             .preview => failAs(protocol.PreviewReply, request.id, .bad_request, why),
             .small => failAs(protocol.SmallReply, request.id, .bad_request, why),
+            .picture => failAs(protocol.PictureReply, request.id, .bad_request, why),
         };
     };
     return switch (request.kind) {
@@ -83,6 +85,7 @@ pub fn handle(gpa: Allocator, io: std.Io, packet: []const u8, file: ?std.Io.File
         .describe => describe(gpa, io, request.id, request.describe, f, memory),
         .preview => preview(gpa, io, request.id, f),
         .small => small(gpa, io, request.id, f, memory),
+        .picture => picture(gpa, io, request.id, request.box, f, memory),
     };
 }
 
@@ -126,7 +129,22 @@ fn describe(gpa: Allocator, io: std.Io, id: u32, options: protocol.Describe, fil
     var doc: std.Io.Writer.Allocating = .init(gpa);
     defer doc.deinit();
     const other = if (options.structure) null else raw.identify.identify(paged.source());
-    (if (other) |i| describe_.writeIdentity(&doc.writer, options.json, paged.region.len, i) else switch (metadata(M, &paged, id)) {
+    const len = paged.region.len;
+    paged.load(0, @min(len, 16)) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
+    (if (other) |i| describe_.writeIdentity(&doc.writer, options.json, len, i) else if (picture_.known(paged.region[0..@min(len, 16)])) blk: {
+        // What it says of itself is at its start; the whole file only when that was not enough.
+        const said = for ([_]usize{ @min(len, 256 << 10), len }) |n| {
+            paged.load(0, n) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
+            break raw.jpeg.info(paged.region[0..n]) catch continue;
+        } else return failAs(M, id, .invalid_data, .{ .reason = "damaged JPEG" });
+        // Its EXIF is a TIFF of its own: read as a RAW's. A picture without it says its kind.
+        if (said.exif) |b| if (raw.Metadata.read(.init(b), null)) |meta| {
+            var m = meta;
+            m.picture = "JPEG";
+            break :blk describe_.write(&doc.writer, .{ .structure = options.structure, .json = options.json }, len, m);
+        } else |_| {};
+        break :blk describe_.writePicture(&doc.writer, options.json, len, "JPEG");
+    } else switch (metadata(M, &paged, id)) {
         .ok => |m| describe_.write(&doc.writer, .{ .structure = options.structure, .json = options.json }, paged.region.len, m),
         .answer => |a| return a,
     }) catch
@@ -196,22 +214,58 @@ fn small(gpa: Allocator, io: std.Io, id: u32, file: std.Io.File, memory: Memory)
         orientation = core.Orientation.fromTag(m.exif.orientation orelse 1) orelse .normal;
     }
     paged.load(at, size) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
-    var picture = raw.jpeg_small.decode(gpa, paged.region[at..][0..size]) catch |err| return switch (err) {
+    var read = raw.jpeg_small.decode(gpa, paged.region[at..][0..size]) catch |err| return switch (err) {
         error.OutOfMemory => failAs(M, id, .out_of_memory, .{ .reason = "out of memory" }),
         error.InvalidData => failAs(M, id, .invalid_data, .{ .reason = "damaged JPEG" }),
         error.Unsupported => failAs(M, id, .unsupported, .{ .reason = "JPEG of a kind not read (progressive, 12-bit, too large)" }),
     };
-    defer picture.deinit(gpa);
-    const payload: Payload = switch (memory) {
-        .shared => .{ .shared = sealedCopy(picture.pixels) catch return failAs(M, id, .out_of_memory, .{ .reason = "shared memory unavailable" }) },
-        .heap => blk: {
-            const bytes = gpa.alignedAlloc(u8, .fromByteUnits(page), picture.pixels.len) catch
-                return failAs(M, id, .out_of_memory, .{ .reason = "out of memory for the payload" });
-            @memcpy(bytes, picture.pixels);
-            break :blk .{ .heap = bytes };
+    defer read.deinit(gpa);
+    const payload = payloadOf(gpa, read.pixels, memory) catch |err| return failAs(M, id, .out_of_memory, .{ .reason = @errorName(err) });
+    var a: Answer = .of(M, .{ .id = id, .status = .ok, .diagnostic = .{}, .width = read.width, .height = read.height, .orientation = orientation });
+    a.payload = payload;
+    return a;
+}
+
+/// A copy of `bytes` to hand over.
+fn payloadOf(gpa: Allocator, bytes: []const u8, memory: Memory) error{ SharedMemoryUnavailable, OutOfMemory }!Payload {
+    switch (memory) {
+        .shared => return .{ .shared = sealedCopy(bytes) catch return error.SharedMemoryUnavailable },
+        .heap => {
+            const copy = try gpa.alignedAlloc(u8, .fromByteUnits(page), bytes.len);
+            @memcpy(copy, bytes);
+            return .{ .heap = copy };
         },
+    }
+}
+
+fn picture(gpa: Allocator, io: std.Io, id: u32, box: u32, file: std.Io.File, memory: Memory) Answer {
+    const M = protocol.PictureReply;
+    var paged = switch (openPaged(M, gpa, io, id, file)) {
+        .ok => |p| p,
+        .answer => |a| return a,
     };
-    var a: Answer = .of(M, .{ .id = id, .status = .ok, .diagnostic = .{}, .width = picture.width, .height = picture.height, .orientation = orientation });
+    defer paged.deinit(gpa);
+    const len = paged.region.len;
+    paged.load(0, @min(len, 16)) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
+    if (!picture_.known(paged.region[0..@min(len, 16)])) return failAs(M, id, .unsupported, .{ .reason = "not a picture of a kind read" });
+    paged.load(0, len) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
+    var read = picture_.read(gpa, paged.region[0..len], box) catch |err| return switch (err) {
+        error.OutOfMemory => failAs(M, id, .out_of_memory, .{ .reason = "out of memory" }),
+        error.InvalidData => failAs(M, id, .invalid_data, .{ .reason = "damaged JPEG" }),
+        error.Unsupported => failAs(M, id, .unsupported, .{ .reason = "JPEG of a kind not read (CMYK, 12-bit, arithmetic-coded, too large)" }),
+    };
+    defer read.deinit(gpa);
+    const payload = payloadOf(gpa, read.pixels, memory) catch |err| return failAs(M, id, .out_of_memory, .{ .reason = @errorName(err) });
+    var a: Answer = .of(M, .{
+        .id = id,
+        .status = .ok,
+        .diagnostic = .{},
+        .width = read.width,
+        .height = read.height,
+        .full_width = read.full_width,
+        .full_height = read.full_height,
+        .orientation = read.orientation,
+    });
     a.payload = payload;
     return a;
 }
@@ -238,6 +292,7 @@ fn failAs(comptime M: type, id: u32, status: protocol.Status, diag: core.Diagnos
             fields.height = 0;
             fields.orientation = .normal;
         },
+        protocol.PictureReply => fields = .{ .id = id, .status = status, .diagnostic = .from(diag) },
         else => @compileError("not a reply"),
     }
     return .of(M, fields);

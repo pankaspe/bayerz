@@ -42,7 +42,7 @@ both read and write the same sidecar.
   another.
 - The darkroom: photos in tabs, the desktop's own file dialog, zoom, clipping marks, before
   and after, a colour assessment view, three neutral themes.
-- The Library with thumbnails developed by Bayerz, and photos compared side by side.
+- The Library with thumbnails developed by Bayerz, JPEGs shown beside the RAWs, and photos compared side by side.
 - Exporting from a window or in the background, with output colour profiles, to JPEG, PNG and TIFF (8 or 16 bit) and WebP, lossless or with a quality, one photo or a whole folder at once.
 
 ## What does not work yet

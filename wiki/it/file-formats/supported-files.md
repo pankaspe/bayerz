@@ -26,6 +26,10 @@ fotocamere provate una per una sono in [Fotocamere supportate](supported-cameras
 Ogni RAW viene letto da `bayerz-decode`, un piccolo programma separato e sigillato dal kernel: può leggere quel solo file e restituire i pixel, nient'altro. Lo stesso vale per il JPEG della fotocamera, quando un [Color grading](../modules/colour-grading.md#match) viene abbinato alla fotocamera: il programma isolato lo legge (o legge l'anteprima dentro il
 RAW) a un ottavo della sua dimensione, solo JPEG baseline.
 
+I file **JPEG** si vedono nella [Libreria](../library/overview.md#pictures-that-are-not-raw) e nel visualizzatore, senza
+svilupparli: baseline e progressivi, a 8 bit, in grigio o a colori. Quelli in CMYK, a 12 bit o con codifica aritmetica vengono rifiutati.
+Anche loro li legge `bayerz-decode`.
+
 ### Small raw
 
 Gli **sRAW e mRAW** di Canon, i file senza perdita **M e S** di Sony e lo **small raw** di Nikon contengono meno pixel, già finiti: la fotocamera ha già mescolato i colori dei suoi fotositi, li ha moltiplicati per il suo bilanciamento del bianco, e ha salvato una volta sola il colore di ogni due o quattro pixel. Bayerz annulla quel bilanciamento, così il

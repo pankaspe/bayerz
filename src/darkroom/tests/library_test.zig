@@ -9,7 +9,7 @@ test "RAW photos by their extension, any case" {
     for ([_][]const u8{ "a.jpg", "orf", "a.orf.xmp", "a.orf.bayerz", "a.rw2.bz", "a.3fr", "" }) |n| try testing.expect(!Library.isRaw(n));
 }
 
-test "a folder listed: folders first, then RAW photos, by name; in and out" {
+test "a folder listed: folders first, then photos, RAW or not, by name; in and out" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const d = tmp.dir;
@@ -27,9 +27,9 @@ test "a folder listed: folders first, then RAW photos, by name; in and out" {
     try lib.open(root);
     try testing.expect(lib.failure == null);
     const want = [_]struct { []const u8, bool }{
-        .{ "Alps", true },   .{ "link", true },   .{ "trip", true },
-        .{ "A.dng", false }, .{ "b.ORF", false }, .{ "linked.orf", false },
-        .{ "Z.orf", false },
+        .{ "Alps", true },        .{ "link", true },   .{ "trip", true },
+        .{ "A.dng", false },      .{ "b.ORF", false }, .{ "c.jpg", false },
+        .{ "linked.orf", false }, .{ "Z.orf", false },
     };
     try testing.expectEqual(want.len, lib.entries.items.len);
     for (want, lib.entries.items) |x, e| {
@@ -523,21 +523,23 @@ test "RAW files of formats not read yet are listed and counted, never shown, rat
     var lib: Library = .init(testing.allocator, io);
     defer lib.deinit();
     try lib.open(root);
-    // The folder, a.IIQ, b.iiq, c.3Fr, d.ORF.
-    try testing.expectEqual(@as(usize, 5), lib.entries.items.len);
-    try testing.expectEqual(@as(usize, 4), lib.photosShown());
+    // The folder, a.IIQ, b.iiq, c.3Fr, d.ORF, e.jpg.
+    try testing.expectEqual(@as(usize, 6), lib.entries.items.len);
+    try testing.expectEqual(@as(usize, 5), lib.photosShown());
     try testing.expectEqual(@as(u32, 3), lib.unread.total());
-    for (lib.entries.items, [_]bool{ false, false, false, false, true }) |e, shows| try testing.expectEqual(shows, e.shows());
-    // Every one is opened or moved; only the photo read is rated or exported.
+    for (lib.entries.items, [_]bool{ false, false, false, false, true, true }) |e, shows| try testing.expectEqual(shows, e.shows());
+    // Every one is opened or moved; those read are rated, the RAW alone is exported.
     lib.pickAll();
     const n = lib.pickedCount();
-    try testing.expectEqual(@as(usize, 4), n.photos);
-    try testing.expectEqual(@as(usize, 1), n.readable());
+    try testing.expectEqual(@as(usize, 5), n.photos);
+    try testing.expectEqual(@as(usize, 2), n.readable());
+    try testing.expectEqual(@as(usize, 1), n.exportable());
     const paths = try lib.pickedFrames(arena.allocator());
-    try testing.expectEqual(@as(usize, 4), paths.len);
-    const readable = try Library.readable(arena.allocator(), paths);
-    try testing.expectEqual(@as(usize, 1), readable.len);
-    try testing.expect(std.mem.endsWith(u8, readable[0], "/d.ORF"));
+    try testing.expectEqual(@as(usize, 5), paths.len);
+    try testing.expectEqual(@as(usize, 2), (try Library.readable(arena.allocator(), paths)).len);
+    const developed = try Library.developed(arena.allocator(), paths);
+    try testing.expectEqual(@as(usize, 1), developed.len);
+    try testing.expect(std.mem.endsWith(u8, developed[0], "/d.ORF"));
     try testing.expectEqualStrings("1 3FR, 2 IIQ", try lib.unread.words(arena.allocator()));
     // Another folder: its own.
     try lib.go(.{ .into = 0 });

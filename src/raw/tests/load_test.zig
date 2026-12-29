@@ -532,3 +532,9 @@ test "a file that got shorter while it was read: an error, whatever the format" 
         try testing.expect(paged.read_failed);
     }
 }
+
+test "a JPEG is said to be one, not a RAW with a damaged header" {
+    var d: Diagnostic = .{ .reason = "" };
+    try testing.expectError(error.Unsupported, load(testing.allocator, @embedFile("jpeg/rgb.jpg"), &d));
+    try testing.expectEqualStrings("a finished JPEG, not a RAW file", d.reason);
+}

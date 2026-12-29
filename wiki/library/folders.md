@@ -6,7 +6,7 @@ The folders the Library knows, the index it keeps of them, and disks that come a
 
 The folders you add to **Folders** are the ones the Library knows, with every folder inside
 them: your photo folder on the internal disk, the external disk you keep your archive on. The
-**Folders** tab shows each one, with a pin after its name, and how many RAW photos it holds.
+**Folders** tab shows each one, with a pin after its name, and how many photos it holds.
 
 The tab is a **tree**: a chevron before a folder opens it on the folders inside it, each
 with its photos counted (those in the folders below included; no number when there is none).
@@ -44,7 +44,7 @@ the Library on it.
 
 ## The index
 
-When a folder is added to Folders, and each time Bayerz starts, the Library reads what each RAW photo
+When a folder is added to Folders, and each time Bayerz starts, the Library reads what each photo
 says about itself: when it was taken, the camera and lens, ISO, focal length, aperture and
 shutter, and the camera's modes (High Res, Live ND, HDR, focus stacking, brackets and bursts).
 It is read in the background by the same sandboxed helper that opens photos, a few dozen at a

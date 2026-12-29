@@ -6,7 +6,7 @@ Le cartelle che la Libreria conosce, l'indice che ne tiene, e i dischi che vanno
 
 Le cartelle che aggiungi a **Cartelle** sono quelle che la Libreria conosce, con tutte le cartelle al loro
 interno: la cartella delle foto sul disco interno, il disco esterno dove tieni l'archivio. La scheda
-**Cartelle** le mostra una per una, con una puntina dopo il nome e quante foto RAW contengono.
+**Cartelle** le mostra una per una, con una puntina dopo il nome e quante foto contengono.
 
 La scheda è un **albero**: una freccetta davanti a una cartella la apre su quelle al suo interno, ognuna con
 il conto delle sue foto (comprese quelle nelle cartelle più in basso; nessun numero quando non ce ne sono).
@@ -44,7 +44,7 @@ Libreria.
 ## L'indice
 
 Quando una cartella viene aggiunta a Cartelle, e ogni volta che Bayerz si avvia, la Libreria legge ciò che
-ogni foto RAW dice di sé: quando è stata scattata, fotocamera e obiettivo, ISO, focale, diaframma e tempo, e
+ogni foto dice di sé: quando è stata scattata, fotocamera e obiettivo, ISO, focale, diaframma e tempo, e
 le modalità della fotocamera (High Res, Live ND, HDR, focus stacking, bracketing e raffiche). La lettura
 avviene in secondo piano, con lo stesso programma isolato che apre le foto, qualche decina alla volta: la
 finestra continua a rispondere, e intanto la riga della cartella dice «Leggo 120 di 500».

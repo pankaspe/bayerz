@@ -1,0 +1,168 @@
+const std = @import("std");
+const testing = std.testing;
+const Allocator = std.mem.Allocator;
+const core = @import("bz_core");
+const codec = @import("bz_codec");
+const picture = @import("../picture.zig");
+const Builtin = core.profile.Builtin;
+
+/// A flat JPEG of `rgb`, 40 × 24, with `segments` (marker and body) put at its start.
+fn flat(gpa: Allocator, rgb: [3]u8, segments: []const struct { u8, []const u8 }) ![]u8 {
+    var px: [40 * 24 * 3]u8 = undefined;
+    for (0..40 * 24) |i| px[i * 3 ..][0..3].* = rgb;
+    var file: std.Io.Writer.Allocating = .init(gpa);
+    defer file.deinit();
+    try codec.jpeg.encode(gpa, testing.io, &file.writer, .{ .width = 40, .height = 24, .channels = .rgb, .samples = .{ .@"8" = &px } }, .{ .quality = 100, .band_pixels = 1024 });
+    // The encoder's own profile goes: each test says its own.
+    const b = file.written();
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    try out.appendSlice(gpa, b[0..2]);
+    for (segments) |s| {
+        const len: u16 = @intCast(s[1].len + 2);
+        try out.appendSlice(gpa, &.{ 0xff, s[0], @intCast(len >> 8), @truncate(len) });
+        try out.appendSlice(gpa, s[1]);
+    }
+    var at: usize = 2;
+    while (b[at + 1] != 0xda) {
+        const len = std.mem.readInt(u16, b[at + 2 ..][0..2], .big);
+        if (b[at + 1] < 0xe0) try out.appendSlice(gpa, b[at..][0 .. 2 + @as(usize, len)]);
+        at += 2 + @as(usize, len);
+    }
+    try out.appendSlice(gpa, b[at..]);
+    return out.toOwnedSlice(gpa);
+}
+
+/// EXIF: IFD0 with the orientation and the EXIF IFD, that with the colour space.
+fn exif(orientation: u8, space: u16) [6 + 8 + 2 + 24 + 4 + 2 + 12 + 4]u8 {
+    var b: [62]u8 = @splat(0);
+    b[0..16].* = "Exif\x00\x00II*\x00\x08\x00\x00\x00\x02\x00".*;
+    b[16..28].* = .{ 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0 };
+    b[28..40].* = .{ 0x69, 0x87, 4, 0, 1, 0, 0, 0, 38, 0, 0, 0 };
+    b[44..46].* = .{ 1, 0 };
+    b[46..58].* = .{ 0x01, 0xa0, 3, 0, 1, 0, 0, 0, @truncate(space), @intCast(space >> 8), 0, 0 };
+    return b;
+}
+
+/// `rgb` in `from`, as sRGB, worked out in full precision.
+fn expected(from: Builtin, rgb: [3]u8) [3]u8 {
+    var l: [3]f64 = undefined;
+    for (&l, rgb) |*o, v| o.* = from.curve().decode(@as(f64, @floatFromInt(v)) / 255);
+    const m = core.color.rgbToRgb(from.primaries(), .srgb, .bradford).?;
+    var out: [3]u8 = undefined;
+    const c: core.profile.Curve = .{ .para = Builtin.srgb.curve() };
+    for (&out, m.apply(l)) |*o, v| o.* = @intFromFloat(@round(c.encode(v) * 255));
+    return out;
+}
+
+fn expectColour(p: picture.Picture, want: [3]u8) !void {
+    for (want, p.pixels[0..3]) |w, g| if (@max(w, g) - @min(w, g) > 1) {
+        std.debug.print("{any}, not {any}\n", .{ p.pixels[0..3], want });
+        return error.TestUnexpectedResult;
+    };
+}
+
+test "colours come out in sRGB, whatever says their space" {
+    const gpa = testing.allocator;
+    const colour = [3]u8{ 110, 150, 90 };
+    const adobe = expected(.adobe_rgb, colour);
+    try testing.expect(adobe[0] + 10 < colour[0]);
+
+    const adobe_icc = try codec.icc.write(gpa, .ofBuiltin(.adobe_rgb));
+    defer gpa.free(adobe_icc);
+    const srgb_icc = try codec.icc.write(gpa, .ofBuiltin(.srgb));
+    defer gpa.free(srgb_icc);
+    const head = "ICC_PROFILE\x00\x01\x01";
+    const as_adobe = try std.mem.concat(gpa, u8, &.{ head, adobe_icc });
+    defer gpa.free(as_adobe);
+    const as_srgb = try std.mem.concat(gpa, u8, &.{ head, srgb_icc });
+    defer gpa.free(as_srgb);
+    const camera_adobe = exif(1, 0xffff);
+    const camera_srgb = exif(1, 1);
+
+    const Case = struct { segments: []const struct { u8, []const u8 }, want: [3]u8 };
+    for ([_]Case{
+        .{ .segments = &.{}, .want = colour },
+        .{ .segments = &.{.{ 0xe1, &camera_srgb }}, .want = colour },
+        // A camera's Adobe RGB: no profile, only the tag.
+        .{ .segments = &.{.{ 0xe1, &camera_adobe }}, .want = adobe },
+        .{ .segments = &.{.{ 0xe2, as_adobe }}, .want = adobe },
+        // The profile counts over the tag.
+        .{ .segments = &.{ .{ 0xe1, &camera_adobe }, .{ 0xe2, as_srgb } }, .want = colour },
+        .{ .segments = &.{.{ 0xe2, head ++ "not a profile at all" }}, .want = colour },
+    }, 0..) |c, i| {
+        errdefer std.debug.print("case {d}\n", .{i});
+        const file = try flat(gpa, colour, c.segments);
+        defer gpa.free(file);
+        var p = try picture.read(gpa, file, 0);
+        defer p.deinit(gpa);
+        try expectColour(p, c.want);
+    }
+}
+
+test "read small, with the whole size and how it was held" {
+    const gpa = testing.allocator;
+    const turned = exif(6, 1);
+    const file = try flat(gpa, .{ 60, 90, 120 }, &.{.{ 0xe1, &turned }});
+    defer gpa.free(file);
+    var p = try picture.read(gpa, file, 10);
+    defer p.deinit(gpa);
+    try testing.expectEqual(10, p.width);
+    try testing.expectEqual(6, p.height);
+    try testing.expectEqual(40, p.full_width);
+    try testing.expectEqual(24, p.full_height);
+    try testing.expectEqual(core.Orientation.rotate_90_cw, p.orientation);
+    try testing.expectEqual(10 * 6 * 3, p.pixels.len);
+    try expectColour(p, .{ 60, 90, 120 });
+}
+
+fn readAny(gpa: Allocator, bytes: []const u8) !void {
+    var p = try picture.read(gpa, bytes, 16);
+    p.deinit(gpa);
+}
+
+test "allocation failures: picture with a profile" {
+    const gpa = testing.allocator;
+    const profile = try codec.icc.write(gpa, .ofBuiltin(.adobe_rgb));
+    defer gpa.free(profile);
+    const body = try std.mem.concat(gpa, u8, &.{ "ICC_PROFILE\x00\x01\x01", profile });
+    defer gpa.free(body);
+    const file = try flat(gpa, .{ 1, 2, 3 }, &.{.{ 0xe2, body }});
+    defer gpa.free(file);
+    try core.testing.expectAllocationFailureSafe(readAny, file);
+}
+
+test "a JPEG described from its EXIF, or by its kind alone" {
+    const gpa = testing.allocator;
+    const Isolation = @import("../Isolation.zig");
+    const with = exif(6, 0xffff);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for ([_][]const struct { u8, []const u8 }{ &.{.{ 0xe1, &with }}, &.{}, &.{.{ 0xe1, "Exif\x00\x00not a TIFF" }} }, 0..) |segments, i| {
+        const bytes = try flat(gpa, .{ 1, 2, 3 }, segments);
+        defer gpa.free(bytes);
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.jpg", .data = bytes });
+        const f = try tmp.dir.openFile(testing.io, "a.jpg", .{});
+        defer f.close(testing.io);
+        var iso: Isolation = .init(.in_process);
+        for ([_]bool{ true, false }) |json| {
+            var doc = try iso.describe(gpa, testing.io, f, .{ .json = json }, null);
+            defer doc.deinit(gpa);
+            try testing.expect(std.mem.indexOf(u8, doc.bytes, "JPEG") != null);
+            if (json) {
+                const v = try std.json.parseFromSlice(std.json.Value, gpa, doc.bytes, .{});
+                defer v.deinit();
+                try testing.expectEqualStrings("JPEG", v.value.object.get("format").?.object.get("container").?.string);
+                try testing.expectEqual(i == 0, std.mem.indexOf(u8, doc.bytes, "orientation") != null);
+            }
+        }
+    }
+    // Cut before it says its size.
+    const bytes = try flat(gpa, .{ 1, 2, 3 }, &.{});
+    defer gpa.free(bytes);
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.jpg", .data = bytes[0..30] });
+    const f = try tmp.dir.openFile(testing.io, "a.jpg", .{});
+    defer f.close(testing.io);
+    var iso: Isolation = .init(.in_process);
+    try testing.expectError(error.InvalidData, iso.describe(gpa, testing.io, f, .{}, null));
+}

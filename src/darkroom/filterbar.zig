@@ -205,6 +205,22 @@ pub fn bar(ui: *Ui, st: *State, o: Options) !bool {
     const f = &st.filter;
     const c = &st.counts;
 
+    // What the files are, when they are not all alike.
+    if (c.given.count() > 1 or f.kinds.count() > 0) {
+        try row(ui);
+        try heading(ui, .filters_type);
+        var all: u32 = 0;
+        for (std.enums.values(filter.Kind)) |k| all += c.kinds.get(k);
+        if (try chip(ui, ui.id(@src()), .{ .str = .filters_type_all }, all, f.kinds.count() == 0)) f.kinds = .empty;
+        try divider(ui);
+        for ([_]Ui.Label{ .{ .data = "RAW" }, .{ .data = "JPG" }, .{ .str = .filters_type_other } }, std.enums.values(filter.Kind), 0..) |label, k, i| {
+            const on = f.kinds.contains(k);
+            if (!c.given.contains(k) and !on) continue;
+            if (try chip(ui, Id.from(ui.id(@src()), @src(), i), label, c.kinds.get(k), on)) f.kinds.toggle(k);
+        }
+        ui.close();
+    }
+
     // Stars, rejected, edited.
     try row(ui);
     try heading(ui, .filters_stars);

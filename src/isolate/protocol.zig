@@ -35,6 +35,8 @@ pub const Kind = enum(u8) {
     /// Read a JPEG at an eighth of its size: the file itself when it is one, else the largest
     /// embedded in the RAW. A `SmallReply`.
     small,
+    /// Read a picture that is not a RAW, whole or made small: a `PictureReply`.
+    picture,
 };
 
 /// A request from Bayerz to the helper. Comes with the file's descriptor, open for reading.
@@ -44,6 +46,8 @@ pub const Request = Message("BZRQ", struct {
     kind: Kind,
     /// For `describe`; ignored otherwise.
     describe: Describe = .{},
+    /// For `picture`: its longer side at least this, when the file's is (0: the whole).
+    box: u32 = 0,
 });
 
 /// What a description holds and how it is written.
@@ -90,8 +94,25 @@ pub const SmallReply = Message("BZRS", struct {
 /// Most pixels of a small picture.
 pub const max_small_pixels = raw.jpeg_small.max_pixels;
 
+/// The answer to `picture`. With status `ok` it comes with the picture as payload: `width` ×
+/// `height` pixels in sRGB, three bytes each, row after row, as the file holds them (not yet
+/// turned by `orientation`). `full_width` × `full_height` is the whole picture's size.
+pub const PictureReply = Message("BZRJ", struct {
+    id: u32,
+    status: Status,
+    diagnostic: WireDiagnostic,
+    width: u32 = 0,
+    height: u32 = 0,
+    full_width: u32 = 0,
+    full_height: u32 = 0,
+    orientation: core.Orientation = .normal,
+});
+
+/// Most pixels of a picture.
+pub const max_picture_pixels = raw.jpeg.max_pixels;
+
 /// Bytes of the longest reply of any kind.
-pub const max_reply = @max(Reply.size, DescribeReply.size, PreviewReply.size, SmallReply.size);
+pub const max_reply = @max(Reply.size, DescribeReply.size, PreviewReply.size, SmallReply.size, PictureReply.size);
 
 /// How a request ended.
 pub const Status = enum(u8) {

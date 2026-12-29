@@ -252,6 +252,41 @@ pub fn small(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, rep
     return .{ .width = r.width, .height = r.height, .orientation = r.orientation, .pixels = bytesOf(memory.?), .memory = memory.? };
 }
 
+/// A picture that is not a RAW, in sRGB: three bytes a pixel, not yet turned upright.
+pub const Picture = struct {
+    width: u32,
+    height: u32,
+    /// The whole picture's size, when it was read smaller.
+    full_width: u32,
+    full_height: u32,
+    orientation: core.Orientation,
+    pixels: []const u8,
+    memory: Decoded.Memory,
+
+    pub fn deinit(p: *Picture, gpa: Allocator) void {
+        free(gpa, p.memory);
+        p.* = undefined;
+    }
+};
+
+/// The picture in `file` (a JPEG), its longer side at least `box` when the file's is (0: the
+/// whole). The sizes are checked against each other and the payload's.
+pub fn picture(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, box: u32, report: ?*Report) Error!Picture {
+    const M = protocol.PictureReply;
+    const x = try iso.exchange(M, gpa, io, .{ .id = 0, .kind = .picture, .box = box }, file, report);
+    var memory: ?Decoded.Memory = null;
+    defer closeFd(x);
+    errdefer if (memory) |m| free(gpa, m) else if (x.payload == .heap) x.release(gpa);
+    const r = x.reply;
+    const pixels = @as(u64, r.width) * r.height;
+    if (r.status == .ok) {
+        if (pixels == 0 or @as(u64, r.full_width) * r.full_height > protocol.max_picture_pixels or r.width > r.full_width or r.height > r.full_height)
+            return failed(report, "helper picture out of limits");
+    } else if (r.width != 0 or r.height != 0 or r.full_width != 0 or r.full_height != 0) return failed(report, "helper sent a malformed reply");
+    memory = try payloadOf(M, x, @intCast(if (r.status == .ok) pixels * 3 else 0), report);
+    return .{ .width = r.width, .height = r.height, .full_width = r.full_width, .full_height = r.full_height, .orientation = r.orientation, .pixels = bytesOf(memory.?), .memory = memory.? };
+}
+
 fn closeFd(x: anytype) void {
     if (x.payload == .fd) closeDescriptor(x.payload.fd);
 }

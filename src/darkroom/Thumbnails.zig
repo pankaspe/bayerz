@@ -97,6 +97,8 @@ pub const Entry = struct {
     in_folder: bool = false,
     /// Of a format Bayerz does not read yet: nothing is ever made of it.
     unread: bool = false,
+    /// A picture that is not a RAW: read as it is, never developed.
+    picture: bool = false,
     /// The round it was last drawn in.
     seen: u64 = 0,
     /// What its thumbnail is, in memory or only in the cache.
@@ -119,21 +121,22 @@ pub const Entry = struct {
     /// Shows the camera's preview, standing in for Bayerz's own.
     pub fn provisional(e: *const Entry, camera_only: bool) bool {
         const h = e.have orelse return false;
-        return h.kind == .camera and !camera_only;
+        return h.kind == .camera and !camera_only and !e.picture;
     }
 
     /// Nothing can be made of it: the file cannot be read.
     pub fn unreadable(e: *const Entry, camera_only: bool) bool {
         if (!e.looked or e.have != null or e.offline) return false;
+        if (e.picture) return e.unknown or e.render_failed;
         return e.unknown or e.camera_failed and (e.render_failed or camera_only);
     }
 
     fn needsCamera(e: *const Entry) bool {
-        return e.looked and !e.offline and !e.unknown and e.have == null and !e.camera_failed;
+        return e.looked and !e.offline and !e.unknown and e.have == null and !e.camera_failed and !e.picture;
     }
 
     fn needsRender(e: *const Entry, camera_only: bool) bool {
-        if (!e.looked or e.offline or e.unknown or e.render_failed or camera_only) return false;
+        if (!e.looked or e.offline or e.unknown or e.render_failed or (camera_only and !e.picture)) return false;
         const h = e.have orelse return true;
         return h.kind != .render or h.edit != e.edit;
     }
@@ -267,7 +270,7 @@ pub const Task = struct {
                 it.failed = true;
             },
             .large => if (t.preview) {
-                for (t.items) |*it| t.camera(it) catch |err| {
+                for (t.items) |*it| if (Library.isPicture(it.path)) t.showOne(it) else t.camera(it) catch |err| {
                     std.log.info("viewer: {s}: the camera's preview not read ({t})", .{ it.path, err });
                     it.failed = true;
                 };
@@ -301,6 +304,8 @@ pub const Task = struct {
     }
 
     fn developOne(t: *Task, it: *Item) void {
+        // Done where RAWs are decoded.
+        if (Library.isPicture(it.path)) return;
         if (it.decoded == null) {
             it.failed = true;
             return;
@@ -377,6 +382,36 @@ pub const Task = struct {
         try t.keep(it, rgb, size, .camera, thumbs.none);
     }
 
+    fn showOne(t: *Task, it: *Item) void {
+        t.show(it) catch |err| {
+            std.log.info("thumbnails: {s}: not read ({t})", .{ it.path, err });
+            it.failed = true;
+        };
+    }
+
+    /// A picture that is not a RAW, upright, made small.
+    fn show(t: *Task, it: *Item) !void {
+        const file = try std.Io.Dir.openFileAbsolute(t.io, it.path, .{});
+        defer file.close(t.io);
+        // Twice the size where the file has it, so that no pixel is made of one and a bit.
+        const box = 2 * if (t.work == .large) @max(t.box[0], t.box[1]) else @as(u32, thumbs.side);
+        var p = switch (t.reader) {
+            .pool => |pool| try pool.picture(t.gpa, file, box, null),
+            .in_process => blk: {
+                var iso: isolate.Isolation = .init(.in_process);
+                break :blk try iso.picture(t.gpa, t.io, file, box, null);
+            },
+        };
+        defer p.deinit(t.gpa);
+        // Never larger than the file, whatever it was read at.
+        const up = p.orientation.size(p.full_width, p.full_height);
+        const size = t.sizeFor(up[0], up[1]);
+        const rgb = try t.gpa.alloc(u8, @as(usize, size[0]) * size[1] * 3);
+        defer t.gpa.free(rgb);
+        shrinkUpright(p.pixels, p.width, p.height, p.orientation, rgb, size[0], size[1]);
+        try t.keep(it, rgb, size, .render, it.edit);
+    }
+
     /// The RAW developed small with its edit.
     fn render(t: *Task, it: *Item) !void {
         const image = it.decoded.?.image;
@@ -419,6 +454,7 @@ pub const Task = struct {
 };
 
 fn decodeOne(t: *Task, it: *Task.Item) void {
+    if (Library.isPicture(it.path)) return t.showOne(it);
     const file = std.Io.Dir.openFileAbsolute(t.io, it.path, .{}) catch return;
     defer file.close(t.io);
     var report: isolate.Pool.Report = .{};
@@ -481,6 +517,15 @@ pub fn wordsOf(gpa: Allocator, rgb: []const u8, width: u32, height: u32) Allocat
 /// made larger.
 pub fn shrinkUpright(src: []const u8, width: u32, height: u32, o: core.Orientation, out: []u8, out_w: u32, out_h: u32) void {
     const up = o.size(width, height);
+    // The size it has: only turned.
+    if (out_w == up[0] and out_h == up[1]) {
+        if (o == .normal) return @memcpy(out[0..src.len], src);
+        for (0..out_h) |y| for (0..out_w) |x| {
+            const s = o.unmap(@intCast(x), @intCast(y), width, height);
+            out[(y * out_w + x) * 3 ..][0..3].* = src[(@as(usize, s[1]) * width + s[0]) * 3 ..][0..3].*;
+        };
+        return;
+    }
     for (0..out_h) |y| {
         const y0: u32 = @intCast(y * up[1] / out_h);
         const y1: u32 = @max(y0 + 1, @as(u32, @intCast((y + 1) * up[1] / out_h)));
@@ -643,7 +688,7 @@ pub fn show(th: *Thumbnails, photos: []const Shown) Allocator.Error!void {
         e.hint = p.hint;
         e.in_folder = true;
         th.folder.appendAssumeCapacity(e);
-        if (!e.unread) th.strip.appendAssumeCapacity(e);
+        if (!e.unread and !e.picture) th.strip.appendAssumeCapacity(e);
     }
     th.since = .now(th.io, .awake);
     th.developed = 0;
@@ -655,7 +700,7 @@ fn entryOf(th: *Thumbnails, path: []const u8) Allocator.Error!*Entry {
     errdefer _ = th.entries.remove(path);
     const e = try th.gpa.create(Entry);
     errdefer th.gpa.destroy(e);
-    e.* = .{ .path = try th.gpa.dupe(u8, path), .unread = Library.isUnread(path) };
+    e.* = .{ .path = try th.gpa.dupe(u8, path), .unread = Library.isUnread(path), .picture = Library.isPicture(path) };
     gop.key_ptr.* = e.path;
     gop.value_ptr.* = e;
     return e;

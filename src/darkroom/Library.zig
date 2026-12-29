@@ -146,6 +146,7 @@ pub const Go = union(enum) {
 };
 
 pub const isRaw = library.scan.isRaw;
+pub const isPicture = library.scan.isPicture;
 
 /// A RAW file of a format Bayerz does not read yet: listed, and opened to say what is missing.
 pub fn isUnread(name: []const u8) bool {
@@ -499,6 +500,14 @@ pub fn readable(arena: Allocator, paths: []const []const u8) Allocator.Error![]c
     return out.toOwnedSlice(arena);
 }
 
+/// Those of `paths` Bayerz develops (in `arena`): what is exported. A picture that is not a
+/// RAW is only shown.
+pub fn developed(arena: Allocator, paths: []const []const u8) Allocator.Error![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    for (paths) |p| if (isRaw(p)) try out.append(arena, p);
+    return out.toOwnedSlice(arena);
+}
+
 /// The entry `i`'s photos' paths added to `out`: a closed series' frames, else its own (none
 /// for a folder).
 pub fn framesOf(lib: *const Library, arena: Allocator, i: usize, out: *std.ArrayList([]const u8)) Allocator.Error!void {
@@ -700,7 +709,7 @@ fn list(lib: *Library) !void {
             } else |_| false,
             .skip => continue,
         };
-        if (!folder and !isRaw(e.name)) {
+        if (!folder and !library.scan.isPhoto(e.name)) {
             if (!isUnread(e.name)) continue;
             lib.unread.note(e.name);
         }
@@ -899,6 +908,13 @@ pub const Picked = struct {
     folders: usize = 0,
     /// Those of `photos` Bayerz does not read yet.
     unread: usize = 0,
+    /// Those of `photos` that are not RAW: shown, not developed.
+    pictures: usize = 0,
+
+    /// Photos picked that Bayerz develops.
+    pub fn exportable(p: Picked) usize {
+        return p.photos - p.unread - p.pictures;
+    }
 
     /// Photos picked that Bayerz reads.
     pub fn readable(p: Picked) usize {
@@ -915,6 +931,7 @@ pub fn pickedCount(lib: *const Library) Picked {
         const e = lib.entries.items[i];
         if (e.folder) out.folders += 1 else out.photos += 1;
         if (!e.folder and !e.shows()) out.unread += 1;
+        if (!e.folder and isPicture(e.name)) out.pictures += 1;
     }
     return out;
 }

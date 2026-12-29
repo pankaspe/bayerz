@@ -56,6 +56,7 @@ pub fn loadInto(gpa: Allocator, pixels: Allocator, io: std.Io, src: ByteSource, 
     const m = Metadata.read(src, diag) catch |err| switch (err) {
         error.NotTiff => {
             if (identify.identify(src) != null) return fail(error.Unsupported, diag, not_read_yet);
+            if (src.startsWith("\xff\xd8\xff")) return fail(error.Unsupported, diag, "a finished JPEG, not a RAW file");
             return error.Unsupported;
         },
         error.InvalidIfd => return error.InvalidData,
