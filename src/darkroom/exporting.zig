@@ -212,7 +212,7 @@ pub const Job = struct {
         const path = try std.fs.path.join(arena.allocator(), &.{ job.folder, job.name });
         const written = try exporting.write.fileBeside(gpa, job.io, std.Io.Dir.cwd(), path, picture.raster(), .{
             .format = job.recipe.format,
-            .quality = job.recipe.quality,
+            .quality = job.recipe.lossy(),
             .color = space.color(job.recipe.format == .png),
             .metadata = if (fields) |*f| f else null,
         }, &job.why);
@@ -385,12 +385,14 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
     }
     const space = r.space orelse photo.settings_space;
     if (r.format == .jpeg) {
-        var q: f32 = @floatFromInt(r.quality);
-        try ui.open(.none, .{ .width = .flex(1) });
-        if (try w.slider(ui, Id.from(id, @src(), 0), &q, .{ .min = 1, .max = 100, .default = 90, .step = 1, .precision = 0, .label = .{ .str = .export_quality } })) r.quality = @intFromFloat(std.math.clamp(@round(q), 1, 100));
-        ui.close();
-    } else if (!r.format.holds16()) {
-        try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = .export_webp_hint }, dim, .{});
+        try qualitySlider(ui, Id.from(id, @src(), 0), r);
+    } else if (r.format == .webp) {
+        var lossy: usize = @intFromBool(!r.lossless);
+        const kinds = [_]Ui.Label{ .{ .str = .export_webp_lossless }, .{ .str = .export_webp_lossy } };
+        if (try w.segmented(ui, Id.from(id, @src(), 0), &kinds, &lossy, .{ .width = .flex(1) })) {
+            r.lossless = lossy == 0;
+            ui.requestFrame();
+        }
     } else {
         var bits: usize = if (r.bits(space) == .@"8") 0 else 1;
         const depths = [_]Ui.Label{ .{ .str = .export_bits_8 }, .{ .str = .export_bits_16 } };
@@ -400,6 +402,7 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
         }
     }
     ui.close();
+    if (r.format == .webp and !r.lossless) try qualitySlider(ui, Id.from(id, @src(), 0), r);
     try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
     try ui.textIn(.none, .{ .str = .export_profile }, .{ .size = t.text_size, .color = t.text }, .{ .width = .px(label_width) });
     // From Settings first, then each space.
@@ -539,6 +542,13 @@ fn spaceName(s: Space) bz_ui.strings.Str {
     };
 }
 
+fn qualitySlider(ui: *Ui, id: Id, r: *Recipe) Ui.Error!void {
+    var q: f32 = @floatFromInt(r.quality);
+    try ui.open(.none, .{ .width = .flex(1) });
+    if (try w.slider(ui, id, &q, .{ .min = 1, .max = 100, .default = 90, .step = 1, .precision = 0, .label = .{ .str = .export_quality } })) r.quality = @intFromFloat(std.math.clamp(@round(q), 1, 100));
+    ui.close();
+}
+
 /// "JPEG 90 · sRGB", "TIFF 16-bit · Adobe RGB (1998)".
 fn formatWord(ui: *Ui, r: *const Recipe, space: Space) Ui.Error![]const u8 {
     const name = try ui.resolve(.{ .str = spaceName(space) });
@@ -546,7 +556,7 @@ fn formatWord(ui: *Ui, r: *const Recipe, space: Space) Ui.Error![]const u8 {
         .jpeg => ui.print("JPEG {d} · {s}", .{ r.quality, name }),
         .tiff => ui.print("TIFF {d}-bit · {s}", .{ @backingInt(r.bits(space)), name }),
         .png => ui.print("PNG {d}-bit · {s}", .{ @backingInt(r.bits(space)), name }),
-        .webp => ui.print("WebP · {s}", .{name}),
+        .webp => if (r.lossless) ui.print("WebP · {s}", .{name}) else ui.print("WebP {d} · {s}", .{ r.quality, name }),
     };
 }
 

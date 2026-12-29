@@ -6,6 +6,30 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-29
+
+Export to WebP with a quality.
+
+### Added
+- **WebP with a quality** (the lossy kind), with a writer of our own (`codec.vp8`): in the export window WebP is now **Lossless** or **Smaller**, with the same Quality slider as JPEG;
+  in the presets, the exports in the background, `bayerz render --quality N` with `.webp`, and the MCP server. The colour is kept at half the size of the picture, as the format wants.
+- Each block of the picture takes the prediction and the levels that cost the least, error and bits weighed together; smooth parts are kept finer than busy ones. The file is the same
+  whatever the number of threads.
+
+### Unchanged
+- A WebP nobody asked a quality for stays lossless: `render` without `--quality`, and the presets and queued exports saved by 0.15.1.
+- Presets files stay readable by the versions before, unless they hold a WebP with a quality.
+
+### Checked
+- On two 20 MP OM-1 photos, at the same error (PSNR) the file is 8 and 10 % smaller than `cwebp -m 4`'s, and 25 to 31 % smaller than our JPEG's; by SSIM 3 and 4.5 %, and 23 to 30 %
+  (`docs/benchmarks.md`). By eye, beside `cwebp` at the same size, on a snowy mountain and a dark blurred background: no difference worth telling.
+- 0.22 to 0.25 s for 20 MP. A quality number leaves about the error it leaves in `cwebp`, somewhat more from 90 on (0.9 dB).
+- A reader written for the tests from the format's description rebuilds the very pixels the writer counted on, fuzzed too (short run of the whole `codec`: 4789 distinct inputs). libwebp 1.6 opens the files, one of 80 MP among them.
+- The format gives the modes 512 KB for a whole picture: past that, larger blocks are chosen (tested, and met at 80 MP).
+
+### Known limits
+- Not tried live in the window, nor on the laptop. For the minor's close: a long fuzz of `codec`, the baseline of the new `codec.webp_lossy_rgb8_20mp`, the Windows tests.
+
 ## [0.15.1] - 2026-12-29
 
 Export to WebP, lossless. Phase 15 begins.

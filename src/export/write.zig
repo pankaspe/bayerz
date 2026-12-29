@@ -10,7 +10,6 @@ pub const Format = enum {
     png,
     tiff,
     jpeg,
-    /// Lossless.
     webp,
 
     /// The extension a file of it is given.
@@ -67,8 +66,8 @@ pub const Format = enum {
 /// What a picture is written with besides its samples.
 pub const Encoding = struct {
     format: Format,
-    /// JPEG's, 1 to 100.
-    quality: u8 = 90,
+    /// 1 to 100. Null: WebP lossless, JPEG at 90; the others have none.
+    quality: ?u8 = null,
     color: codec.Color = .srgb,
     metadata: ?*const codec.exif.Fields = null,
 };
@@ -171,8 +170,8 @@ pub fn encode(gpa: std.mem.Allocator, io: std.Io, w: *std.Io.Writer, raster: cod
     return switch (e.format) {
         .png => codec.png.encode(gpa, io, w, raster, .{ .color = e.color, .metadata = e.metadata }),
         .tiff => codec.tiff.encode(gpa, io, w, raster, .{ .color = e.color, .metadata = e.metadata }),
-        .jpeg => codec.jpeg.encode(gpa, io, w, raster, .{ .quality = e.quality, .color = e.color, .metadata = e.metadata }),
-        .webp => codec.webp.encode(gpa, io, w, raster, .{ .color = e.color, .metadata = e.metadata }),
+        .jpeg => codec.jpeg.encode(gpa, io, w, raster, .{ .quality = e.quality orelse 90, .color = e.color, .metadata = e.metadata }),
+        .webp => codec.webp.encode(gpa, io, w, raster, .{ .quality = e.quality, .color = e.color, .metadata = e.metadata }),
     };
 }
 

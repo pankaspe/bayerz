@@ -44,7 +44,7 @@ vede dall'altra: tutte e due leggono e scrivono lo stesso file delle modifiche.
   di clipping, prima e dopo, una vista per valutare il colore, tre temi neutri.
 - La Libreria, con le miniature sviluppate da Bayerz, e le foto confrontate affiancate.
 - L'esportazione da una finestra o in secondo piano, con i profili colore di uscita, in JPEG, PNG e
-  TIFF (8 o 16 bit) e WebP senza perdita, una foto o una cartella intera alla volta.
+  TIFF (8 o 16 bit) e WebP, senza perdita o con una qualità, una foto o una cartella intera alla volta.
 
 ## Che cosa non funziona ancora
 

@@ -28,6 +28,7 @@ pub const webp = @import("webp.zig");
 pub const tiff = @import("tiff.zig");
 comptime {
     _ = @import("vp8l.zig");
+    _ = @import("vp8.zig");
     _ = @import("png_filter.zig");
     _ = @import("jpeg_tables.zig");
     _ = @import("jpeg_dct.zig");

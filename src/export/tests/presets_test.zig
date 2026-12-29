@@ -12,6 +12,7 @@ test "written, then read back the same" {
         .{ .title = .of("Blog"), .recipe = .{ .long_edge = 1600, .quality = 80, .name = .of("{name}_blog"), .folder = .of("export") } },
         .{ .title = .of("Città è là"), .recipe = .{ .name = .of("{name} – àèìòù"), .folder = .of("Esportazioni/Città") } },
         .{ .title = .of("Archive"), .recipe = .{ .size = .percent, .percent = 50, .format = .tiff, .depth = .@"8", .space = null, .sharpen = .off, .gps = true, .software = false } },
+        .{ .title = .of("Site"), .recipe = .{ .format = .webp, .lossless = false, .quality = 82 } },
         .{ .title = .of("Box"), .recipe = .{ .size = .box, .width = 1000, .height = 700, .linked = false, .typed = .height, .format = .png, .depth = .@"16", .space = .prophoto, .shooting = false } },
     };
     var w: std.Io.Writer.Allocating = .init(gpa);
@@ -58,6 +59,19 @@ test "a preset refused is left out, the rest read" {
     var empty = try presets.parse(gpa, ".{ .schema = 1, .presets = .{} }", null);
     defer empty.deinit(gpa);
     try testing.expectEqual(0, empty.presets.len);
+}
+
+test "a WebP preset that says nothing of a quality is lossless, as when there was no other" {
+    const gpa = testing.allocator;
+    var r = try presets.parse(gpa, ".{ .schema = 1, .presets = .{ .{ .title = \"Old\", .format = .webp, .quality = 90 }, .{ .title = \"New\", .format = .webp, .quality = 90, .lossless = false } } }", null);
+    defer r.deinit(gpa);
+    try testing.expectEqual(null, r.presets[0].recipe.lossy());
+    try testing.expectEqual(90, r.presets[1].recipe.lossy().?);
+    // Of no matter to the others.
+    r.presets[0].recipe.format = .jpeg;
+    try testing.expectEqual(90, r.presets[0].recipe.lossy().?);
+    r.presets[1].recipe.format = .tiff;
+    try testing.expectEqual(null, r.presets[1].recipe.lossy());
 }
 
 test "save and load" {

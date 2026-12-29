@@ -179,6 +179,8 @@ fn preset(node: zon.Node, newer: bool, titled: bool, why: *Diagnostic) ?Preset {
                 r.format = literal(Format, n) orelse break :blk "format not jpeg, tiff, png or webp";
             } else if (std.mem.eql(u8, f.name, "quality")) {
                 r.quality = @intCast(integer(n, 1, 100) orelse break :blk "quality not 1 to 100");
+            } else if (std.mem.eql(u8, f.name, "lossless")) {
+                r.lossless = boolean(n) orelse break :blk "lossless not true or false";
             } else if (std.mem.eql(u8, f.name, "depth")) {
                 r.depth = switch (literal(Depth, n) orelse break :blk "depth not auto, 8 or 16") {
                     .auto => null,
@@ -270,6 +272,8 @@ pub fn write(presets: []const Preset, last: ?Recipe, w: *Writer) Writer.Error!vo
 fn one(p: Preset, w: *Writer) Writer.Error!void {
     {
         const r = &p.recipe;
+        // Said only when it is not so: a Bayerz before it reads the rest.
+        const lossless = if (r.lossless) "" else "            .lossless = false,\n";
         const depth: Depth = if (r.depth) |d| (if (d == .@"8") .@"8" else .@"16") else .auto;
         try w.print(
             \\.{{
@@ -283,7 +287,7 @@ fn one(p: Preset, w: *Writer) Writer.Error!void {
             \\            .percent = {d},
             \\            .format = .{t},
             \\            .quality = {d},
-            \\            .depth = {s},
+            \\{s}            .depth = {s},
             \\            .space = .{s},
             \\            .sharpen = .{t},
             \\            .shooting = {},
@@ -294,14 +298,14 @@ fn one(p: Preset, w: *Writer) Writer.Error!void {
             \\        }},
             \\
         , .{
-            p.title.slice(),                              r.size,    r.long_edge, r.width, r.height,   r.linked,       r.typed,
-            r.percent,                                    r.format,  r.quality,
+            p.title.slice(),                              r.size,    r.long_edge, r.width,  r.height,   r.linked,       r.typed,
+            r.percent,                                    r.format,  r.quality,   lossless,
             switch (depth) {
                 .auto => ".auto",
                 .@"8" => "8",
                 .@"16" => "16",
             },
-            if (r.space) |s| @tagName(s) else "settings", r.sharpen, r.shooting,  r.gps,   r.software, r.name.slice(), r.folder.slice(),
+            if (r.space) |s| @tagName(s) else "settings", r.sharpen, r.shooting,  r.gps,    r.software, r.name.slice(), r.folder.slice(),
         });
     }
 }

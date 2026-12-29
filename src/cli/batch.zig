@@ -39,7 +39,8 @@ pub const Settings = struct {
     out_dir: []const u8,
     format: render.Format,
     bits: codec.Raster.Depth,
-    quality: u8,
+    /// Null: the format's own (WebP lossless).
+    quality: ?u8,
     long_side: u32,
     /// The size an export recipe gives each picture, in place of `long_side`.
     sized: ?@import("bz_export").Recipe = null,

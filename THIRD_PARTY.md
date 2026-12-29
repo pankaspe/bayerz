@@ -171,6 +171,16 @@ with where it comes from and under what terms.
 - **Terms:** the tables are published in the standard and are in every JPEG file; no licence
   is stated for them.
 
+## VP8's constants — `src/codec/vp8_tables.zig`
+
+- **What:** the tables of the lossy WebP bitstream: the quantizer's steps, the probabilities coefficients start from, those of
+  their being changed, and those of the 4 × 4 prediction modes. Every reader has the same ones.
+- **From:** the text of RFC 6386 (IETF, 2011), read with a script. The encoder is our own, written from the RFC's description of
+  how a frame is decoded; no code was copied.
+- **Terms:** constants of a published format; the RFC's own code is under a BSD licence. Google grants everyone a royalty-free
+  licence on its patents for implementations of VP8, which ends for whoever sues over them (WebM Bitstream Specification
+  License, webmproject.org/license/bitstream; RFC 6386, section 20.27, says the same of its own code).
+
 ## sRGB chromaticities in PNG — `src/codec/png.zig`
 
 - **What:** the `gAMA` (45455) and `cHRM` values the PNG specification gives next to an `sRGB`

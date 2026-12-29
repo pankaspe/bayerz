@@ -44,7 +44,7 @@ scattati in High Efficiency si possono convertire in DNG con il DNG Converter di
 | JPEG | 8 bit | `--quality 1-100` (90 se non lo indichi); profilo ICC incluso; RGB o CMYK |
 | TIFF | 8 o 16 bit | `--depth 16` per avere più margine se lo modifichi altrove; profilo ICC incluso; RGB o CMYK |
 | PNG | 8 o 16 bit | Segnato come sRGB, o con il profilo ICC di un altro spazio |
-| WebP | 8 bit | Senza perdita; profilo ICC incluso; al massimo 16383 pixel per lato |
+| WebP | 8 bit | Senza perdita, o con una qualità (con perdita, colore a metà misura); profilo ICC incluso; al massimo 16383 pixel per lato |
 
 Le immagini sono in sRGB a meno che `render --profile` non indichi un altro spazio (Display P3, Adobe RGB, ProPhoto, Rec. 2020, CMYK per la stampa, o il file di un profilo ICC: vedi [render](../command-line/render.md#output-colour-spaces)). `render` sceglie il formato dall'estensione del file, o da `--format`. Un'immagine viene scritta tutta o per niente:
 un'esportazione interrotta non lascia mai mezzo file.

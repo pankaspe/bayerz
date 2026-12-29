@@ -2,7 +2,7 @@
 //! with each encoder to OUTDIR, and prints the size and the median time of several runs.
 //! The files are there to be opened with other tools.
 //!
-//! Usage: encode-eval IN.ppm OUTDIR [--reps N] [--only png,tiff,jpeg,webp] [--threads N] [--quality Q]
+//! Usage: encode-eval IN.ppm OUTDIR [--reps N] [--only png,tiff,jpeg,webp,webp-lossy] [--threads N] [--quality Q]
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -23,7 +23,7 @@ pub fn main(init: std.process.Init) !u8 {
     const out = &stdout.interface;
     defer out.flush() catch {};
     if (args.len < 3) {
-        try out.writeAll("Usage: encode-eval IN.ppm OUTDIR [--reps N] [--only png,tiff,jpeg,webp] [--threads N] [--quality Q]\n");
+        try out.writeAll("Usage: encode-eval IN.ppm OUTDIR [--reps N] [--only png,tiff,jpeg,webp,webp-lossy] [--threads N] [--quality Q]\n");
         return 2;
     }
     var reps: usize = 5;
@@ -56,6 +56,7 @@ pub fn main(init: std.process.Init) !u8 {
             .{ "jpeg-std", "jpg", Cases.jpegStandard },
             .{ "jpeg-420", "jpg", Cases.jpeg420 },
             .{ "webp", "webp", Cases.webp },
+            .{ "webp-lossy", "webp", Cases.webpLossy },
             .{ "tiff", "tif", Cases.tiff },
             .{ "tiff-raw", "tif", Cases.tiffRaw },
         }) |entry| {
@@ -88,6 +89,9 @@ const Cases = struct {
     }
     fn webp(gpa: std.mem.Allocator, io: std.Io, w: *std.Io.Writer, r: Raster) anyerror!void {
         try codec.webp.encode(gpa, io, w, r, .{ .threads = threads });
+    }
+    fn webpLossy(gpa: std.mem.Allocator, io: std.Io, w: *std.Io.Writer, r: Raster) anyerror!void {
+        try codec.webp.encode(gpa, io, w, r, .{ .quality = quality, .threads = threads });
     }
     fn tiff(gpa: std.mem.Allocator, io: std.Io, w: *std.Io.Writer, r: Raster) anyerror!void {
         try codec.tiff.encode(gpa, io, w, r, .{ .threads = threads });

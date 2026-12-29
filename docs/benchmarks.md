@@ -911,6 +911,17 @@ unless stated; the picture is synthetic, smooth fields with edges and grain):
 | `_C090023`, 3888 × 5184 | 22.40 MB, 151 ms | 22.44 MB | 28.85 MB |
 | `_C090002`, 2048 × 1536 | 4.29 MB, 95 ms | 4.30 MB | 5.14 MB |
 
+**WebP with a quality (0.15.2, 2026-12-29)**, the same two 20 MP photos, `encode-eval ... --only webp-lossy,jpeg,jpeg-420 --quality Q`; errors on RGB with ffmpeg's `psnr` and `ssim`
+after `dwebp`. The size beside another writer's at the same error, mean over qualities 60 to 95:
+
+| Photo | `cwebp -m 4`, PSNR / SSIM | Our JPEG 4:4:4 | Our JPEG 4:2:0 |
+|---|---|---|---|
+| `_C090002` | -7.8 % / -2.9 % | -28.0 % / -24.5 % | -30.0 % / -29.9 % |
+| `_C090023` | -10.2 % / -4.5 % | -24.9 % / -23.0 % | -30.8 % / -27.9 % |
+
+At quality 90: 2.26 MB in 220 ms and 2.61 MB in 250 ms on 16 threads (1.89 s for the first on one); our JPEG 5.35 MB in 32 ms. `cwebp -m 4 -q 90` writes 3.31 MB in about 1.5 s, the whole
+process with reading the PPM, with less error (39.8 dB against 38.9). 80 MP at quality 80: 0.64 s.
+
 On a real photograph (`zig build encode-eval`, the OM-1 camera JPEG decoded to 20 MP, 8-bit):
 PNG default 15.44 MB in 150 ms on 16 threads (about 1.0 s on one), `best` 14.46 MB,
 `fast` 16.06 MB in 56 ms; ImageMagick's libpng at level 6 gave 15.12 MB and took 5.2 s for the

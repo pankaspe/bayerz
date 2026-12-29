@@ -29,7 +29,7 @@ pub const command: cli.commands.Command = .{
         "Output:\n" ++
         "  The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg, .webp) unless --format " ++
         "says otherwise. --depth is 8 or 16 bits (16 by default for TIFF, and for PNG in prophoto or rec2020; " ++
-        "else 8; JPEG and WebP are always 8: in those wide spaces a note says it may band). WebP is lossless, 16383 pixels a side at most. --quality is JPEG's, 90 by default. OUT is replaced only once it is complete; " ++
+        "else 8; JPEG and WebP are always 8: in those wide spaces a note says it may band). WebP holds 16383 pixels a side at most. --quality is JPEG's, 90 by default, and WebP's: without it a WebP is lossless. OUT is replaced only once it is complete; " ++
         "it may not be FILE itself.\n" ++
         "  --profile is the colour space the picture is written in, sRGB by default: srgb, " ++
         "display-p3, adobe-rgb (compatible with Adobe RGB (1998)), prophoto (ROMM RGB) or rec2020, " ++
@@ -146,6 +146,11 @@ pub const Defaults = struct {
     quality: u8 = 90,
 };
 
+/// The quality `format` is written with when none is asked: null for a lossless WebP.
+fn defaultQuality(format: Format, defaults: Defaults) ?u8 {
+    return if (format == .jpeg) defaults.quality else null;
+}
+
 /// The command, as `name`, with `defaults`.
 pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defaults) cli.Error!cli.ExitCode {
     var frame: developing.Frame = .{ .long_side = defaults.long_side };
@@ -156,7 +161,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     var out_path: ?[]const u8 = null;
     var format: ?Format = null;
     var depth: ?codec.Raster.Depth = null;
-    var quality: u8 = defaults.quality;
+    var quality: ?u8 = null;
     var edit: modules.Edit = .{};
     defer edit.deinit(ctx.gpa);
     // --set and --ev, applied over the sidecar once it is read.
@@ -172,7 +177,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     var profile_arg: ?[]const u8 = null;
     var meta: metadata.Choice = .{};
     var preset_name: ?[]const u8 = null;
-    var given: struct { quality: bool = false, sharpen: bool = false, metadata: bool = false } = .{};
+    var given: struct { sharpen: bool = false, metadata: bool = false } = .{};
     var k: usize = 0;
     while (k < ctx.args.len) : (k += 1) {
         const arg = ctx.args[k];
@@ -195,8 +200,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
                 depth = if (std.mem.eql(u8, value, "8")) .@"8" else if (std.mem.eql(u8, value, "16")) .@"16" else return ctx.fail(.usage, name ++ ": --depth is 8 or 16, not '{f}'", .{cli.text(value)});
             } else if (std.mem.eql(u8, arg, "--quality")) {
                 quality = std.fmt.parseInt(u8, value, 10) catch 0;
-                if (quality < 1 or quality > 100) return ctx.fail(.usage, name ++ ": --quality is 1 to 100, not '{f}'", .{cli.text(value)});
-                given.quality = true;
+                if (quality.? < 1 or quality.? > 100) return ctx.fail(.usage, name ++ ": --quality is 1 to 100, not '{f}'", .{cli.text(value)});
             } else if (std.mem.eql(u8, arg, "--backend")) {
                 backend = std.meta.stringToEnum(Backend, value) orelse
                     return ctx.fail(.usage, name ++ ": --backend is auto, gpu or cpu, not '{f}'", .{cli.text(value)});
@@ -263,11 +267,15 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             return ctx.fail(.usage, name ++ ": no export preset '{f}' (web, instagram, full, print, or one saved in the darkroom)", .{cli.text(pn)});
         if (frame.long_side == 0) frame.sized = recipe;
         if (format == null and (files.items.len > 1 or Format.ofExtension(out_path orelse "") == null)) format = recipe.format;
-        if (!given.quality) quality = recipe.quality;
         // A preset's depth (16 for TIFF, or stale from a format switched away) never makes
         // a JPEG or a WebP fail: they keep their own 8 bits.
         const lands = format orelse Format.ofExtension(out) orelse recipe.format;
         if (depth == null and lands.holds16()) depth = recipe.depth;
+        if (quality == null) {
+            var written = recipe;
+            written.format = lands;
+            quality = written.lossy();
+        }
         if (profile_arg == null) if (recipe.space) |sp| {
             profile_arg = sp.word();
         };
@@ -293,7 +301,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
             .out_dir = std.mem.trimEnd(u8, out, "/"),
             .format = batch_format,
             .bits = depth orelse defaultBits(batch_format, &space),
-            .quality = quality,
+            .quality = quality orelse defaultQuality(batch_format, defaults),
             .long_side = frame.long_side,
             .sized = frame.sized,
             .output = sharpen_for,
@@ -385,7 +393,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     var arena: std.heap.ArenaAllocator = .init(ctx.gpa);
     defer arena.deinit();
     const fields = try metadata.fields(arena.allocator(), session.summary, meta, space.builtin == .srgb);
-    const size = switch (try writePicture(ctx, out, fmt, raster, quality, space.color(fmt == .png), if (fields) |*f| f else null)) {
+    const size = switch (try writePicture(ctx, out, fmt, raster, quality orelse defaultQuality(fmt, defaults), space.color(fmt == .png), if (fields) |*f| f else null)) {
         .bytes => |n| n,
         .failed => |code| return code,
     };
@@ -459,7 +467,7 @@ pub const Writing = union(enum) {
 
 /// Encodes `raster` as `fmt` into `out`, replaced only once complete: its size, or the code of
 /// the failure reported.
-pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raster: codec.Raster, quality: u8, color: codec.Color, meta: ?*const codec.exif.Fields) cli.Error!Writing {
+pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raster: codec.Raster, quality: ?u8, color: codec.Color, meta: ?*const codec.exif.Fields) cli.Error!Writing {
     var why: exporting.write.Failure = .{};
     const size = exporting.write.file(ctx.gpa, ctx.io, std.Io.Dir.cwd(), out, raster, .{ .format = fmt, .quality = quality, .color = color, .metadata = meta }, &why) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -558,6 +566,35 @@ test "render: PNG, TIFF and JPEG from a DNG, by extension; --json" {
     try testing.expectEqual(16, written.get("bits").?.integer);
     try testing.expectEqual(24, written.get("width").?.integer);
     try testing.expectEqual(@as(i64, @intCast((try f.tmp.dir.statFile(testing.io, "b.dat", .{})).size)), written.get("bytes").?.integer);
+}
+
+test "render: a WebP is lossless unless a quality is asked" {
+    const gpa = testing.allocator;
+    const dng = try developableDng(gpa, true, 1, null);
+    defer gpa.free(dng);
+    var f: Fixture = .{ .tmp = undefined };
+    try f.init("shot.dng", dng);
+    defer f.deinit();
+    var buf: [256]u8 = undefined;
+    const out = try sibling(&f, &buf, "w.webp");
+    // JPEG's preset says nothing of a WebP: lossless too.
+    const cases = [_]struct { args: []const []const u8, chunk: []const u8 }{
+        .{ .args = &.{}, .chunk = "VP8L" },
+        .{ .args = &.{ "--quality", "80" }, .chunk = "VP8 " },
+        .{ .args = &.{ "--export-preset", "full" }, .chunk = "VP8L" },
+        .{ .args = &.{ "--export-preset", "full", "--quality", "80" }, .chunk = "VP8 " },
+    };
+    for (cases) |c| {
+        var args: [10][]const u8 = undefined;
+        args[0..5].* = .{ "render", f.path, "-o", out, "--no-metadata" };
+        @memcpy(args[5..][0..c.args.len], c.args);
+        var r = try runCli(args[0 .. 5 + c.args.len]);
+        defer r.deinit();
+        try testing.expectEqual(.ok, r.code);
+        const bytes = try f.tmp.dir.readFileAlloc(testing.io, "w.webp", gpa, .unlimited);
+        defer gpa.free(bytes);
+        try testing.expect(std.mem.indexOf(u8, bytes[0..@min(bytes.len, 8192)], c.chunk) != null);
+    }
 }
 
 test "render: what is refused, and nothing is left behind" {

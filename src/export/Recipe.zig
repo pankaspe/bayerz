@@ -99,8 +99,10 @@ typed: Side = .width,
 /// 1 to 100.
 percent: u8 = 50,
 format: Format = .jpeg,
-/// JPEG's, 1 to 100.
+/// JPEG's, and WebP's when not lossless, 1 to 100.
 quality: u8 = 90,
+/// WebP's: every pixel kept. What presets that do not say mean.
+lossless: bool = true,
 /// TIFF's and PNG's; null: the format's own (`bits`).
 depth: ?codec.Raster.Depth = null,
 /// Null: the one Settings names.
@@ -158,6 +160,15 @@ pub fn longSide(r: *const Recipe, full: [2]u32) u32 {
     if (r.size == .full) return 0;
     const p = r.pixels(full);
     return @max(p[0], p[1]);
+}
+
+/// The quality the file is written with; null when it has none.
+pub fn lossy(r: *const Recipe) ?u8 {
+    return switch (r.format) {
+        .jpeg => r.quality,
+        .webp => if (r.lossless) null else r.quality,
+        .png, .tiff => null,
+    };
 }
 
 /// The bits a sample is written with in `space`: JPEG and WebP 8; TIFF 16; PNG 16 in a wide space,

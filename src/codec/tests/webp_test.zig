@@ -6,6 +6,7 @@ const exif = @import("../exif.zig");
 const color = @import("../color.zig");
 const Raster = @import("../Raster.zig");
 const reader = @import("vp8l_reader.zig");
+const lossy_reader = @import("vp8_reader.zig");
 
 const pixels = [_]u8{ 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180 };
 const raster: Raster = .{ .width = 3, .height = 2, .channels = .rgb, .samples = .{ .@"8" = &pixels } };
@@ -62,6 +63,22 @@ test "a picture alone is a simple file" {
     for (got.pixels, 0..) |p, i| try testing.expectEqual(0xff000000 | @as(u32, pixels[i * 3]) << 16 | @as(u32, pixels[i * 3 + 1]) << 8 | pixels[i * 3 + 2], p);
 }
 
+test "with a quality the picture is lossy, in the same container" {
+    const gpa = testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const fields: exif.Fields = .{ .model = "OM-1" };
+    const file = try write(gpa, raster, .{ .quality = 90, .metadata = &fields });
+    defer gpa.free(file);
+    const c = try Chunks.of(file);
+    try testing.expectEqual(3, c.n);
+    for ([_][]const u8{ "VP8X", "VP8 ", "EXIF" }, c.kinds[0..3]) |want, *got| try testing.expectEqualStrings(want, got);
+    const got = try lossy_reader.read(arena.allocator(), c.data[1]);
+    try testing.expectEqual(3, got.width);
+    try testing.expectEqual(2, got.height);
+    for ([_]u8{ 0, 101 }) |q| try testing.expectError(error.InvalidQuality, write(gpa, raster, .{ .quality = q }));
+}
+
 test "a profile and EXIF come around the picture, announced first" {
     const gpa = testing.allocator;
     var buf: [128]u8 = undefined;
@@ -100,15 +117,15 @@ test "what a WebP cannot hold is refused" {
     gpa.free(most);
 }
 
-fn writeAndFree(gpa: Allocator, r: Raster) !void {
+fn writeAndFree(gpa: Allocator, r: Raster, quality: ?u8) !void {
     var buf: [128]u8 = undefined;
     const fields: exif.Fields = .{ .model = "OM-1" };
-    const file = try write(gpa, r, .{ .color = .{ .icc = .{ .data = color.testProfile(&buf) } }, .metadata = &fields, .threads = 2 });
+    const file = try write(gpa, r, .{ .quality = quality, .color = .{ .icc = .{ .data = color.testProfile(&buf) } }, .metadata = &fields, .threads = 2 });
     gpa.free(file);
 }
 
 test "failing allocations end cleanly" {
     var px: [70 * 40]u8 = undefined;
     for (&px, 0..) |*v, i| v.* = @truncate(i * i / 7);
-    try testing.checkAllAllocationFailures(testing.allocator, writeAndFree, .{Raster{ .width = 70, .height = 40, .channels = .grey, .samples = .{ .@"8" = &px } }});
+    for ([_]?u8{ null, 80 }) |quality| try testing.checkAllAllocationFailures(testing.allocator, writeAndFree, .{ Raster{ .width = 70, .height = 40, .channels = .grey, .samples = .{ .@"8" = &px } }, quality });
 }

@@ -1,10 +1,11 @@
-//! WebP writer, lossless: 8 bits, RGB (grey written as RGB). The container carries the picture
-//! (`vp8l`), its ICC profile and its EXIF data.
+//! WebP writer: 8 bits, RGB or grey, lossless or with a quality. The container carries the picture
+//! (`vp8l` or `vp8`), its ICC profile and its EXIF data.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Io = std.Io;
 const Writer = Io.Writer;
+const vp8 = @import("vp8.zig");
 const vp8l = @import("vp8l.zig");
 const Raster = @import("Raster.zig");
 const Color = @import("color.zig").Color;
@@ -14,6 +15,8 @@ const exif = @import("exif.zig");
 pub const max_side = vp8l.max_side;
 
 pub const Options = struct {
+    /// 1 to 100: smaller files, the colour at half the size; null: every pixel as it is.
+    quality: ?u8 = null,
     color: Color = .untagged,
     /// Written in an EXIF chunk, the picture's size set from the raster.
     metadata: ?*const exif.Fields = null,
@@ -22,6 +25,7 @@ pub const Options = struct {
 };
 
 pub const Error = Raster.Error || Color.Error || exif.Error || Allocator.Error || Writer.Error || Io.Cancelable || error{
+    InvalidQuality,
     /// WebP holds RGB only.
     CmykUnsupported,
     /// WebP holds 8 bits a sample only.
@@ -35,6 +39,7 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
     if (raster.channels == .cmyk) return error.CmykUnsupported;
     if (raster.depth() != .@"8") return error.DepthUnsupported;
     if (@max(raster.width, raster.height) > max_side) return error.SideTooLong;
+    if (options.quality) |q| if (q < 1 or q > 100) return error.InvalidQuality;
     try options.color.validate();
     const metadata = try exif.forRaster(gpa, options.metadata, raster, false);
     defer if (metadata) |m| gpa.free(m);
@@ -43,7 +48,10 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
         .icc => |i| i.data,
         .srgb, .untagged => null,
     };
-    const picture = try vp8l.encode(gpa, io, raster, options.threads);
+    const picture = if (options.quality) |q|
+        try vp8.encode(gpa, io, raster, .{ .quality = q, .threads = options.threads })
+    else
+        try vp8l.encode(gpa, io, raster, options.threads);
     defer gpa.free(picture);
 
     const extended = profile != null or metadata != null;
@@ -62,7 +70,7 @@ pub fn encode(gpa: Allocator, io: Io, w: *Writer, raster: Raster, options: Optio
         try writeChunk(w, "VP8X", &x);
     }
     if (profile) |p| try writeChunk(w, "ICCP", p);
-    try writeChunk(w, "VP8L", picture);
+    try writeChunk(w, if (options.quality == null) "VP8L" else "VP8 ", picture);
     if (metadata) |m| try writeChunk(w, "EXIF", m);
 }
 
