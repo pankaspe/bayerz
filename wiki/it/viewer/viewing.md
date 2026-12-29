@@ -8,7 +8,7 @@ scure in tutti i temi, così niente intorno alla foto le fa concorrenza. È l'im
 fatta alla dimensione della vista, con le tue modifiche. Sotto, una barra raccoglie quello che conta:
 l'istogramma, il nome e quando è stata scattata, fotocamera, obiettivo, lunghezza focale, diaframma,
 tempo e ISO, le cinque stelle da cliccare, il [segno](../library/ratings.md#marked-photos) e
-**Apri**. Un JPEG si vede così com'è, con l'etichetta **JPG** accanto al nome e senza **Apri**.
+**Apri**. Un'immagine finita (JPEG, PNG, TIFF, WebP) si vede così com'è, con l'etichetta del formato accanto al nome e senza **Apri**.
 
 - `←` e `→` (o le frecce rotonde ai lati) vanno alla foto prima e a quella dopo, `Inizio` e `Fine`
   alla prima e all'ultima.

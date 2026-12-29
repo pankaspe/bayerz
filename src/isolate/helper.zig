@@ -130,22 +130,30 @@ fn describe(gpa: Allocator, io: std.Io, id: u32, options: protocol.Describe, fil
     defer doc.deinit();
     const other = if (options.structure) null else raw.identify.identify(paged.source());
     const len = paged.region.len;
-    paged.load(0, @min(len, 16)) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
-    (if (other) |i| describe_.writeIdentity(&doc.writer, options.json, len, i) else if (picture_.known(paged.region[0..@min(len, 16)])) blk: {
-        // What it says of itself is at its start; the whole file only when that was not enough.
-        const said = for ([_]usize{ @min(len, 256 << 10), len }) |n| {
-            paged.load(0, n) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
-            break raw.jpeg.info(paged.region[0..n]) catch continue;
-        } else return failAs(M, id, .invalid_data, .{ .reason = "damaged JPEG" });
+    paged.load(0, @min(len, picture_.head_len)) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
+    const kind = picture_.Kind.of(paged.region[0..@min(len, picture_.head_len)]);
+    (if (other) |i| describe_.writeIdentity(&doc.writer, options.json, len, i) else if (kind != null and kind != .tiff) blk: {
+        const exif = if (kind == .jpeg) jpeg: {
+            // What it says of itself is at its start; the whole file only when that was not enough.
+            const said = for ([_]usize{ @min(len, 256 << 10), len }) |n| {
+                paged.load(0, n) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
+                break raw.jpeg.info(paged.region[0..n]) catch continue;
+            } else return failAs(M, id, .invalid_data, .{ .reason = "damaged JPEG" });
+            break :jpeg said.exif;
+        } else picture_.exifIn(paged.source(), kind.?);
         // Its EXIF is a TIFF of its own: read as a RAW's. A picture without it says its kind.
-        if (said.exif) |b| if (raw.Metadata.read(.init(b), null)) |meta| {
+        if (exif) |b| if (raw.Metadata.read(.init(b), null)) |meta| {
             var m = meta;
-            m.picture = "JPEG";
+            m.picture = kind.?.name();
             break :blk describe_.write(&doc.writer, .{ .structure = options.structure, .json = options.json }, len, m);
         } else |_| {};
-        break :blk describe_.writePicture(&doc.writer, options.json, len, "JPEG");
+        break :blk describe_.writePicture(&doc.writer, options.json, len, kind.?.name());
     } else switch (metadata(M, &paged, id)) {
-        .ok => |m| describe_.write(&doc.writer, .{ .structure = options.structure, .json = options.json }, paged.region.len, m),
+        .ok => |meta| blk: {
+            var m = meta;
+            if (raw.tiff_picture.isPicture(m)) m.picture = picture_.Kind.tiff.name();
+            break :blk describe_.write(&doc.writer, .{ .structure = options.structure, .json = options.json }, len, m);
+        },
         .answer => |a| return a,
     }) catch
         return failAs(M, id, .out_of_memory, .{ .reason = "out of memory" });
@@ -246,13 +254,20 @@ fn picture(gpa: Allocator, io: std.Io, id: u32, box: u32, file: std.Io.File, mem
     };
     defer paged.deinit(gpa);
     const len = paged.region.len;
-    paged.load(0, @min(len, 16)) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
-    if (!picture_.known(paged.region[0..@min(len, 16)])) return failAs(M, id, .unsupported, .{ .reason = "not a picture of a kind read" });
+    paged.load(0, @min(len, picture_.head_len)) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
+    const kind = picture_.Kind.of(paged.region[0..@min(len, picture_.head_len)]) orelse return failAs(M, id, .unsupported, .{ .reason = "not a picture of a kind read" });
     paged.load(0, len) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
     var read = picture_.read(gpa, paged.region[0..len], box) catch |err| return switch (err) {
         error.OutOfMemory => failAs(M, id, .out_of_memory, .{ .reason = "out of memory" }),
-        error.InvalidData => failAs(M, id, .invalid_data, .{ .reason = "damaged JPEG" }),
-        error.Unsupported => failAs(M, id, .unsupported, .{ .reason = "JPEG of a kind not read (CMYK, 12-bit, arithmetic-coded, too large)" }),
+        error.InvalidData => failAs(M, id, .invalid_data, .{ .reason = switch (kind) {
+            inline else => |k| "damaged " ++ comptime k.name(),
+        } }),
+        error.Unsupported => failAs(M, id, .unsupported, .{ .reason = switch (kind) {
+            .jpeg => "JPEG of a kind not read (CMYK, 12-bit, arithmetic-coded, too large)",
+            .png => "PNG too large",
+            .webp => "WebP of a kind not read",
+            .tiff => "TIFF of a kind not read (CMYK, Lab, a sensor's data, a rare compression, too large)",
+        } }),
     };
     defer read.deinit(gpa);
     const payload = payloadOf(gpa, read.pixels, memory) catch |err| return failAs(M, id, .out_of_memory, .{ .reason = @errorName(err) });

@@ -1163,7 +1163,12 @@ const format_ink = 0xff101010;
 
 /// The format of a picture that is not a RAW, as its tag says it; null for a RAW.
 pub fn pictureFormat(name: []const u8) ?[]const u8 {
-    return if (Library.isPicture(name)) "JPG" else null;
+    if (!Library.isPicture(name)) return null;
+    const ext = std.fs.path.extension(name);
+    for ([_]struct { []const u8, []const u8 }{ .{ ".png", "PNG" }, .{ ".webp", "WEBP" }, .{ ".tif", "TIF" }, .{ ".tiff", "TIF" } }) |f| {
+        if (std.ascii.eqlIgnoreCase(ext, f[0])) return f[1];
+    }
+    return "JPG";
 }
 
 /// The tag naming a picture's format: words, so that the colour is never alone.

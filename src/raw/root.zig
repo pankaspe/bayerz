@@ -68,6 +68,14 @@ pub const radial = @import("radial.zig");
 pub const jpeg_small = @import("jpeg_small.zig");
 /// JPEG pictures, whole or made small while read.
 pub const jpeg = @import("jpeg.zig");
+/// PNG pictures.
+pub const png = @import("png.zig");
+/// Finished pictures in TIFF files.
+pub const tiff_picture = @import("tiff_picture.zig");
+/// WebP pictures.
+pub const webp = @import("webp.zig");
+/// Pictures made small as their rows come.
+pub const shrink = @import("shrink.zig");
 /// Lossless JPEG.
 pub const ljpeg = @import("ljpeg.zig");
 pub const ycc = @import("ycc.zig");

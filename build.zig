@@ -149,6 +149,8 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
     });
     // The helper reads colour profiles with it; the tests write JPEGs.
     isolate.addImport("bz_codec", codec);
+    // The WebP reader's tables are the writer's; its tests and others' write their files with it.
+    raw.addImport("bz_codec", codec);
     // Vulkan: loaded at run time with the system's dlopen, which needs libc.
     const gpu = b.createModule(.{
         .root_source_file = b.path("src/gpu/root.zig"),
@@ -723,20 +725,20 @@ pub fn build(b: *std.Build) void {
     run_cameras.stdio = .inherit;
     b.step("cameras", "Supported cameras (-- survey [--reference FILE] DIR... | -- page)").dependOn(&run_cameras.step);
 
-    // jpeg-read: the JPEG reader timed, and its pixels written to compare with another's.
-    const jpeg_read = b.addExecutable(.{
-        .name = "jpeg-read",
+    // picture-read: the readers of finished pictures timed, and their pixels written to compare with another's.
+    const picture_read = b.addExecutable(.{
+        .name = "picture-read",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/jpeg_read.zig"),
+            .root_source_file = b.path("tools/picture_read.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "bz_raw", .module = raw }},
+            .imports = &.{ .{ .name = "bz_raw", .module = raw }, .{ .name = "bz_isolate", .module = mods.isolate } },
         }),
     });
-    b.step("jpeg-read-install", "Build the JPEG reader's tool in zig-out/tools").dependOn(&b.addInstallArtifact(jpeg_read, .{ .dest_dir = .{ .override = .{ .custom = "tools" } } }).step);
-    const run_jpeg_read = b.addRunArtifact(jpeg_read);
-    run_jpeg_read.addPassthruArgs();
-    b.step("jpeg-read", "Time the JPEG reader (-- [--scale full|half|quarter|eighth] [--out PPM] FILE...)").dependOn(&run_jpeg_read.step);
+    b.step("picture-read-install", "Build the picture readers' tool in zig-out/tools").dependOn(&b.addInstallArtifact(picture_read, .{ .dest_dir = .{ .override = .{ .custom = "tools" } } }).step);
+    const run_picture_read = b.addRunArtifact(picture_read);
+    run_picture_read.addPassthruArgs();
+    b.step("picture-read", "Time the readers of JPEG, PNG, WebP and TIFF (-- [--box N] [--srgb] [--out PPM] FILE...)").dependOn(&run_picture_read.step);
 
     // demosaic-eval: demosaicing quality on real photographs.
     const demosaic_eval = b.addExecutable(.{

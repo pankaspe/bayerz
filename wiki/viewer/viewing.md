@@ -8,7 +8,7 @@ and its Info are dark in every theme, so nothing around the photo competes with 
 picture made at the size of the view, with its edit. Under it a bar gathers what matters about
 it: its histogram, its name and when it was taken, camera, lens, focal length, aperture, shutter
 and ISO, its five stars to click, its [mark](../library/ratings.md#marked-photos) and **Open**.
-A JPEG is shown as it is, with its **JPG** tag beside the name and no **Open**.
+A finished picture (JPEG, PNG, TIFF, WebP) is shown as it is, with the tag of its format beside the name and no **Open**.
 
 - `←` and `→` (or the round arrows at the sides) go to the photo before and after, `Home` and
   `End` to the first and last.

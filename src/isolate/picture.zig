@@ -1,5 +1,5 @@
-//! The helper's reading of a picture that is not a RAW (a JPEG), whole or made small: its
-//! pixels turned into sRGB, whatever space the file's are in. A colour profile is as untrusted
+//! The helper's reading of a picture that is not a RAW (JPEG, PNG, WebP, TIFF), whole or made
+//! small: its pixels turned into sRGB, whatever space the file's are in. A colour profile is as untrusted
 //! as the rest, so it is read here too, and only colours leave.
 
 const std = @import("std");
@@ -29,13 +29,107 @@ pub const Picture = struct {
     }
 };
 
-/// Whether `head`, a file's first bytes, are those of a kind read here.
-pub fn known(head: []const u8) bool {
-    return std.mem.startsWith(u8, head, "\xff\xd8\xff");
+/// The kinds read here.
+pub const Kind = enum {
+    jpeg,
+    png,
+    webp,
+    /// A RAW can begin the same way.
+    tiff,
+
+    /// By a file's first bytes (`head_len` of them are enough).
+    pub fn of(head: []const u8) ?Kind {
+        if (std.mem.startsWith(u8, head, "\xff\xd8\xff")) return .jpeg;
+        if (std.mem.startsWith(u8, head, raw.png.signature)) return .png;
+        if (raw.webp.known(head)) return .webp;
+        for ([_][]const u8{ "II*\x00", "MM\x00*", "II+\x00", "MM\x00+" }) |m| if (std.mem.startsWith(u8, head, m)) return .tiff;
+        return null;
+    }
+
+    pub fn name(k: Kind) []const u8 {
+        return switch (k) {
+            .jpeg => "JPEG",
+            .png => "PNG",
+            .webp => "WebP",
+            .tiff => "TIFF",
+        };
+    }
+};
+
+pub const head_len = 16;
+
+/// The EXIF block of a PNG or a WebP, a TIFF of its own, wherever in the file it is: nothing
+/// read but the names and sizes of the pieces before it.
+pub fn exifIn(src: raw.ByteSource, kind: Kind) ?[]const u8 {
+    const wanted: *const [4]u8 = switch (kind) {
+        .png => "eXIf",
+        .webp => "EXIF",
+        .jpeg, .tiff => return null,
+    };
+    var at: u64 = if (kind == .png) 8 else 12;
+    for (0..1 << 16) |_| {
+        const h = src.slice(at, 8) catch return null;
+        const len: u64 = if (kind == .png) std.mem.readInt(u32, h[0..4], .big) else std.mem.readInt(u32, h[4..8], .little);
+        if (std.mem.eql(u8, if (kind == .png) h[4..8] else h[0..4], wanted)) {
+            const block = src.slice(at + 8, len) catch return null;
+            // Some writers keep the mark it has in a JPEG.
+            return if (std.mem.startsWith(u8, block, "Exif\x00\x00")) block[6..] else block;
+        }
+        at += 8 + len + if (kind == .png) 4 else len % 2;
+    }
+    return null;
 }
 
 /// The picture in `bytes`, its longer side at least `box` when the file's is (0: whole).
 pub fn read(gpa: Allocator, bytes: []const u8, box: u32) Error!Picture {
+    const kind = Kind.of(bytes) orelse return error.Unsupported;
+    if (kind == .jpeg) return readJpeg(gpa, bytes, box);
+    // Owned, or in the file.
+    var owned: ?[]u8 = null;
+    defer if (owned) |b| gpa.free(b);
+    const block: ?[]const u8 = switch (kind) {
+        .png => blk: {
+            owned = try raw.png.profile(gpa, bytes);
+            break :blk owned;
+        },
+        .webp => raw.webp.profile(bytes),
+        else => try raw.tiff_picture.profile(bytes),
+    };
+    const e = exifOf(if (kind == .tiff) bytes else exifIn(.init(bytes), kind) orelse &.{});
+    const orientation: core.Orientation = if (e) |x| core.Orientation.fromTag(x.orientation orelse 1) orelse .normal else .normal;
+    var p = try switch (kind) {
+        .png => raw.png.decode(gpa, bytes, box),
+        .webp => raw.webp.decode(gpa, bytes, box),
+        else => raw.tiff_picture.decode(gpa, bytes, box),
+    };
+    errdefer p.deinit(gpa);
+    var own = try spaceOf(gpa, block);
+    defer if (own) |*o| o.deinit(gpa);
+    const space = if (own) |o| o.rgb else profile.Builtin.srgb.rgb();
+    const pixels = switch (p.samples) {
+        .bytes => |b| blk: {
+            toSrgb(b, space);
+            break :blk b;
+        },
+        .words => |w| blk: {
+            const b = try deepToSrgb(gpa, w, space);
+            gpa.free(w);
+            break :blk b;
+        },
+    };
+    return .{ .width = p.width, .height = p.height, .full_width = p.full_width, .full_height = p.full_height, .orientation = orientation, .pixels = pixels };
+}
+
+/// The space of the profile in `block`; null when there is none, it is only tables, or damaged:
+/// the picture is then shown as sRGB.
+fn spaceOf(gpa: Allocator, block: ?[]const u8) Allocator.Error!?icc.Read {
+    return icc.read(gpa, block orelse return null) catch |err| switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => null,
+    };
+}
+
+fn readJpeg(gpa: Allocator, bytes: []const u8, box: u32) Error!Picture {
     const info = try jpeg.info(bytes);
     const scale: jpeg.Scale = if (box == 0) .full else .covering(info.width, info.height, box);
     var p = try jpeg.decode(gpa, bytes, scale);
@@ -52,18 +146,14 @@ pub fn read(gpa: Allocator, bytes: []const u8, box: u32) Error!Picture {
     defer if (own) |*o| o.deinit(gpa);
     if (try jpeg.profile(gpa, bytes)) |b| {
         defer gpa.free(b);
-        // One that is only tables, or damaged: shown as sRGB.
-        own = icc.read(gpa, b) catch |err| switch (err) {
-            error.OutOfMemory => return error.OutOfMemory,
-            else => null,
-        };
+        own = try spaceOf(gpa, b);
         space = if (own) |o| o.rgb else profile.Builtin.srgb.rgb();
     }
     toSrgb(p.pixels, space);
     return .{ .width = p.width, .height = p.height, .full_width = info.width, .full_height = info.height, .orientation = orientation, .pixels = p.pixels };
 }
 
-/// A JPEG's EXIF block, a TIFF of its own; null when damaged.
+/// An EXIF block, a TIFF of its own; null when damaged.
 fn exifOf(block: []const u8) ?raw.Exif {
     const t = raw.Tiff.open(.init(block), .{}, null) catch return null;
     return .read(t, t.ifd(t.first_ifd, null) catch return null);
@@ -99,6 +189,45 @@ pub fn toSrgb(pixels: []u8, space: profile.Rgb) void {
     if (same(&parts, &byte)) return;
     var i: usize = 0;
     while (i + 3 <= pixels.len) : (i += 3) pixels[i..][0..3].* = turned(pixels[i..][0..3].*, &parts, &byte);
+}
+
+/// 16-bit `words`, in `space`, as sRGB bytes, the caller's.
+pub fn deepToSrgb(gpa: Allocator, words: []const u16, space: profile.Rgb) Allocator.Error![]u8 {
+    const out = try gpa.alloc(u8, words.len);
+    errdefer gpa.free(out);
+    const srgb = profile.Builtin.srgb.rgb();
+    const m = if (srgb.colorants.inverse()) |i| i.mul(space.colorants) else null;
+    if (m == null or !m.?.isFinite()) {
+        for (out, words) |*o, w| o.* = @intCast((@as(u32, w) + 128) / 257);
+        return out;
+    }
+    const light = try gpa.alloc([1 << 16]f32, 3);
+    defer gpa.free(light);
+    for (light, space.curves) |*l, c| for (l, 0..) |*v, i| {
+        const x: f32 = @floatCast(c.decode(@as(f64, @floatFromInt(i)) / 65535));
+        v.* = if (std.math.isFinite(x)) std.math.clamp(x, -4, 4) else 0;
+    };
+    // Finer in the darks than a step of light: by its square root.
+    var byte: [steps + 1]u8 = undefined;
+    for (&byte, 0..) |*b, i| {
+        const r = @as(f64, @floatFromInt(i)) / steps;
+        b.* = encode(r * r);
+    }
+    var k: [3]V = undefined;
+    for (&k, 0..) |*v, c| {
+        var a: [4]f32 = @splat(0);
+        for (a[0..3], m.?.rows) |*o, row| o.* = @floatCast(std.math.clamp(row[c], -1e6, 1e6));
+        v.* = a;
+    }
+    var i: usize = 0;
+    while (i + 3 <= words.len) : (i += 3) {
+        var sum: V = @splat(0);
+        inline for (0..3) |c| sum += k[c] * @as(V, @splat(light[c][words[i + c]]));
+        const root = @sqrt(@min(@max(sum, @as(V, @splat(0))), @as(V, @splat(1))));
+        const at: @Vector(4, u32) = @intFromFloat(root * @as(V, @splat(steps)) + @as(V, @splat(0.5)));
+        out[i..][0..3].* = .{ byte[at[0]], byte[at[1]], byte[at[2]] };
+    }
+    return out;
 }
 
 const V = @Vector(4, f32);

@@ -37,15 +37,16 @@ numeri accanto alle cartelle contano solo i file che Bayerz legge.
 
 ## Le immagini che non sono RAW
 
-I file JPEG, quelli della fotocamera o quelli che hai esportato, sono nella griglia accanto ai RAW. Li distinguono una
-striscia celeste sul bordo sinistro e l'etichetta **JPG**; un RAW non ha né l'una né l'altra. Un doppio clic o `Invio` ne mostra
+I file JPEG, PNG, TIFF e WebP, quelli della fotocamera o quelli che hai esportato, sono nella griglia accanto ai RAW. Li distinguono una
+striscia celeste sul bordo sinistro e un'etichetta (**JPG**, **PNG**, **TIF**, **WEBP**); un RAW non ha né l'una né l'altra. Un doppio clic o `Invio` ne mostra
 uno in grande [nel visualizzatore](../viewer/viewing.md): è un'immagine finita, quindi non c'è niente da sviluppare, non
 ha una scheda nella camera oscura, non si esporta e non compare nella striscia delle foto. Tutto il resto funziona come per
 un RAW: stelle, segni, gallerie, confronto (anche con un RAW), rinominare, copiare, spostare, il Cestino, e i
-[filtri](filters.md), dove **Tipo** mostra solo i RAW o solo i JPG.
+[filtri](filters.md), dove **Tipo** mostra solo i RAW, solo i JPG o solo gli altri.
 
 I colori si leggono con il profilo incluso nel file, o come Adobe RGB quando la fotocamera si limita a segnarlo, come fanno
-OM System e Olympus. I JPEG in CMYK non si leggono. Un JPEG accanto a un RAW con lo stesso nome è, per ora, una foto a sé:
+OM System e Olympus; senza né l'uno né l'altro si prendono come sRGB. Le immagini in CMYK non si leggono
+([quali file si leggono](../file-formats/supported-files.md)). Un JPEG accanto a un RAW con lo stesso nome è, per ora, una foto a sé:
 le stelle date all'uno, o il suo spostamento, non valgono per l'altro.
 
 ## La tastiera
@@ -62,7 +63,7 @@ La Libreria si può usare senza il mouse:
 | `Ctrl+A` | Seleziona tutto. |
 | `Esc` | Non seleziona niente. |
 | `Spazio` | Mostra la foto scelta in grande sopra la griglia; con due o più selezionate, [le confronta](../viewer/comparing.md). Un altro `Spazio` torna indietro; `Esc` chiude prima le sue informazioni, poi torna indietro. |
-| `Invio` | Apre la foto scelta in una scheda (un JPEG nel visualizzatore), o entra nella cartella scelta; con più foto selezionate, le apre tutte. |
+| `Invio` | Apre la foto scelta in una scheda (un'immagine finita nel visualizzatore), o entra nella cartella scelta; con più foto selezionate, le apre tutte. |
 | `Backspace` | La cartella superiore. |
 | `1` … `5` | Dà alle foto selezionate da 1 a 5 stelle. |
 | `0` | Toglie la valutazione. |

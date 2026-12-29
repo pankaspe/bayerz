@@ -6,6 +6,33 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.4] - 2026-12-29
+
+PNG, TIFF and WebP in the Library.
+
+### Added
+- **PNG, TIFF and WebP files in the Library and in the image viewer**, as JPEGs are since 0.15.3: the light blue strip and a tag of their own (**PNG**, **TIF**, **WEBP**); looked at, compared,
+  rated, marked, moved; not developed nor exported. The type filter has **Others** for them (`type=other` typed).
+- **Three readers of our own**, run in the isolated helper: PNG (`raw.png`: every colour type and depth, interlaced too), TIFF (`raw.tiff_picture`: strips and tiles, 1 to 32 bits, floating
+  point, LZW, deflate, PackBits, JPEG) and WebP (`raw.webp`: lossy with its loop filter, lossless, see-through, an animation's first frame).
+- Rows are averaged down as they come, so a thumbnail of a large PNG or TIFF never holds the whole picture. 16-bit and floating point files keep their depth until the colours are sRGB.
+- `bayerz info` names the format of a PNG, a WebP or a finished TIFF and reads its shooting data.
+
+### Changed
+- What is see-through is laid on white.
+- A PNG or a WebP given to the darkroom is refused as such.
+
+### Checked
+- WebP: pixels identical to libwebp's `dwebp` on 133 real files, on 40 made ones of every kind and on a lossless one of 20 MP.
+- PNG (31 kinds) and TIFF (30): identical to ImageMagick's, but for half a step of rounding where something is see-through, half a step in a palette, and the values outside black and white a
+  floating point file can hold, which are cut.
+- 519 RAW files, most built as TIFFs: none taken for a finished picture. A short fuzz of `raw` (1.4 million runs) found nothing.
+- 20 MP on one core: PNG 0.33 s, TIFF 0.32 s (LZW, 8 bits) and 0.59 s (ZIP, 16 bits), WebP 0.34 s lossy and 0.40 s lossless.
+
+### Known limits
+- CMYK and Lab TIFFs are refused, those Bayerz exports for print too. A PNG's `gAMA`, `cHRM` and `cICP` are not looked at: without a profile it is sRGB.
+- Not tried live in the window, nor on the laptop. For the minor's close: a long fuzz of `raw` and `isolate`, the Windows tests.
+
 ## [0.15.3] - 2026-12-29
 
 JPEGs in the Library.

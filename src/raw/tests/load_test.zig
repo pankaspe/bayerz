@@ -533,8 +533,12 @@ test "a file that got shorter while it was read: an error, whatever the format" 
     }
 }
 
-test "a JPEG is said to be one, not a RAW with a damaged header" {
+test "a finished picture is said to be one, not a RAW with a damaged header" {
     var d: Diagnostic = .{ .reason = "" };
     try testing.expectError(error.Unsupported, load(testing.allocator, @embedFile("jpeg/rgb.jpg"), &d));
     try testing.expectEqualStrings("a finished JPEG, not a RAW file", d.reason);
+    try testing.expectError(error.Unsupported, load(testing.allocator, @embedFile("png/grey2.png"), &d));
+    try testing.expectEqualStrings("a finished PNG, not a RAW file", d.reason);
+    try testing.expectError(error.Unsupported, load(testing.allocator, @embedFile("webp/simple.webp"), &d));
+    try testing.expectEqualStrings("a finished WebP, not a RAW file", d.reason);
 }

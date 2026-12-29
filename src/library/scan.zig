@@ -20,7 +20,7 @@ pub fn isRaw(name: []const u8) bool {
 }
 
 /// The extensions of pictures that are not RAW, looked at and not developed, any case.
-const picture_extensions = [_][]const u8{ ".jpg", ".jpeg" };
+const picture_extensions = [_][]const u8{ ".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff" };
 
 pub fn isPicture(name: []const u8) bool {
     const ext = std.fs.path.extension(name);

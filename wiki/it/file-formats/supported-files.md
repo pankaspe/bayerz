@@ -26,9 +26,17 @@ fotocamere provate una per una sono in [Fotocamere supportate](supported-cameras
 Ogni RAW viene letto da `bayerz-decode`, un piccolo programma separato e sigillato dal kernel: può leggere quel solo file e restituire i pixel, nient'altro. Lo stesso vale per il JPEG della fotocamera, quando un [Color grading](../modules/colour-grading.md#match) viene abbinato alla fotocamera: il programma isolato lo legge (o legge l'anteprima dentro il
 RAW) a un ottavo della sua dimensione, solo JPEG baseline.
 
-I file **JPEG** si vedono nella [Libreria](../library/overview.md#pictures-that-are-not-raw) e nel visualizzatore, senza
-svilupparli: baseline e progressivi, a 8 bit, in grigio o a colori. Quelli in CMYK, a 12 bit o con codifica aritmetica vengono rifiutati.
-Anche loro li legge `bayerz-decode`.
+Le immagini finite si vedono nella [Libreria](../library/overview.md#pictures-that-are-not-raw) e nel visualizzatore, senza
+svilupparle. Anche loro le legge `bayerz-decode`.
+
+| Formato | Si legge | Si rifiuta |
+|---|---|---|
+| **JPEG** (`.jpg`, `.jpeg`) | Baseline e progressivi, a 8 bit, in grigio o a colori | CMYK, a 12 bit, con codifica aritmetica |
+| **PNG** (`.png`) | Tutti i tipi, da 1 a 16 bit, anche interlacciati | Nessuno |
+| **TIFF** (`.tif`, `.tiff`) | In grigio, RGB o con una tavolozza, da 1 a 32 bit, anche in virgola mobile; senza compressione, LZW, ZIP, PackBits o JPEG; la prima pagina | CMYK, Lab, i dati di un sensore, le compressioni più rare |
+| **WebP** (`.webp`) | Con e senza perdita; di un'animazione, il primo fotogramma | Nessuno |
+
+Ciò che è trasparente è posato sul bianco. Un file di più di 134 milioni di pixel viene rifiutato.
 
 ### Small raw
 

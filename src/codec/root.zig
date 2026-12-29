@@ -24,6 +24,8 @@ pub const png = @import("png.zig");
 pub const jpeg = @import("jpeg.zig");
 /// WebP writer.
 pub const webp = @import("webp.zig");
+/// The constants of WebP's lossy coding, for its reader too.
+pub const vp8_tables = @import("vp8_tables.zig");
 /// TIFF writer.
 pub const tiff = @import("tiff.zig");
 comptime {

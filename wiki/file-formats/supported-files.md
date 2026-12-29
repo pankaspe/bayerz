@@ -34,9 +34,17 @@ when a [Colour grading](../modules/colour-grading.md#match) is matched to the ca
 helper reads it (or the preview inside the RAW) at an eighth of its size, baseline JPEGs
 only.
 
-**JPEG** files are shown in the [Library](../library/overview.md#pictures-that-are-not-raw) and in the image viewer, not
-developed: baseline and progressive, 8 bits, in grey or in colour. CMYK, 12-bit and arithmetic-coded ones are refused. They too are read by
-`bayerz-decode`.
+Finished pictures are shown in the [Library](../library/overview.md#pictures-that-are-not-raw) and in the image viewer, not
+developed. They too are read by `bayerz-decode`.
+
+| Format | Read | Refused |
+|---|---|---|
+| **JPEG** (`.jpg`, `.jpeg`) | Baseline and progressive, 8 bits, grey or colour | CMYK, 12-bit, arithmetic-coded |
+| **PNG** (`.png`) | Every kind, 1 to 16 bits, interlaced too | None |
+| **TIFF** (`.tif`, `.tiff`) | Grey, RGB or with a palette, 1 to 32 bits, floating point too; plain, LZW, ZIP, PackBits or JPEG; the first page | CMYK, Lab, a sensor's data, rarer compressions |
+| **WebP** (`.webp`) | Lossy and lossless; an animation's first frame | None |
+
+What is see-through is laid on white. A file of more than 134 million pixels is refused.
 
 ### Small raws
 

@@ -12,8 +12,8 @@ test "RAW photos by their extension, any case" {
 }
 
 test "pictures listed beside the RAWs, never taken for one" {
-    for ([_][]const u8{ "a.jpg", "b.JPG", "c.Jpeg" }) |n| try testing.expect(scan.isPicture(n) and scan.isPhoto(n) and !scan.isRaw(n));
-    for ([_][]const u8{ "a.orf", "a.jpg.bz", "jpg", "a.png", "" }) |n| try testing.expect(!scan.isPicture(n));
+    for ([_][]const u8{ "a.jpg", "b.JPG", "c.Jpeg", "d.png", "e.WebP", "f.tif", "g.TIFF" }) |n| try testing.expect(scan.isPicture(n) and scan.isPhoto(n) and !scan.isRaw(n));
+    for ([_][]const u8{ "a.orf", "a.jpg.bz", "jpg", "a.gif", "" }) |n| try testing.expect(!scan.isPicture(n));
     try testing.expect(scan.isPhoto("a.orf"));
 }
 

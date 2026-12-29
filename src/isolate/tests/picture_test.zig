@@ -166,3 +166,89 @@ test "a JPEG described from its EXIF, or by its kind alone" {
     var iso: Isolation = .init(.in_process);
     try testing.expectError(error.InvalidData, iso.describe(gpa, testing.io, f, .{}, null));
 }
+
+/// A flat 40 × 24 picture of 8 or 16 bits by one of our writers, in Adobe RGB.
+fn written(gpa: Allocator, comptime encoder: type, comptime T: type, rgb: [3]T) ![]u8 {
+    const icc = try codec.icc.write(gpa, .ofBuiltin(.adobe_rgb));
+    defer gpa.free(icc);
+    var px: [40 * 24 * 3]T = undefined;
+    for (0..40 * 24) |i| px[i * 3 ..][0..3].* = rgb;
+    var file: std.Io.Writer.Allocating = .init(gpa);
+    defer file.deinit();
+    try encoder.encode(gpa, testing.io, &file.writer, .{ .width = 40, .height = 24, .channels = .rgb, .samples = if (T == u8) .{ .@"8" = &px } else .{ .@"16" = &px } }, .{ .color = .{ .icc = .{ .data = icc } } });
+    return file.toOwnedSlice();
+}
+
+test "PNG, WebP and TIFF in sRGB too, 8 and 16 bits" {
+    const gpa = testing.allocator;
+    const colour = [3]u8{ 110, 150, 90 };
+    const want = expected(.adobe_rgb, colour);
+    const deep = [3]u16{ 110 * 257, 150 * 257, 90 * 257 };
+    const files = [_][]u8{
+        try written(gpa, codec.png, u8, colour),
+        try written(gpa, codec.webp, u8, colour),
+        try written(gpa, codec.tiff, u8, colour),
+        try written(gpa, codec.png, u16, deep),
+        try written(gpa, codec.tiff, u16, deep),
+    };
+    defer for (files) |f| gpa.free(f);
+    for (files, [_]picture.Kind{ .png, .webp, .tiff, .png, .tiff }, 0..) |f, kind, i| {
+        errdefer std.debug.print("file {d}\n", .{i});
+        try testing.expectEqual(kind, picture.Kind.of(f[0..picture.head_len]).?);
+        var p = try picture.read(gpa, f, 10);
+        defer p.deinit(gpa);
+        try testing.expectEqual(10, p.width);
+        try testing.expectEqual(40, p.full_width);
+        try expectColour(p, want);
+    }
+}
+
+test "deep colours: the darks of a linear space keep their steps" {
+    const gpa = testing.allocator;
+    var linear = Builtin.srgb.rgb();
+    linear.curves = @splat(.{ .para = .{ .g = 1 } });
+    const srgb: core.profile.Curve = .{ .para = Builtin.srgb.curve() };
+    for (0..256) |v| {
+        const light: u16 = @intFromFloat(@round(srgb.decode(@as(f64, @floatFromInt(v)) / 255) * 65535));
+        const out = try picture.deepToSrgb(gpa, &.{ light, light, light }, linear);
+        defer gpa.free(out);
+        try testing.expect(@abs(@as(i32, out[1]) - @as(i32, @intCast(v))) <= 1);
+    }
+}
+
+test "an EXIF block is found among the pieces of a PNG and a WebP" {
+    const gpa = testing.allocator;
+    const block = exif(6, 1);
+    inline for (.{ codec.png, codec.webp }, .{ picture.Kind.png, picture.Kind.webp }) |encoder, kind| {
+        const plain = try written(gpa, encoder, u8, .{ 1, 2, 3 });
+        defer gpa.free(plain);
+        try testing.expectEqual(null, picture.exifIn(.init(plain), kind));
+        // Before the end mark of the PNG, at the end of the WebP; with the mark a JPEG has or without.
+        for ([_]usize{ 0, 6 }) |from| {
+            const body = block[from..];
+            var len: [4]u8 = undefined;
+            std.mem.writeInt(u32, &len, @intCast(body.len), if (kind == .png) .big else .little);
+            const at = if (kind == .png) plain.len - 12 else plain.len;
+            const file = if (kind == .png)
+                try std.mem.concat(gpa, u8, &.{ plain[0..at], &len, "eXIf", body, "\x00\x00\x00\x00", plain[at..] })
+            else
+                try std.mem.concat(gpa, u8, &.{ plain, "EXIF", &len, body });
+            defer gpa.free(file);
+            try testing.expectEqualSlices(u8, block[6..], picture.exifIn(.init(file), kind).?);
+            var p = try picture.read(gpa, file, 0);
+            defer p.deinit(gpa);
+            try testing.expectEqual(core.Orientation.rotate_90_cw, p.orientation);
+            // Described from it, by the format's name.
+            var tmp = testing.tmpDir(.{});
+            defer tmp.cleanup();
+            try tmp.dir.writeFile(testing.io, .{ .sub_path = "a", .data = file });
+            const f = try tmp.dir.openFile(testing.io, "a", .{});
+            defer f.close(testing.io);
+            var iso: @import("../Isolation.zig") = .init(.in_process);
+            var doc = try iso.describe(gpa, testing.io, f, .{ .json = true }, null);
+            defer doc.deinit(gpa);
+            try testing.expect(std.mem.indexOf(u8, doc.bytes, "\"" ++ comptime kind.name() ++ "\"") != null);
+            try testing.expect(std.mem.indexOf(u8, doc.bytes, "orientation") != null);
+        }
+    }
+}

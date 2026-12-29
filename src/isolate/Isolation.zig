@@ -269,7 +269,7 @@ pub const Picture = struct {
     }
 };
 
-/// The picture in `file` (a JPEG), its longer side at least `box` when the file's is (0: the
+/// The picture in `file` (JPEG, PNG, WebP, TIFF), its longer side at least `box` when the file's is (0: the
 /// whole). The sizes are checked against each other and the payload's.
 pub fn picture(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, box: u32, report: ?*Report) Error!Picture {
     const M = protocol.PictureReply;

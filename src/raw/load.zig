@@ -12,6 +12,8 @@ const Tiff = @import("Tiff.zig");
 const Exif = @import("Exif.zig");
 const Metadata = @import("Metadata.zig");
 const identify = @import("identify.zig");
+const png = @import("png.zig");
+const webp = @import("webp.zig");
 const SensorImage = @import("SensorImage.zig");
 const CameraDb = @import("CameraDb.zig");
 const orf = @import("orf.zig");
@@ -57,6 +59,8 @@ pub fn loadInto(gpa: Allocator, pixels: Allocator, io: std.Io, src: ByteSource, 
         error.NotTiff => {
             if (identify.identify(src) != null) return fail(error.Unsupported, diag, not_read_yet);
             if (src.startsWith("\xff\xd8\xff")) return fail(error.Unsupported, diag, "a finished JPEG, not a RAW file");
+            if (src.startsWith(png.signature)) return fail(error.Unsupported, diag, "a finished PNG, not a RAW file");
+            if (webp.known(src.slice(0, 12) catch "")) return fail(error.Unsupported, diag, "a finished WebP, not a RAW file");
             return error.Unsupported;
         },
         error.InvalidIfd => return error.InvalidData,

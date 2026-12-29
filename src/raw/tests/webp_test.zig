@@ -1,0 +1,106 @@
+const std = @import("std");
+const testing = std.testing;
+const Allocator = std.mem.Allocator;
+const core = @import("bz_core");
+const codec = @import("bz_codec");
+const webp = @import("../webp.zig");
+
+/// 45 × 35 pictures written by libwebp, and the checksum of the pixels its own reader gives
+/// (what is see-through then laid on white).
+const samples = [_]struct { name: []const u8, bytes: []const u8, crc: u32 }{
+    .{ .name = "strong", .bytes = @embedFile("webp/strong.webp"), .crc = 0x379e9aac },
+    .{ .name = "simple", .bytes = @embedFile("webp/simple.webp"), .crc = 0xb3d0d423 },
+    .{ .name = "fine", .bytes = @embedFile("webp/fine.webp"), .crc = 0x67f65891 },
+    .{ .name = "alpha", .bytes = @embedFile("webp/alpha.webp"), .crc = 0x48c83cad },
+    .{ .name = "alpha_plain", .bytes = @embedFile("webp/alpha_plain.webp"), .crc = 0x48c83cad },
+    .{ .name = "lossless", .bytes = @embedFile("webp/lossless.webp"), .crc = 0x1eb07dd6 },
+    .{ .name = "lossless_alpha", .bytes = @embedFile("webp/lossless_alpha.webp"), .crc = 0x2b2d2fb4 },
+    .{ .name = "palette", .bytes = @embedFile("webp/palette.webp"), .crc = 0xf1777e76 },
+};
+
+test "the pixels libwebp reads" {
+    const gpa = testing.allocator;
+    for (samples) |s| {
+        errdefer std.debug.print("{s}\n", .{s.name});
+        var p = try webp.decode(gpa, s.bytes, 0);
+        defer p.deinit(gpa);
+        try testing.expectEqual(45, p.width);
+        try testing.expectEqual(35, p.height);
+        try testing.expectEqual(s.crc, std.hash.Crc32.hash(p.samples.bytes));
+    }
+}
+
+test "what our writer writes without loss comes back" {
+    const gpa = testing.allocator;
+    var prng = std.Random.DefaultPrng.init(3);
+    var px: [70 * 41 * 3]u8 = undefined;
+    for (&px, 0..) |*v, i| v.* = @truncate(i / 3 % 70 * 2 + i / 210 * 3 + i % 3 * 40 + prng.random().uintLessThan(u8, 5));
+    var file: std.Io.Writer.Allocating = .init(gpa);
+    defer file.deinit();
+    try codec.webp.encode(gpa, testing.io, &file.writer, .{ .width = 70, .height = 41, .channels = .rgb, .samples = .{ .@"8" = &px } }, .{});
+    var p = try webp.decode(gpa, file.written(), 0);
+    defer p.deinit(gpa);
+    try testing.expectEqualSlices(u8, &px, p.samples.bytes);
+}
+
+test "read small, and an animation's first frame" {
+    const gpa = testing.allocator;
+    const still = samples[0].bytes;
+    var small = try webp.decode(gpa, still, 20);
+    defer small.deinit(gpa);
+    try testing.expectEqual(23, small.width);
+    try testing.expectEqual(45, small.full_width);
+
+    var file: std.ArrayList(u8) = .empty;
+    defer file.deinit(gpa);
+    try file.appendSlice(gpa, "RIFF\x00\x00\x00\x00WEBPANIM\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00ANMF");
+    var len: [4]u8 = undefined;
+    std.mem.writeInt(u32, &len, @intCast(16 + still.len - 12), .little);
+    try file.appendSlice(gpa, &len);
+    try file.appendNTimes(gpa, 0, 16);
+    try file.appendSlice(gpa, still[12..]);
+    var p = try webp.decode(gpa, file.items, 0);
+    defer p.deinit(gpa);
+    try testing.expectEqual(samples[0].crc, std.hash.Crc32.hash(p.samples.bytes));
+}
+
+fn decodeAny(gpa: Allocator, bytes: []const u8) !void {
+    _ = webp.profile(bytes);
+    // Sizes that take a while to fill are for the other tests.
+    if (std.mem.indexOf(u8, bytes, "VP8L")) |at| if (bytes.len >= at + 13) {
+        const s = @import("../vp8l.zig").size(bytes[at + 8 ..]) catch return error.InvalidData;
+        if (@as(u64, s.width) * s.height > 1 << 18) return error.Unsupported;
+    };
+    if (std.mem.indexOf(u8, bytes, "VP8 ")) |at| if (bytes.len >= at + 18) {
+        const s = @import("../vp8.zig").size(bytes[at + 8 ..]) catch return error.InvalidData;
+        if (@as(u64, s.width) * s.height > 1 << 18) return error.Unsupported;
+    };
+    for ([_]u32{ 0, 16 }) |box| {
+        var p = try webp.decode(gpa, bytes, box);
+        p.deinit(gpa);
+    }
+}
+
+test "a damaged or shortened file ends cleanly" {
+    const gpa = testing.allocator;
+    var prng = std.Random.DefaultPrng.init(7);
+    for (samples) |s| {
+        var n: usize = 0;
+        while (n < s.bytes.len) : (n += 1 + s.bytes.len / 200) decodeAny(gpa, s.bytes[0..n]) catch |err| if (err == error.OutOfMemory) return err;
+        const copy = try gpa.dupe(u8, s.bytes);
+        defer gpa.free(copy);
+        for (0..200) |_| {
+            @memcpy(copy, s.bytes);
+            for (0..3) |_| copy[prng.random().intRangeLessThan(usize, 12, copy.len)] = prng.random().int(u8);
+            decodeAny(gpa, copy) catch |err| if (err == error.OutOfMemory) return err;
+        }
+    }
+}
+
+test "allocation failures: WebP" {
+    for ([_]usize{ 0, 3, 7 }) |i| try core.testing.expectAllocationFailureSafe(decodeAny, samples[i].bytes);
+}
+
+test "fuzz: WebP" {
+    try core.testing.fuzzParser(decodeAny, &.{ samples[0].bytes, samples[1].bytes, samples[2].bytes, samples[3].bytes, samples[7].bytes });
+}
