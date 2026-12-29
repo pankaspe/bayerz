@@ -221,11 +221,11 @@ pub const tools = [_]Tool{
         .{ .name = "output", .kind = .string, .doc = "A PNG of the difference to write (a path ending in .png).", .to = .{ .flag = "-o" } },
         backend_param,
     } },
-    .{ .name = "render", .title = "Develop RAW files to PNG, TIFF or JPEG", .command = "render", .read_only = false, .params = &.{
+    .{ .name = "render", .title = "Develop RAW files to PNG, TIFF, JPEG or WebP", .command = "render", .read_only = false, .params = &.{
         .{ .name = "files", .kind = .strings, .doc = "The RAW files; several (or an output directory) make a batch.", .to = .first, .required = true },
         .{ .name = "output", .kind = .string, .doc = "The picture to write, or a directory for a batch.", .to = .{ .flag = "-o" }, .required = true },
         .{ .name = "export_preset", .kind = .string, .doc = "An export preset giving size, format, quality, colour space, sharpening and metadata: web, instagram, full, print, or the title of one saved in the darkroom. Other arguments given win.", .to = .{ .flag = "--export-preset" } },
-        .{ .name = "format", .kind = .{ .choice = &.{ "png", "tiff", "jpeg" } }, .doc = "The format, when the output's extension does not say.", .to = .{ .flag = "--format" } },
+        .{ .name = "format", .kind = .{ .choice = &.{ "png", "tiff", "jpeg", "webp" } }, .doc = "The format, when the output's extension does not say.", .to = .{ .flag = "--format" } },
         .{ .name = "size", .kind = .integer, .doc = "The longest side in pixels (never enlarged).", .to = .{ .flag = "--size" } },
         .{ .name = "region", .kind = .string, .doc = "\"X,Y,W,H\": only that part of the upright picture.", .to = .{ .flag = "--region" } },
         .{ .name = "quality", .kind = .integer, .doc = "JPEG quality, 1 to 100.", .to = .{ .flag = "--quality" } },

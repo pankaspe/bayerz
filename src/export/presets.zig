@@ -176,7 +176,7 @@ fn preset(node: zon.Node, newer: bool, titled: bool, why: *Diagnostic) ?Preset {
             } else if (std.mem.eql(u8, f.name, "percent")) {
                 r.percent = @intCast(integer(n, 1, 100) orelse break :blk "percent not 1 to 100");
             } else if (std.mem.eql(u8, f.name, "format")) {
-                r.format = literal(Format, n) orelse break :blk "format not jpeg, tiff or png";
+                r.format = literal(Format, n) orelse break :blk "format not jpeg, tiff, png or webp";
             } else if (std.mem.eql(u8, f.name, "quality")) {
                 r.quality = @intCast(integer(n, 1, 100) orelse break :blk "quality not 1 to 100");
             } else if (std.mem.eql(u8, f.name, "depth")) {
@@ -212,8 +212,8 @@ fn preset(node: zon.Node, newer: bool, titled: bool, why: *Diagnostic) ?Preset {
         why.* = .{ .reason = "a preset without a title", .offset = node.offset };
         return null;
     }
-    if (r.format == .png and r.space == .cmyk) {
-        why.* = .{ .reason = "PNG holds no CMYK", .offset = node.offset };
+    if (!r.format.holdsCmyk() and r.space == .cmyk) {
+        why.* = .{ .reason = "PNG and WebP hold no CMYK", .offset = node.offset };
         return null;
     }
     return p;

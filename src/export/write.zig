@@ -2,6 +2,7 @@
 //! no half-written picture behind.
 
 const std = @import("std");
+const core = @import("bz_core");
 const codec = @import("bz_codec");
 
 /// The formats a picture is written in.
@@ -9,6 +10,8 @@ pub const Format = enum {
     png,
     tiff,
     jpeg,
+    /// Lossless.
+    webp,
 
     /// The extension a file of it is given.
     pub fn extension(f: Format) []const u8 {
@@ -16,13 +19,45 @@ pub const Format = enum {
             .png => ".png",
             .tiff => ".tif",
             .jpeg => ".jpg",
+            .webp => ".webp",
+        };
+    }
+
+    /// Whether it can hold a press's inks.
+    pub fn holdsCmyk(f: Format) bool {
+        return switch (f) {
+            .tiff, .jpeg => true,
+            .png, .webp => false,
+        };
+    }
+
+    /// Whether it can hold 16 bits a sample.
+    pub fn holds16(f: Format) bool {
+        return switch (f) {
+            .png, .tiff => true,
+            .jpeg, .webp => false,
+        };
+    }
+
+    /// The longest side it can hold.
+    pub fn maxSide(f: Format) u32 {
+        return if (f == .webp) codec.webp.max_side else core.limits.max_dimension;
+    }
+
+    /// Its name, as people write it.
+    pub fn word(f: Format) []const u8 {
+        return switch (f) {
+            .png => "PNG",
+            .tiff => "TIFF",
+            .jpeg => "JPEG",
+            .webp => "WebP",
         };
     }
 
     /// The format a file's extension names, case ignored.
     pub fn ofExtension(path: []const u8) ?Format {
         const ext = std.fs.path.extension(path);
-        inline for (.{ .{ ".png", Format.png }, .{ ".tif", Format.tiff }, .{ ".tiff", Format.tiff }, .{ ".jpg", Format.jpeg }, .{ ".jpeg", Format.jpeg } }) |e| {
+        inline for (.{ .{ ".png", Format.png }, .{ ".tif", Format.tiff }, .{ ".tiff", Format.tiff }, .{ ".jpg", Format.jpeg }, .{ ".jpeg", Format.jpeg }, .{ ".webp", Format.webp } }) |e| {
             if (std.ascii.eqlIgnoreCase(ext, e[0])) return e[1];
         }
         return null;
@@ -137,12 +172,14 @@ pub fn encode(gpa: std.mem.Allocator, io: std.Io, w: *std.Io.Writer, raster: cod
         .png => codec.png.encode(gpa, io, w, raster, .{ .color = e.color, .metadata = e.metadata }),
         .tiff => codec.tiff.encode(gpa, io, w, raster, .{ .color = e.color, .metadata = e.metadata }),
         .jpeg => codec.jpeg.encode(gpa, io, w, raster, .{ .quality = e.quality, .color = e.color, .metadata = e.metadata }),
+        .webp => codec.webp.encode(gpa, io, w, raster, .{ .color = e.color, .metadata = e.metadata }),
     };
 }
 
 test "Format: by extension, case ignored" {
     try std.testing.expectEqual(Format.tiff, Format.ofExtension("a/B.TIFF").?);
     try std.testing.expectEqual(Format.jpeg, Format.ofExtension("x.jpeg").?);
+    try std.testing.expectEqual(Format.webp, Format.ofExtension("x.WebP").?);
     try std.testing.expectEqual(null, Format.ofExtension("x.bmp"));
     try std.testing.expectEqualStrings(".tif", Format.tiff.extension());
 }

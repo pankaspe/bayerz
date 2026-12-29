@@ -1,4 +1,4 @@
-//! `bayerz render`: develops a RAW file to a PNG, TIFF or JPEG with the default look: white
+//! `bayerz render`: develops a RAW file to a PNG, TIFF, JPEG or WebP with the default look: white
 //! balance as shot, demosaic, camera colour to linear Rec.2020, AgX to sRGB. The CPU
 //! reference chain; the file is decoded in the sandboxed helper like every other command.
 
@@ -19,7 +19,7 @@ const cli = @import("../root.zig");
 /// The `render` command.
 pub const command: cli.commands.Command = .{
     .name = "render",
-    .summary = "develop RAW files to PNG, TIFF or JPEG, one or many",
+    .summary = "develop RAW files to PNG, TIFF, JPEG or WebP, one or many",
     .usage = usage,
     .description = "Develops the picture the camera meant (its crop) with the default look: " ++
         "white balance as shot, demosaic, camera colour to linear Rec.2020, AgX tone mapping " ++
@@ -27,9 +27,9 @@ pub const command: cli.commands.Command = .{
         "Bayer nor X-Trans are not supported yet.\n" ++
         "\n" ++
         "Output:\n" ++
-        "  The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg) unless --format " ++
+        "  The format follows OUT's extension (.png, .tif, .tiff, .jpg, .jpeg, .webp) unless --format " ++
         "says otherwise. --depth is 8 or 16 bits (16 by default for TIFF, and for PNG in prophoto or rec2020; " ++
-        "else 8; JPEG is always 8: in those wide spaces a note says it may band). --quality is JPEG's, 90 by default. OUT is replaced only once it is complete; " ++
+        "else 8; JPEG and WebP are always 8: in those wide spaces a note says it may band). WebP is lossless, 16383 pixels a side at most. --quality is JPEG's, 90 by default. OUT is replaced only once it is complete; " ++
         "it may not be FILE itself.\n" ++
         "  --profile is the colour space the picture is written in, sRGB by default: srgb, " ++
         "display-p3, adobe-rgb (compatible with Adobe RGB (1998)), prophoto (ROMM RGB) or rec2020, " ++
@@ -90,7 +90,7 @@ pub const command: cli.commands.Command = .{
 };
 
 /// The options of `render` and `preview`.
-pub const usage = "FILE... -o OUT [--export-preset NAME] [--format png|tiff|jpeg] [--depth 8|16] [--quality 1-100] [--profile NAME|FILE] [--size N] [--sharpen-for screen|print[:low|standard|high]] [--no-metadata | --gps] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE] [--timings]";
+pub const usage = "FILE... -o OUT [--export-preset NAME] [--format png|tiff|jpeg|webp] [--depth 8|16] [--quality 1-100] [--profile NAME|FILE] [--size N] [--sharpen-for screen|print[:low|standard|high]] [--no-metadata | --gps] [--region X,Y,W,H] [--ev STOPS] [--set KEY=VALUE]... [--edit SIDECAR | --no-sidecar] [--variant NAME] [--backend auto|gpu|cpu] [--device N] [--jobs N] [--memory-limit SIZE] [--timings]";
 
 pub const Format = exporting.Format;
 
@@ -117,12 +117,12 @@ test parseSharpenFor {
 }
 
 /// The bits `format` is written with when none are asked: 16 for TIFF, and for PNG in a wide
-/// space (ProPhoto, Rec. 2020); else 8 (JPEG has no other).
+/// space (ProPhoto, Rec. 2020); else 8 (JPEG and WebP have no other).
 fn defaultBits(format: Format, space: *const profiles.Output) codec.Raster.Depth {
     return switch (format) {
         .tiff => .@"16",
         .png => if (space.wide()) .@"16" else .@"8",
-        .jpeg => .@"8",
+        .jpeg, .webp => .@"8",
     };
 }
 
@@ -190,7 +190,7 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
                 out_path = value;
             } else if (std.mem.eql(u8, arg, "--format")) {
                 format = std.meta.stringToEnum(Format, value) orelse
-                    return ctx.fail(.usage, name ++ ": --format is png, tiff or jpeg, not '{f}'", .{cli.text(value)});
+                    return ctx.fail(.usage, name ++ ": --format is png, tiff, jpeg or webp, not '{f}'", .{cli.text(value)});
             } else if (std.mem.eql(u8, arg, "--depth")) {
                 depth = if (std.mem.eql(u8, value, "8")) .@"8" else if (std.mem.eql(u8, value, "16")) .@"16" else return ctx.fail(.usage, name ++ ": --depth is 8 or 16, not '{f}'", .{cli.text(value)});
             } else if (std.mem.eql(u8, arg, "--quality")) {
@@ -265,9 +265,9 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         if (format == null and (files.items.len > 1 or Format.ofExtension(out_path orelse "") == null)) format = recipe.format;
         if (!given.quality) quality = recipe.quality;
         // A preset's depth (16 for TIFF, or stale from a format switched away) never makes
-        // a JPEG fail: JPEG keeps its own 8 bits.
+        // a JPEG or a WebP fail: they keep their own 8 bits.
         const lands = format orelse Format.ofExtension(out) orelse recipe.format;
-        if (depth == null and lands != .jpeg) depth = recipe.depth;
+        if (depth == null and lands.holds16()) depth = recipe.depth;
         if (profile_arg == null) if (recipe.space) |sp| {
             profile_arg = sp.word();
         };
@@ -279,15 +279,14 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
         .failed => |code| return code,
     } else try profiles.Output.srgb(ctx.gpa);
     defer space.deinit(ctx.gpa);
-    const png_cmyk = "PNG holds no CMYK: write TIFF or JPEG";
 
     // Many files, or a directory to write into: a batch.
     if (files.items.len > 1 or std.mem.endsWith(u8, out, "/") or isDirectory(ctx, out)) {
         if (!frame.region.isEmpty()) return ctx.fail(.usage, name ++ ": --region is for one file", .{});
         if (timings) return ctx.fail(.usage, name ++ ": --timings is for one file", .{});
         const batch_format = format orelse .jpeg;
-        if (batch_format == .png and space.channels == .cmyk) return ctx.fail(.usage, name ++ ": " ++ png_cmyk, .{});
-        if (batch_format == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": JPEG has 8 bits only", .{});
+        if (!batch_format.holdsCmyk() and space.channels == .cmyk) return ctx.fail(.usage, name ++ ": {s} holds no CMYK: write TIFF or JPEG", .{batch_format.word()});
+        if (!batch_format.holds16() and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": {s} has 8 bits only", .{batch_format.word()});
         try noteBanding(ctx, depth orelse defaultBits(batch_format, &space), &space);
         return batch.run(ctx, .{
             .files = files.items,
@@ -313,8 +312,8 @@ pub fn runAs(ctx: *const cli.Context, comptime name: []const u8, defaults: Defau
     const file = files.items[0];
     const fmt = format orelse formatOfExtension(out) orelse
         return ctx.fail(.usage, name ++ ": cannot tell the format from '{f}': name it with --format", .{cli.text(out)});
-    if (fmt == .jpeg and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": JPEG has 8 bits only", .{});
-    if (fmt == .png and space.channels == .cmyk) return ctx.fail(.usage, name ++ ": " ++ png_cmyk, .{});
+    if (!fmt.holds16() and depth != null and depth.? == .@"16") return ctx.fail(.usage, name ++ ": {s} has 8 bits only", .{fmt.word()});
+    if (!fmt.holdsCmyk() and space.channels == .cmyk) return ctx.fail(.usage, name ++ ": {s} holds no CMYK: write TIFF or JPEG", .{fmt.word()});
     const bits: codec.Raster.Depth = depth orelse defaultBits(fmt, &space);
     try noteBanding(ctx, bits, &space);
     var phases: core.Phases = .start(ctx.io);
@@ -464,7 +463,7 @@ pub fn writePicture(ctx: *const cli.Context, out: []const u8, fmt: Format, raste
     var why: exporting.write.Failure = .{};
     const size = exporting.write.file(ctx.gpa, ctx.io, std.Io.Dir.cwd(), out, raster, .{ .format = fmt, .quality = quality, .color = color, .metadata = meta }, &why) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        error.Failed => return .{ .failed = try ctx.fail(.failure, "{f}: cannot {s} ({t})", .{ cli.text(out), @tagName(why.step), why.err }) },
+        error.Failed => if (why.err == error.SideTooLong) return .{ .failed = try ctx.fail(.failure, "{f}: {d} × {d} is too large: {s} holds {d} pixels a side at most (--size makes it smaller)", .{ cli.text(out), raster.width, raster.height, fmt.word(), fmt.maxSide() }) } else return .{ .failed = try ctx.fail(.failure, "{f}: cannot {s} ({t})", .{ cli.text(out), @tagName(why.step), why.err }) },
     };
     return .{ .bytes = size };
 }
@@ -534,6 +533,7 @@ test "render: PNG, TIFF and JPEG from a DNG, by extension; --json" {
         .{ .name = "a.png", .magic = "\x89PNG", .line = ": png, 24 × 16, 8-bit, " },
         .{ .name = "a.TIFF", .magic = "II*\x00", .line = ": tiff, 24 × 16, 16-bit, " },
         .{ .name = "a.jpg", .magic = "\xff\xd8\xff", .line = ": jpeg, 24 × 16, 8-bit, " },
+        .{ .name = "a.webp", .magic = "RIFF", .line = ": webp, 24 × 16, 8-bit, " },
     };
     for (cases) |c| {
         const out = try sibling(&f, &buf, c.name);
@@ -587,9 +587,9 @@ test "render: what is refused, and nothing is left behind" {
         .{ .args = &.{ "render", f.path, "-o", out, "--bogus" }, .code = .usage, .says = "unknown option" },
         .{ .args = &.{ "render", f.path, "-o", f.path, "--format", "png" }, .code = .usage, .says = "OUT is FILE itself" },
         .{ .args = &.{ "render", f.path, "-o", "out.xyz" }, .code = .usage, .says = "cannot tell the format" },
-        .{ .args = &.{ "render", f.path, "-o", out, "--format", "bmp" }, .code = .usage, .says = "--format is png, tiff or jpeg" },
+        .{ .args = &.{ "render", f.path, "-o", out, "--format", "bmp" }, .code = .usage, .says = "--format is png, tiff, jpeg or webp" },
         .{ .args = &.{ "render", f.path, "-o", out, "--depth", "12" }, .code = .usage, .says = "--depth is 8 or 16" },
-        .{ .args = &.{ "render", f.path, "-o", out, "--format", "\x1b[31mpng" }, .code = .usage, .says = "--format is png, tiff or jpeg" },
+        .{ .args = &.{ "render", f.path, "-o", out, "--format", "\x1b[31mpng" }, .code = .usage, .says = "--format is png, tiff, jpeg or webp" },
         .{ .args = &.{ "render", f.path, "-o", out, "--quality", "0" }, .code = .usage, .says = "--quality is 1 to 100" },
         .{ .args = &.{ "render", f.path, "-o", out, "--ev", "nan" }, .code = .usage, .says = "--ev is -10 to 10" },
         .{ .args = &.{ "render", f.path, "-o", out, "--ev", "11" }, .code = .usage, .says = "--ev is -10 to 10" },
@@ -715,7 +715,7 @@ test "render: --profile writes the space, its profile embedded; files read, bad 
     const srgb = try codec.icc.write(gpa, .ofBuiltin(.srgb));
     defer gpa.free(srgb);
     // TIFF and JPEG carry the profile itself, PNG it too under its name.
-    for ([_][]const u8{ "p.tif", "p.jpg", "p.png" }) |name| {
+    for ([_][]const u8{ "p.tif", "p.jpg", "p.png", "p.webp" }) |name| {
         const out = try sibling(&f, &buf, name);
         var r = try runCli(&.{ "render", f.path, "-o", out, "--backend", "cpu", "--profile", "display-p3" });
         defer r.deinit();
@@ -1107,6 +1107,15 @@ fn exifOf(bytes: []const u8) ?[]const u8 {
         }
         return null;
     }
+    if (std.mem.startsWith(u8, bytes, "RIFF")) {
+        var at: usize = 12;
+        while (at + 8 <= bytes.len) {
+            const len = std.mem.readInt(u32, bytes[at + 4 ..][0..4], .little);
+            if (std.mem.eql(u8, bytes[at..][0..4], "EXIF")) return bytes[at + 8 ..][0..len];
+            at += 8 + len + len % 2;
+        }
+        return null;
+    }
     var at: usize = 8; // PNG
     while (at + 8 <= bytes.len) {
         const len = std.mem.readInt(u32, bytes[at..][0..4], .big);
@@ -1124,7 +1133,7 @@ test "render: the RAW's metadata goes along, upright, the place only with --gps"
     try f.init("shot.dng", dng);
     defer f.deinit();
     var buf: [256]u8 = undefined;
-    for ([_][]const u8{ "m.jpg", "m.png", "m.tif" }) |name| for ([_]bool{ false, true }) |gps| {
+    for ([_][]const u8{ "m.jpg", "m.png", "m.tif", "m.webp" }) |name| for ([_]bool{ false, true }) |gps| {
         const out = try sibling(&f, &buf, name);
         var r = try runCli(if (gps) &.{ "render", f.path, "-o", out, "--gps" } else &.{ "render", f.path, "-o", out });
         defer r.deinit();
@@ -1158,7 +1167,7 @@ test "render: the RAW's metadata goes along, upright, the place only with --gps"
     };
 
     // None of it: the golden files are these.
-    for ([_][]const u8{ "n.jpg", "n.png" }) |name| {
+    for ([_][]const u8{ "n.jpg", "n.png", "n.webp" }) |name| {
         const out = try sibling(&f, &buf, name);
         var r = try runCli(&.{ "render", f.path, "-o", out, "--no-metadata" });
         defer r.deinit();

@@ -124,12 +124,19 @@ pub const Ask = enum { none, run, save_presets };
 pub const Target = union(enum) {
     path: struct { folder: []u8, name: []u8 },
     bad_field: []const u8,
-    png_cmyk,
+    /// The format holds no CMYK.
+    no_cmyk,
+    /// A side longer than the format holds.
+    too_long,
 };
 
 pub fn target(a: Allocator, r: *const Recipe, photo: Photo, settings_space: Space) Allocator.Error!Target {
     const space = r.space orelse settings_space;
-    if (r.format == .png and space == .cmyk) return .png_cmyk;
+    if (!r.format.holdsCmyk() and space == .cmyk) return .no_cmyk;
+    if (photo.sized) {
+        const size = r.pixels(photo.size);
+        if (@max(size[0], size[1]) > r.format.maxSide()) return .too_long;
+    }
     var at: usize = 0;
     const name = r.fileName(a, photo.fields, &at) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -364,13 +371,15 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
         .jpeg => 0,
         .tiff => 1,
         .png => 2,
+        .webp => 3,
     };
-    const formats = [_]Ui.Label{ .{ .data = "JPEG" }, .{ .data = "TIFF" }, .{ .data = "PNG" } };
+    const formats = [_]Ui.Label{ .{ .data = "JPEG" }, .{ .data = "TIFF" }, .{ .data = "PNG" }, .{ .data = "WebP" } };
     if (try w.segmented(ui, Id.from(id, @src(), 0), &formats, &fmt, .{ .width = .flex(1) })) {
         r.format = switch (fmt) {
             0 => .jpeg,
             1 => .tiff,
-            else => .png,
+            2 => .png,
+            else => .webp,
         };
         ui.requestFrame();
     }
@@ -380,6 +389,8 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
         try ui.open(.none, .{ .width = .flex(1) });
         if (try w.slider(ui, Id.from(id, @src(), 0), &q, .{ .min = 1, .max = 100, .default = 90, .step = 1, .precision = 0, .label = .{ .str = .export_quality } })) r.quality = @intFromFloat(std.math.clamp(@round(q), 1, 100));
         ui.close();
+    } else if (!r.format.holds16()) {
+        try w.paragraph(ui, Id.from(id, @src(), 0), .{ .str = .export_webp_hint }, dim, .{});
     } else {
         var bits: usize = if (r.bits(space) == .@"8") 0 else 1;
         const depths = [_]Ui.Label{ .{ .str = .export_bits_8 }, .{ .str = .export_bits_16 } };
@@ -423,7 +434,7 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
     try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
     try ui.textIn(.none, .{ .str = .export_name }, .{ .size = t.text_size, .color = t.text }, .{ .width = .px(label_width) });
     try text(ui, Id.from(id, @src(), 0), &win.name, &r.name);
-    try ui.textIn(.none, .{ .data = r.format.extension() }, dim, .{ .width = .px(32) });
+    try ui.textIn(.none, .{ .data = r.format.extension() }, dim, .{ .width = .px(40) });
     ui.close();
     try w.paragraph(ui, Id.from(id, @src(), 0), try ui.format(.export_name_hint, &.{}), dim, .{ .left = label_width + 8 });
     try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
@@ -459,7 +470,8 @@ pub fn window(ui: *Ui, id: Id, win: *Window, photo: Photo, area: Rect) Ui.Error!
         else
             try ui.format(.export_batch_summary, &.{ try ui.resolve(try ui.format(.export_photos_n, &.{try ui.print("{d}", .{photo.count})})), try formatWord(ui, r, space), p.name }),
         .bad_field => |f| try ui.format(.export_bad_field, &.{f}),
-        .png_cmyk => .{ .str = .export_png_cmyk },
+        .no_cmyk => try ui.format(.export_no_cmyk, &.{r.format.word()}),
+        .too_long => try ui.format(.export_too_long, &.{ r.format.word(), try ui.print("{d}", .{r.format.maxSide()}) }),
     };
     const ok = where == .path;
     try ui.textIn(.none, line, .{ .size = t.small_size, .color = if (ok) t.text_dim else t.text }, .{ .width = .fill, .clip = true });
@@ -534,6 +546,7 @@ fn formatWord(ui: *Ui, r: *const Recipe, space: Space) Ui.Error![]const u8 {
         .jpeg => ui.print("JPEG {d} · {s}", .{ r.quality, name }),
         .tiff => ui.print("TIFF {d}-bit · {s}", .{ @backingInt(r.bits(space)), name }),
         .png => ui.print("PNG {d}-bit · {s}", .{ @backingInt(r.bits(space)), name }),
+        .webp => ui.print("WebP · {s}", .{name}),
     };
 }
 

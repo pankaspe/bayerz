@@ -796,6 +796,7 @@ test "batch: options that belong to one mode, and Ctrl-C before anything starts"
         .{ .extra = &.{ "--memory-limit", "lots" }, .says = "--memory-limit is a size" },
         .{ .extra = &.{ "--set", "exposure.ev=11" }, .says = "--set exposure.ev=11: out of range" },
         .{ .extra = &.{ "--format", "jpeg", "--depth", "16" }, .says = "JPEG has 8 bits only" },
+        .{ .extra = &.{ "--format", "webp", "--depth", "16" }, .says = "WebP has 8 bits only" },
     }) |c| {
         var all: std.ArrayList([]const u8) = .empty;
         defer all.deinit(testing.allocator);

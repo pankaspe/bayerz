@@ -6,6 +6,26 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-29
+
+Export to WebP, lossless. Phase 15 begins.
+
+### Added
+- **WebP**, lossless, with a writer of our own (`codec.webp`, `codec.vp8l`): in the export window, its presets, the exports in the background, `bayerz render` (`.webp`,
+  `--format webp`, folders too) and the MCP server. The colour profile and the shooting data go along. The file is the same whatever the number of threads.
+- What a WebP cannot hold is said before writing in the window, and refused by the command line: CMYK, 16 bits, a side over 16383 pixels.
+
+### Checked
+- Whole pictures read back by libwebp 1.6, every pixel the same as our PNG's: two 20 MP photos (sRGB, Adobe RGB), one in black and white, one High Res of 80 MP.
+  `webpinfo` and `exiftool -validate` find nothing wrong.
+- On two 20 MP OM-1 photos the file is 24 and 22 % smaller than our 8-bit PNG, 7 % in black and white. Beside `cwebp -m 4` one is 1.1 % larger, the other 0.2 % smaller;
+  0.15 s against 10.3 s (`docs/benchmarks.md`).
+- Every written picture is read back by a reader of the tests, fuzzed too (short run: 4112 distinct inputs).
+
+### Known limits
+- No WebP with a quality yet (the lossy kind): the next version.
+- Not tried live in the window, nor on the laptop. For the minor's close: a long fuzz of `codec`, the baseline of the new `codec.webp_rgb8_20mp`, the Windows tests.
+
 ## [0.15.0] - 2026-12-28
 
 Phase 14 closed: the RAW files of other brands (0.14.1-0.14.17). Sony, Canon, Nikon, Fujifilm with X-Trans too, Pentax, Samsung, Leica and Ricoh

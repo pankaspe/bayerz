@@ -57,8 +57,20 @@ test "target: the file written, or why not" {
     r.name = .of("{nope}x");
     try testing.expectEqualStrings("{nope}", (try exporting.target(a, &r, photo, .srgb)).bad_field);
     r = .{ .format = .png, .space = null };
-    try testing.expectEqual(.png_cmyk, std.meta.activeTag(try exporting.target(a, &r, photo, .cmyk)));
+    try testing.expectEqual(.no_cmyk, std.meta.activeTag(try exporting.target(a, &r, photo, .cmyk)));
     try testing.expectEqual(.path, std.meta.activeTag(try exporting.target(a, &r, photo, .srgb)));
+    r.format = .webp;
+    try testing.expectEqual(.no_cmyk, std.meta.activeTag(try exporting.target(a, &r, photo, .cmyk)));
+    // Longer than a WebP can be, unless made smaller or not known.
+    r = .{ .format = .webp, .size = .full };
+    var long = photo;
+    long.size = .{ 16384, 900 };
+    try testing.expectEqual(.too_long, std.meta.activeTag(try exporting.target(a, &r, long, .srgb)));
+    long.sized = false;
+    try testing.expectEqual(.path, std.meta.activeTag(try exporting.target(a, &r, long, .srgb)));
+    long.sized = true;
+    r.size = .long_edge;
+    try testing.expectEqualStrings("_C110003.webp", (try exporting.target(a, &r, long, .srgb)).path.name);
 }
 
 const raw = @import("bz_raw");

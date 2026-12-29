@@ -899,7 +899,17 @@ unless stated; the picture is synthetic, smooth fields with edges and grain):
 | `codec.tiff_rgb16_20mp` (Deflate + predictor) | 81 ms |
 | `codec.jpeg_rgb8_20mp` (q90, 4:4:4, tables made for the image: two passes) | 21.6 ms |
 | `codec.jpeg_rgb8_20mp_1t` (same, one thread) | 110 ms |
+| `codec.webp_rgb8_20mp` (lossless; 0.15.1, 2026-12-29) | 120 ms |
 | `codec.deflate_default_16mib` (one thread, bytes like filtered rows) | 295 ms (57 MB/s) |
+
+**Lossless WebP (0.15.1, 2026-12-29)**, OM-1 photos developed by `render`, 8-bit sRGB, `zig build encode-eval -Doptimize=fast -- IN.ppm OUT --only webp,png`, median of 5,
+16 threads; libwebp 1.6's `cwebp -lossless -m 4 -q 75` run once, alone, the whole process with reading the PPM (`-mt` changed nothing); its other two sizes through ImageMagick:
+
+| Photo | Ours | libwebp, method 4 | Our PNG |
+|---|---|---|---|
+| `_C090002`, 5184 × 3888 | 21.46 MB, 145 ms (1.03 s on one thread) | 21.24 MB, 10.3 s | 28.31 MB, 155 ms |
+| `_C090023`, 3888 × 5184 | 22.40 MB, 151 ms | 22.44 MB | 28.85 MB |
+| `_C090002`, 2048 × 1536 | 4.29 MB, 95 ms | 4.30 MB | 5.14 MB |
 
 On a real photograph (`zig build encode-eval`, the OM-1 camera JPEG decoded to 20 MP, 8-bit):
 PNG default 15.44 MB in 150 ms on 16 threads (about 1.0 s on one), `best` 14.46 MB,

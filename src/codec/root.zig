@@ -22,9 +22,12 @@ pub const exif = @import("exif.zig");
 pub const png = @import("png.zig");
 /// Baseline JPEG writer.
 pub const jpeg = @import("jpeg.zig");
+/// WebP writer.
+pub const webp = @import("webp.zig");
 /// TIFF writer.
 pub const tiff = @import("tiff.zig");
 comptime {
+    _ = @import("vp8l.zig");
     _ = @import("png_filter.zig");
     _ = @import("jpeg_tables.zig");
     _ = @import("jpeg_dct.zig");

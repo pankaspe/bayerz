@@ -59,7 +59,7 @@ Da qui in poi la foto è luce, in uno spazio colore ampio e senza tetto. È la p
 | --- | --- |
 | [AgX](../modules/agx.md) | Forma l'immagine: sceglie quale luce diventa bianca e quale nera, distribuisce con dolcezza alte luci e ombre in mezzo, e dà lo stile (contrasto, saturazione). |
 | [Nitidezza](../modules/sharpen.md) | Se è accesa, dà incisione al dettaglio, solo sulla luminosità, con la sua maschera se ne ha una. |
-| Uscita | Porta l'immagine in sRGB, lo spazio colore degli schermi e del web (o, per un file, in quello scelto con `render --profile`: Display P3, Adobe RGB, ProPhoto, Rec. 2020, CMYK per la stampa o un profilo ICC) e la scrive: sullo schermo nella camera oscura, o in un file JPEG, PNG o TIFF. Qui la foto viene anche girata nel verso in cui era tenuta la fotocamera. Un'esportazione più piccola può ricevere qui la nitidezza adatta alla sua dimensione (`render --sharpen-for`). |
+| Uscita | Porta l'immagine in sRGB, lo spazio colore degli schermi e del web (o, per un file, in quello scelto con `render --profile`: Display P3, Adobe RGB, ProPhoto, Rec. 2020, CMYK per la stampa o un profilo ICC) e la scrive: sullo schermo nella camera oscura, o in un file JPEG, PNG, TIFF o WebP. Qui la foto viene anche girata nel verso in cui era tenuta la fotocamera. Un'esportazione più piccola può ricevere qui la nitidezza adatta alla sua dimensione (`render --sharpen-for`). |
 
 ## Cose utili da sapere
 

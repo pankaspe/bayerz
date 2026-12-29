@@ -11,7 +11,7 @@ bayerz [OPTIONS] COMMAND [ARGS]
 | `darkroom` | Apre le foto nella camera oscura, una finestra per svilupparle a occhio. |
 | `info` | Mostra che cosa dice di sé un file RAW. |
 | `dump` | Scrive in un file i dati del sensore di un RAW o l'anteprima che contiene. |
-| `render` | Sviluppa file RAW in PNG, TIFF o JPEG, uno o molti. |
+| `render` | Sviluppa file RAW in PNG, TIFF, JPEG o WebP, uno o molti. |
 | `preview` | Sviluppa in fretta una piccola immagine di un file RAW. |
 | `variant` | Elenca, crea, sceglie, rinomina o elimina le varianti delle modifiche di una foto. |
 | `snapshot` | Elenca, fissa, nomina o toglie istantanee delle modifiche di una foto, o ne fa una variante. |

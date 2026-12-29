@@ -160,15 +160,15 @@ pub fn longSide(r: *const Recipe, full: [2]u32) u32 {
     return @max(p[0], p[1]);
 }
 
-/// The bits a sample is written with in `space`: JPEG 8; TIFF 16; PNG 16 in a wide space,
+/// The bits a sample is written with in `space`: JPEG and WebP 8; TIFF 16; PNG 16 in a wide space,
 /// else 8; unless the recipe says.
 pub fn bits(r: *const Recipe, space: Space) codec.Raster.Depth {
-    if (r.format == .jpeg) return .@"8";
+    if (!r.format.holds16()) return .@"8";
     if (r.depth) |d| return d;
     return switch (r.format) {
         .tiff => .@"16",
         .png => if (space.wide()) .@"16" else .@"8",
-        .jpeg => unreachable,
+        .jpeg, .webp => unreachable,
     };
 }
 

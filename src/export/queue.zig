@@ -140,7 +140,7 @@ pub fn parse(gpa: Allocator, bytes: []const u8) Allocator.Error!Queue {
             var it = std.mem.splitScalar(u8, line["batch\t".len..], '\t');
             const space = std.meta.stringToEnum(Space, it.next() orelse continue) orelse continue;
             const recipe = (try presets.readRecipe(gpa, it.rest())) orelse continue;
-            if (recipe.format == .png and space == .cmyk) continue;
+            if (!recipe.format.holdsCmyk() and space == .cmyk) continue;
             // A batch with no photo is dropped once the next begins.
             if (q.batches.items.len > 0 and q.batches.items[q.batches.items.len - 1].photos.items.len == 0) {
                 var x = q.batches.pop().?;

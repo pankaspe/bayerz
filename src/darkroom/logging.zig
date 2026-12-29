@@ -184,7 +184,7 @@ pub fn extension(s: []const u8) []const u8 {
     if (dot == 0 or ext.len == 0 or ext.len > 8) return "";
     // Words before a dot are no file, unless what follows is one Bayerz reads or writes.
     if (s[dot - 1] == ' ') {
-        for ([_][]const u8{ "orf", "ori", "rw2", "raw", "arw", "cr2", "cr3", "nef", "nrw", "pef", "srw", "rwl", "raf", "dng", "jpg", "jpeg", "tif", "tiff", "png", "icc", "icm", "cube", "bz" }) |known| {
+        for ([_][]const u8{ "orf", "ori", "rw2", "raw", "arw", "cr2", "cr3", "nef", "nrw", "pef", "srw", "rwl", "raf", "dng", "jpg", "jpeg", "tif", "tiff", "png", "webp", "icc", "icm", "cube", "bz" }) |known| {
             if (std.ascii.eqlIgnoreCase(ext, known)) return s[dot..];
         }
         return "";

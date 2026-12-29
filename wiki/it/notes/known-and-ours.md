@@ -9,7 +9,7 @@ Molti programmi per i RAW si appoggiano a librerie condivise: una per leggere i 
 - i lettori dei formati RAW, e il piccolo programma isolato che apre i file;
 - lo sviluppo, sulla scheda grafica e sul processore;
 - l'interfaccia, fino alla finestra stessa;
-- la scrittura di JPEG, PNG e TIFF, e i profili colore;
+- la scrittura di JPEG, PNG, TIFF e WebP, e i profili colore;
 - l'indice della Libreria.
 
 Sotto ci sono solo il sistema operativo, la libreria C e il driver Vulkan della scheda grafica.

@@ -1482,6 +1482,7 @@ fn plainWhy(l: Language, name: []const u8) []const u8 {
         .{ "NoCalibration", .why_no_colours },
         .{ "NotMosaic", .why_not_mosaic },
         .{ "NotBayer", .why_not_bayer },
+        .{ "SideTooLong", .why_side_too_long },
     };
     for (plain) |p| if (std.mem.eql(u8, p[0], name)) return bz_ui.strings.get(l, p[1]);
     return name;

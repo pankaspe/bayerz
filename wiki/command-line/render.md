@@ -1,19 +1,19 @@
 # render
 
-Develop RAW files to PNG, TIFF or JPEG: one, or a whole folder.
+Develop RAW files to PNG, TIFF, JPEG or WebP: one, or a whole folder.
 
 ```console
 bayerz render FILE... -o OUT [OPTIONS]
 ```
 
-Develops the picture the camera meant (its crop), with the photo’s edit: white balance as shot, demosaic, camera colour to linear Rec. 2020, the edit’s modules, AgX tone mapping to the output colour space (sRGB unless `--profile` names another). Every file says which space it is in: an ICC profile embedded in TIFF and JPEG, and in PNG for spaces other than sRGB (PNG marks sRGB with its own chunk).
+Develops the picture the camera meant (its crop), with the photo’s edit: white balance as shot, demosaic, camera colour to linear Rec. 2020, the edit’s modules, AgX tone mapping to the output colour space (sRGB unless `--profile` names another). Every file says which space it is in: an ICC profile embedded in TIFF, JPEG and WebP, and in PNG for spaces other than sRGB (PNG marks sRGB with its own chunk).
 
 | Option | What it does |
 | --- | --- |
 | `-o OUT` | The file to write, or a directory (or a path ending in `/`) for several pictures. The format follows the extension: `.png`, `.tif`/`.tiff`, `.jpg`/`.jpeg`. |
 | `--format png\|tiff\|jpeg` | The format, when the extension should not decide it. |
-| `--depth 8\|16` | Bits per channel: 16 by default for TIFF, and for PNG in `prophoto` or `rec2020`; 8 otherwise. JPEG is always 8 (in those wide spaces a note says it may band). |
-| `--quality 1-100` | JPEG quality, 90 by default. |
+| `--depth 8\|16` | Bits per channel: 16 by default for TIFF, and for PNG in `prophoto` or `rec2020`; 8 otherwise. JPEG and WebP are always 8 (in those wide spaces a note says it may band). |
+| `--quality 1-100` | JPEG quality, 90 by default. WebP is written lossless and has none. |
 | `--profile NAME\|FILE` | The colour space written, sRGB by default: `srgb`, `display-p3`, `adobe-rgb` (compatible with Adobe RGB (1998)), `prophoto` (ROMM RGB) or `rec2020`, each with Bayerz’s own profile embedded; `cmyk` (a generic coated press, TIFF or JPEG); or an ICC profile file, embedded as it is: an RGB space made of a matrix and curves (most display and working-space profiles), or an RGB or CMYK profile made of lookup tables (a print shop’s). See [Output colour spaces](#output-colour-spaces). |
 | `--export-preset NAME` | Size, format, quality, bits, colour space, sharpening and metadata from an export preset, as the darkroom’s [export window](../darkroom/export.md) has them: `web`, `instagram`, `full`, `print`, or one saved in the window (by its name). An option given beside it wins, and `-o`’s extension wins over the preset’s format. Where the window would use Settings’ colour profile, sRGB is used unless `--profile` says otherwise. |
 | `--gps` | Keeps where the photo was taken (its GPS position), left out by default. See [Metadata](#metadata). |
@@ -66,7 +66,7 @@ The built-in profiles are Bayerz’s own (ICC version 4, free to use). A profile
 
 `--profile cmyk` writes CMYK for a generic coated offset press: Bayerz’s own model, its paper and inks at the aims of ISO 12647-2 for coated paper, at most 300 % of ink, grey replaced by black as a medium GCR does. It is a sensible default when a print shop asks for “CMYK” without a profile; when it gives you its own profile, use that file instead (`--profile shop.icc`): the picture then goes through that profile. Either way:
 
-- only TIFF (8 or 16 bits) and JPEG hold CMYK; PNG is refused;
+- only TIFF (8 or 16 bits) and JPEG hold CMYK; PNG and WebP are refused;
 - the picture goes through the profile’s **perceptual** table with **black point compensation**: the photo’s deepest black lands on the darkest the press prints, and colours the press cannot print are moved toward the nearest it can, keeping their hue;
 - the profile is embedded (about 0.5 MB for Bayerz’s own), so the print shop and other programs read the file right;
 - the darkroom still shows sRGB: what the print will look like (paper white, lighter blacks) is not previewed yet.
@@ -75,7 +75,7 @@ Bayerz’s generic profile is not FOGRA39 and does not claim to match it; it is 
 
 ## Metadata
 
-What the RAW says about itself goes into the picture written: camera, serial number, owner (artist and copyright, when the camera has them), lens, date taken, exposure time, aperture, ISO, exposure bias, focal length, program, metering, flash and white balance. The software is written as `Bayerz` and its version, the orientation as upright (the picture is already turned), and the colour space as sRGB or, for any other profile, uncalibrated (the embedded profile says the rest). JPEG carries it in an EXIF segment, PNG in an `eXIf` chunk, TIFF in its own tags.
+What the RAW says about itself goes into the picture written: camera, serial number, owner (artist and copyright, when the camera has them), lens, date taken, exposure time, aperture, ISO, exposure bias, focal length, program, metering, flash and white balance. The software is written as `Bayerz` and its version, the orientation as upright (the picture is already turned), and the colour space as sRGB or, for any other profile, uncalibrated (the embedded profile says the rest). JPEG carries it in an EXIF segment, PNG in an `eXIf` chunk, WebP in an `EXIF` one, TIFF in its own tags.
 
 Where the photo was taken is left out unless `--gps` is given: a photo shared with its position tells where you were. `--no-metadata` writes nothing of this at all.
 

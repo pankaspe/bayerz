@@ -61,11 +61,11 @@ Bayerz non cerca mai aggiornamenti da solo. Un aggiornamento viene controllato e
 Bayerz si può sempre compilare dal codice sorgente. Serve una cosa sola: il compilatore Zig, esattamente nella versione 0.17.1, da `ziglang.org/download`. Nessun'altra libreria, nessun altro compilatore.
 
 ```console
-git clone --branch v0.15.0 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.15.1 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast       # circa 3 minuti la prima volta
 ./zig-out/bin/bayerz version
-bayerz 0.15.0
+bayerz 0.15.1
 ```
 
 > [!NOTE]

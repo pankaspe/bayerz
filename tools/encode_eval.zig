@@ -2,7 +2,7 @@
 //! with each encoder to OUTDIR, and prints the size and the median time of several runs.
 //! The files are there to be opened with other tools.
 //!
-//! Usage: encode-eval IN.ppm OUTDIR [--reps N] [--only png,tiff,jpeg] [--threads N] [--quality Q]
+//! Usage: encode-eval IN.ppm OUTDIR [--reps N] [--only png,tiff,jpeg,webp] [--threads N] [--quality Q]
 
 const std = @import("std");
 const core = @import("bz_core");
@@ -23,11 +23,11 @@ pub fn main(init: std.process.Init) !u8 {
     const out = &stdout.interface;
     defer out.flush() catch {};
     if (args.len < 3) {
-        try out.writeAll("Usage: encode-eval IN.ppm OUTDIR [--reps N] [--only png,tiff,jpeg] [--threads N] [--quality Q]\n");
+        try out.writeAll("Usage: encode-eval IN.ppm OUTDIR [--reps N] [--only png,tiff,jpeg,webp] [--threads N] [--quality Q]\n");
         return 2;
     }
     var reps: usize = 5;
-    var only: []const u8 = "png,tiff,jpeg";
+    var only: []const u8 = "png,tiff,jpeg,webp";
     threads = null;
     var k: usize = 3;
     while (k + 1 < args.len) : (k += 2) {
@@ -55,6 +55,7 @@ pub fn main(init: std.process.Init) !u8 {
             .{ "jpeg", "jpg", Cases.jpeg },
             .{ "jpeg-std", "jpg", Cases.jpegStandard },
             .{ "jpeg-420", "jpg", Cases.jpeg420 },
+            .{ "webp", "webp", Cases.webp },
             .{ "tiff", "tif", Cases.tiff },
             .{ "tiff-raw", "tif", Cases.tiffRaw },
         }) |entry| {
@@ -84,6 +85,9 @@ const Cases = struct {
     }
     fn jpeg420(gpa: std.mem.Allocator, io: std.Io, w: *std.Io.Writer, r: Raster) anyerror!void {
         try codec.jpeg.encode(gpa, io, w, r, .{ .quality = quality, .subsampling = .@"4:2:0", .threads = threads });
+    }
+    fn webp(gpa: std.mem.Allocator, io: std.Io, w: *std.Io.Writer, r: Raster) anyerror!void {
+        try codec.webp.encode(gpa, io, w, r, .{ .threads = threads });
     }
     fn tiff(gpa: std.mem.Allocator, io: std.Io, w: *std.Io.Writer, r: Raster) anyerror!void {
         try codec.tiff.encode(gpa, io, w, r, .{ .threads = threads });

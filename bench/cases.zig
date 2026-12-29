@@ -17,7 +17,7 @@ const bz_ui = @import("bz_ui");
 const bench_options = @import("bench_options");
 
 /// All cases, in report order.
-pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, CaptureBlur, Unsharp, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu, UiFrame, UiWidgets, UiShell, UiScopes };
+pub const all = .{ Copy64MiB, ScaleRgbaF32, ScaleRgbaF32Parallel, MatrixLog, MatrixLogParallel, MatrixFastLog, MatrixSrgb, MatrixSrgbParallel, PrepareNormalize, PrepareNormalizeOne, PrepareNormalizeFresh, WhiteBalanceMosaic, HighlightsSurvey, HighlightsApply, WhiteAuto, DemosaicRcd, DemosaicRcdOne, DemosaicBilinear, Superpixel, InputColor, MaskRange, MaskFeather, MaskBlur, MaskShapes, Sharpen, CaptureBlur, Unsharp, Agx, AgxParallel, AgxLook, BitsMsb12, HuffmanDiff, TiffWalk, Om1Metadata, OrfDecompress, DngLjpeg, Om1LoadFile, Om1Pool, DeflateDefault, PngRgb16, PngRgb8, TiffRgb16, JpegRgb8, JpegRgb8One, WebpRgb8, GpuUpload, GpuDownload, GpuExposure, DevelopCpu, DevelopGpu, AnalysisTones, AnalysisCompare, FontRaster, FontLayout, RenderUiCpu, UiFrame, UiWidgets, UiShell, UiScopes };
 
 /// The image size of the per-pixel cases: an OM-1 sensor (20 MP).
 const width = 5184;
@@ -999,6 +999,12 @@ fn jpegOneThread(gpa: Allocator, io: std.Io, w: *std.Io.Writer, r: codec.Raster)
     try codec.jpeg.encode(gpa, io, w, r, .{ .threads = 1 });
 }
 
+fn webpDefault(gpa: Allocator, io: std.Io, w: *std.Io.Writer, r: codec.Raster) anyerror!void {
+    try codec.webp.encode(gpa, io, w, r, .{});
+}
+
+/// WebP, lossless, all CPUs.
+pub const WebpRgb8 = Encode("codec.webp_rgb8_20mp", .@"8", webpDefault);
 /// PNG, 16-bit RGB, default level, all CPUs: filtering, compression and checksums.
 pub const PngRgb16 = Encode("codec.png_rgb16_20mp", .@"16", pngDefault);
 /// The same for 8 bits.

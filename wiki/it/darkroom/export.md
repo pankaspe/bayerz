@@ -1,6 +1,6 @@
 # Esportare una foto
 
-La finestra di esportazione scrive la foto mostrata come JPEG, TIFF o PNG: dimensione, file, profilo colore, nitidezza, metadati, nome e cartella, con dei preset per i casi più comuni.
+La finestra di esportazione scrive la foto mostrata come JPEG, TIFF, PNG o WebP: dimensione, file, profilo colore, nitidezza, metadati, nome e cartella, con dei preset per i casi più comuni.
 
 Si apre con `Ctrl+E`, o con **Esporta…** nel menu a ingranaggio. Sta sopra la camera oscura; `Esc`, **Annulla** o un clic fuori la chiudono. **Esporta** la chiude e la foto viene scritta in secondo piano: la barra sotto la foto dice che la sta esportando, poi che cosa è stato scritto (dimensioni e peso) o perché non è stato possibile. Intanto puoi continuare a modificare; l'esportazione usa le modifiche com'erano quando hai premuto il pulsante.
 
@@ -28,7 +28,7 @@ Una foto non viene mai ingrandita. La dimensione si ottiene facendo la media dei
 
 ## File e profilo colore
 
-Il JPEG ha una **Qualità** (90 va bene quasi sempre); TIFF e PNG hanno **8 bit** o **16 bit** (il TIFF è a 16 bit se non scegli, il PNG a 16 in ProPhoto e Rec. 2020). Il **Profilo colore** è lo spazio in cui viene scritta l'immagine, con il suo profilo incluso: la prima scelta è quella indicata nelle Impostazioni ([Impostazioni](settings.md)), poi sRGB (per gli schermi e il web), Display P3, Adobe RGB (1998), ProPhoto RGB, Rec. 2020 e CMYK per la stampa tipografica su carta patinata (solo TIFF o JPEG: il PNG non contiene CMYK). La pagina [render](../command-line/render.md#output-colour-spaces) della riga di comando dice di più su ognuno.
+Il JPEG ha una **Qualità** (90 va bene quasi sempre); TIFF e PNG hanno **8 bit** o **16 bit** (il TIFF è a 16 bit se non scegli, il PNG a 16 in ProPhoto e Rec. 2020). Il WebP è **senza perdita**, sempre a 8 bit: gli stessi pixel di un PNG a 8 bit in un file più piccolo (circa un quarto in meno sulle nostre foto OM-1 a colori), fino a 16383 pixel per lato. Il **Profilo colore** è lo spazio in cui viene scritta l'immagine, con il suo profilo incluso: la prima scelta è quella indicata nelle Impostazioni ([Impostazioni](settings.md)), poi sRGB (per gli schermi e il web), Display P3, Adobe RGB (1998), ProPhoto RGB, Rec. 2020 e CMYK per la stampa tipografica su carta patinata (solo TIFF o JPEG: PNG e WebP non contengono CMYK). La pagina [render](../command-line/render.md#output-colour-spaces) della riga di comando dice di più su ognuno.
 
 ## Metadati
 

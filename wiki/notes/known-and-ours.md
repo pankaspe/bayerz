@@ -11,7 +11,7 @@ manage colour. Bayerz has none of them. These parts are all in its own code:
 - the readers of the RAW formats, and the small locked-down program that opens the files;
 - the development, on the graphics card and on the processor;
 - the interface, down to the window itself;
-- the JPEG, PNG and TIFF writers, and the colour profiles;
+- the JPEG, PNG, TIFF and WebP writers, and the colour profiles;
 - the Library's index.
 
 Under it there are only the operating system, the C library and the graphics card's Vulkan driver.

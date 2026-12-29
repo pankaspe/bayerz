@@ -1,6 +1,6 @@
 # Exporting a photo
 
-The export window writes the photo shown as a JPEG, TIFF or PNG: its size, file, colour profile, sharpening, metadata, name and folder, with presets for the usual cases.
+The export window writes the photo shown as a JPEG, TIFF, PNG or WebP: its size, file, colour profile, sharpening, metadata, name and folder, with presets for the usual cases.
 
 Open it with `Ctrl+E`, or **Export…** in the gear menu. It lies over the darkroom; `Esc`, **Cancel** or a click outside put it away. **Export** closes it and the photo is written in the background: the bar under the photo says "Exporting…", then what was written (size and weight) or why it could not be. You can go on editing meanwhile; the export uses the edit as it was when you pressed the button.
 
@@ -28,7 +28,7 @@ A photo is never made larger than it is. The size is reached by averaging the pi
 
 ## File and colour profile
 
-JPEG has a **Quality** (90 is a good default); TIFF and PNG have **8 bits** or **16 bits** (TIFF is 16 bits unless you choose, PNG 16 in ProPhoto and Rec. 2020). The **Colour profile** is the space the picture is written in, its profile embedded: the first choice is the one Settings names ([Settings](settings.md)), then sRGB (for screens and the web), Display P3, Adobe RGB (1998), ProPhoto RGB, Rec. 2020 and CMYK for a coated press (TIFF or JPEG only: PNG holds no CMYK). The command line’s [render](../command-line/render.md#output-colour-spaces) says more on each.
+JPEG has a **Quality** (90 is a good default); TIFF and PNG have **8 bits** or **16 bits** (TIFF is 16 bits unless you choose, PNG 16 in ProPhoto and Rec. 2020). WebP is **lossless**, always 8 bits: the same pixels as an 8-bit PNG in a smaller file (about a quarter smaller on our OM-1 photos in colour), up to 16383 pixels a side. The **Colour profile** is the space the picture is written in, its profile embedded: the first choice is the one Settings names ([Settings](settings.md)), then sRGB (for screens and the web), Display P3, Adobe RGB (1998), ProPhoto RGB, Rec. 2020 and CMYK for a coated press (TIFF or JPEG only: PNG and WebP hold no CMYK). The command line’s [render](../command-line/render.md#output-colour-spaces) says more on each.
 
 ## Metadata
 
