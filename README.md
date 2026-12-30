@@ -20,6 +20,12 @@
 </p>
 
 <p align="center">
+  <a href="https://bayerz.app"><img alt="Website" src="https://img.shields.io/badge/Website-bayerz.app-f7a41d?style=for-the-badge"></a>
+  <a href="https://bayerz.app/wiki"><img alt="Wiki" src="https://img.shields.io/badge/Wiki-how_it_works-3a3a3a?style=for-the-badge"></a>
+  <a href="https://bayerz.app/news"><img alt="News" src="https://img.shields.io/badge/News-what_is_happening-3a3a3a?style=for-the-badge"></a>
+</p>
+
+<p align="center">
   <img alt="The darkroom in Italian, before and after side by side: a small mountain shelter clad in grey metal, leaning beside a lake that mirrors it, under a blue sky; the after has a deeper sky and warmer grass. On the right the histogram and the layer stack, a colour grading layer open on its three wheels, other layers with their masks below it, then the modules every photo needs; below the photo the shooting data and a filmstrip with stars" src="assets/darkroom.jpg" width="100%">
 </p>
 

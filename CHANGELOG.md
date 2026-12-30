@@ -12,6 +12,7 @@ Review of the code since 0.15.0.
 - Forms for GitHub issues (a camera, a system, anything else) and a **Community testing** section in the README.
 
 ### Changed
+- The README has buttons to the website, the wiki and the news.
 - The README is shorter and easier to read: the brands read instead of every model (those are in the wiki), what each part of the program is for, how to help.
 
 ### Fixed
