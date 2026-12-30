@@ -133,3 +133,8 @@ by hand. If all went well, we would like to hear that too.
 
 [AGPL-3.0-or-later](LICENSE). The interface's font, IBM Plex Sans, is under the SIL Open Font
 License 1.1; its text follows the AGPL in the same file.
+
+## Credits
+
+Bayerz is designed, tried and reviewed by a photographer who also programs. Claude, the AI by Anthropic,
+works as co-pilot on the code, the maths and the tests.
