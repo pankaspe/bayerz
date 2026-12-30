@@ -21,9 +21,9 @@ A folder's menu has **Open folder**, **Show in the file manager**, **Copy path**
 **Move to the trash** (see [Folders](folders.md#folders)). The empty space has **New folder…**.
 
 Whatever you do to a photo, its **edit goes with it**: the sidecar (`NAME.ORF.bz`) is renamed,
-copied, moved or deleted together with the photo, so an edit never loses its photo. Nothing
-else goes with it: a camera JPEG of the same name, or an `.xmp` of another program, stays a
-file of its own. A photo open in a tab is closed first (but for a copy).
+copied, moved or deleted together with the photo, so an edit never loses its photo. The
+[JPEG of the same shot](overview.md#a-raw-and-its-jpeg) goes with its RAW too: renamed, copied or moved, both go or
+neither does. Nothing else goes with it: an `.xmp` of another program stays a file of its own. A photo open in a tab is closed first (but for a copy).
 
 **Renaming.** `F2` asks for the new name; the extension stays as it is (typing it again does no
 harm). A name already taken in the folder is refused, and nothing changes.
@@ -47,4 +47,4 @@ trash; one on an external disk to that disk's own trash (`.Trash-1000` at its to
 managers do. A disk that cannot hold a trash says so, and the photo stays.
 
 **Deleting permanently.** `Shift+Delete` asks first (`Cancel` is chosen, so `Enter` keeps the
-photos), then deletes the photos and their edits for good.
+photos), then deletes the photos and their edits for good. When JPEGs of the same shots go too, it says how many.

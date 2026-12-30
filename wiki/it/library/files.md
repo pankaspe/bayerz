@@ -22,8 +22,8 @@ Il menu di una cartella ha **Apri cartella**, **Mostra nel gestore file**, **Cop
 
 Qualunque cosa tu faccia a una foto, **le sue modifiche la seguono**: il file delle modifiche
 (`NAME.ORF.bz`) viene rinominato, copiato, spostato o eliminato insieme alla foto, così le modifiche non
-perdono mai la loro foto. Nient'altro la segue: un JPEG della fotocamera con lo stesso nome, o un `.xmp`
-di un altro programma, resta un file a sé. Una foto aperta in una scheda viene prima chiusa (tranne per una copia).
+perdono mai la loro foto. Anche il [JPEG dello stesso scatto](overview.md#a-raw-and-its-jpeg) segue il suo RAW: se lo
+rinomini, copi o sposti, vanno entrambi o nessuno dei due. Nient'altro la segue: un `.xmp` di un altro programma resta un file a sé. Una foto aperta in una scheda viene prima chiusa (tranne per una copia).
 
 **Rinominare.** `F2` chiede il nuovo nome; l'estensione resta com'è (riscriverla non fa danni). Un nome
 già usato nella cartella viene rifiutato, e non cambia niente.
@@ -47,4 +47,4 @@ Cestino personale; una su un disco esterno va nel Cestino di quel disco (`.Trash
 principale), come fanno i gestori file. Se un disco non può avere un Cestino viene detto, e la foto resta.
 
 **Eliminare definitivamente.** `Maiusc+Canc` prima chiede (è già scelto `Annulla`, così `Invio` tiene le
-foto), poi elimina per sempre le foto e le loro modifiche.
+foto), poi elimina per sempre le foto e le loro modifiche. Se se ne vanno anche i JPEG degli stessi scatti, dice quanti.

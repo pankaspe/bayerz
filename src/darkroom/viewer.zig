@@ -118,6 +118,8 @@ pub const Photo = struct {
     name: []const u8,
     rating: Rating = .none,
     marked: bool = false,
+    /// A RAW with the JPEG of its shot.
+    jpeg: bool = false,
     shot: shot.Shot = .{},
     /// Seconds by the camera's clock.
     taken: ?i64 = null,
@@ -863,6 +865,7 @@ fn cell(v: *Viewer, ui: *Ui, id: Id, th: *Thumbnails, o: Options, index: usize, 
             try ui.open(.none, .{ .width = .fill, .direction = .row, .align_y = .center, .gap = 6 });
             try ui.textIn(.none, .{ .data = ph.name }, .{ .size = t.text_size, .weight = if (index == focus) .semibold else .regular, .color = t.text }, .{ .width = .fill, .clip = true });
             if (grid.pictureFormat(ph.name)) |f| try grid.formatTag(ui, f);
+            if (ph.jpeg) try grid.jpegTag(ui, Id.from(pid, @src(), 0));
             if (making) try ui.text(.none, .{ .str = .viewer_making_full }, .{ .size = t.small_size, .color = t.text_dim });
             try ui.open(.none, .{ .direction = .row, .gap = grid.Stars.spacing, .align_y = .center });
             if (try grid.starRow(ui, Id.from(pid, @src(), 0), ph.rating, t.text_dim)) |given| if (!o.offline) {
@@ -911,6 +914,7 @@ fn hud(v: *Viewer, ui: *Ui, id: Id, ph: Photo, offline: bool) Ui.Error!?Action {
     try ui.text(.none, .{ .data = ph.name }, .{ .size = t.text_size, .weight = .semibold, .color = t.text });
     const format = grid.pictureFormat(ph.name);
     if (format) |f| try grid.formatTag(ui, f);
+    if (ph.jpeg) try grid.jpegTag(ui, Id.from(id, @src(), 0));
     if (ph.taken) |secs| {
         const day = @divFloor(secs, std.time.s_per_day);
         const date = try ui.resolve(try days.date(ui, day, true));

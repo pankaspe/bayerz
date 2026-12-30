@@ -13,6 +13,7 @@ const Allocator = std.mem.Allocator;
 const Writer = std.Io.Writer;
 const raw = @import("bz_raw");
 const modes = raw.modes;
+const pairs = @import("pairs.zig");
 const Index = @This();
 
 gpa: Allocator,
@@ -27,6 +28,11 @@ string_ids: std.StringHashMapUnmanaged(u32) = .empty,
 by_path: std.HashMapUnmanaged(Key, u32, KeyContext, 80) = .empty,
 /// Grows with every change: views made from the index know when they are old.
 generation: u64 = 0,
+/// The photos that are the JPEG of a RAW (`pairUp`), not counted by themselves.
+follower: std.bit_set.Dynamic = .{},
+followers: usize = 0,
+/// The generation `follower` was made for, plus one.
+paired_of: u64 = 0,
 
 pub const magic = "BZIX";
 pub const version: u32 = 3;
@@ -152,6 +158,7 @@ pub fn deinit(x: *Index) void {
     x.string_ids.deinit(x.gpa);
     x.by_path.deinit(x.gpa);
     x.arena.deinit();
+    x.follower.deinit(x.gpa);
     x.* = undefined;
 }
 
@@ -252,6 +259,37 @@ pub fn removePlace(x: *Index, place: u16) void {
 /// The photo at `path` in `place`, if indexed.
 pub fn find(x: *const Index, place: u16, path: []const u8) ?u32 {
     return x.by_path.get(.{ .place = place, .path = path });
+}
+
+/// Finds the JPEGs that go with a RAW again, when the index changed since.
+pub fn pairUp(x: *Index) Allocator.Error!void {
+    if (x.paired_of == x.generation +% 1) return;
+    const n = x.photos.items.len;
+    const files = try x.gpa.alloc(pairs.File, n);
+    defer x.gpa.free(files);
+    for (files, x.photos.items) |*f, p| f.* = .{ .path = p.path, .place = p.place, .taken = if (p.taken == no_time) null else p.taken };
+    const jpeg = try x.gpa.alloc(?u32, n);
+    defer x.gpa.free(jpeg);
+    try pairs.find(x.gpa, files, jpeg);
+    try x.follower.resize(x.gpa, n, false);
+    x.follower.unsetAll();
+    x.followers = 0;
+    for (jpeg) |j| if (j) |k| {
+        x.follower.set(k);
+        x.followers += 1;
+    };
+    x.paired_of = x.generation +% 1;
+}
+
+/// Whether photo `i` is the JPEG of a RAW, as `pairUp` last found (none when the index changed
+/// since).
+pub fn isFollower(x: *const Index, i: usize) bool {
+    return x.paired_of == x.generation +% 1 and x.follower.isSet(i);
+}
+
+/// The photos, a RAW and its JPEG one.
+pub fn photoCount(x: *const Index) usize {
+    return x.photos.items.len - if (x.paired_of == x.generation +% 1) x.followers else 0;
 }
 
 /// Records `photo` (its path copied), replacing the one at the same path.

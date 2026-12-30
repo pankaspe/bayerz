@@ -39,6 +39,8 @@ pub const Task = struct {
     kind: Kind,
     /// Absolute, owned.
     paths: []const []const u8,
+    /// The JPEG that goes with each, by its name in the same folder (owned).
+    jpegs: []const ?[]const u8,
     /// Where to copy or move to (absolute, owned).
     folder: ?[]const u8 = null,
     /// The trashes (its `home` owned).
@@ -50,8 +52,9 @@ pub const Task = struct {
     /// The first failure's reason.
     first_error: ?anyerror = null,
 
-    /// A task for `paths` (copied).
-    pub fn init(gpa: Allocator, io: std.Io, kind: Kind, paths: []const []const u8, folder: ?[]const u8, trash: ?files.Trash, date: files.Date) Allocator.Error!Task {
+    /// A task for `paths` and the JPEGs that go with them (`jpegs`: one each, or empty for none;
+    /// copied).
+    pub fn init(gpa: Allocator, io: std.Io, kind: Kind, paths: []const []const u8, jpegs: []const ?[]const u8, folder: ?[]const u8, trash: ?files.Trash, date: files.Date) Allocator.Error!Task {
         const shared = try gpa.create(Shared);
         errdefer gpa.destroy(shared);
         shared.* = .{};
@@ -65,6 +68,13 @@ pub const Task = struct {
             owned[made] = try gpa.dupe(u8, p);
             made += 1;
         }
+        std.debug.assert(jpegs.len == 0 or jpegs.len == paths.len);
+        const with = try gpa.alloc(?[]const u8, paths.len);
+        @memset(with, null);
+        errdefer freeNames(gpa, with);
+        for (jpegs, with[0..jpegs.len]) |j, *o| if (j) |name| {
+            o.* = try gpa.dupe(u8, name);
+        };
         const to = if (folder) |f| try gpa.dupe(u8, f) else null;
         errdefer if (to) |f| gpa.free(f);
         var t = if (trash) |x| x else files.Trash{ .home = "", .uid = 0 };
@@ -72,10 +82,16 @@ pub const Task = struct {
         errdefer gpa.free(t.home);
         const results = try gpa.alloc(Result, paths.len);
         @memset(results, .left);
-        return .{ .gpa = gpa, .io = io, .kind = kind, .paths = owned, .folder = to, .trash = t, .date = date, .shared = shared, .results = results };
+        return .{ .gpa = gpa, .io = io, .kind = kind, .paths = owned, .jpegs = with, .folder = to, .trash = t, .date = date, .shared = shared, .results = results };
+    }
+
+    fn freeNames(gpa: Allocator, names: []const ?[]const u8) void {
+        for (names) |n| if (n) |x| gpa.free(x);
+        gpa.free(names);
     }
 
     pub fn deinit(t: *Task) void {
+        freeNames(t.gpa, t.jpegs);
         for (t.paths) |p| t.gpa.free(p);
         t.gpa.free(t.paths);
         if (t.folder) |f| t.gpa.free(f);
@@ -86,9 +102,9 @@ pub const Task = struct {
     }
 
     pub fn run(t: *Task) void {
-        for (t.paths, t.results) |p, *r| {
+        for (t.paths, t.jpegs, t.results) |p, j, *r| {
             if (t.shared.stop.load(.acquire)) break;
-            r.* = t.one(p) catch |err| blk: {
+            r.* = t.one(p, j) catch |err| blk: {
                 if (!@import("builtin").is_test) std.log.warn("{s}: {t} failed ({t})", .{ p, t.kind, err });
                 if (t.first_error == null) t.first_error = err;
                 break :blk .failed;
@@ -98,12 +114,29 @@ pub const Task = struct {
         }
     }
 
-    fn one(t: *Task, path: []const u8) !Result {
-        return switch (t.kind) {
-            .copy, .move => switch (try files.transfer(t.io, path, t.folder.?, if (t.kind == .copy) .copy else .move)) {
+    /// The photo at `path`, and its JPEG with it.
+    fn one(t: *Task, path: []const u8, jpeg: ?[]const u8) !Result {
+        if (t.kind == .copy or t.kind == .move) {
+            const mode: files.Mode = if (t.kind == .copy) .copy else .move;
+            return switch (try if (jpeg) |j| files.transferPair(t.io, path, j, t.folder.?, mode) else files.transfer(t.io, path, t.folder.?, mode)) {
                 .done => .done,
                 .exists => .exists,
-            },
+            };
+        }
+        // The RAW first: were it to stay, its JPEG stays too.
+        const r = try t.away(path);
+        if (jpeg) |j| {
+            const with = try std.fs.path.join(t.gpa, &.{ std.fs.path.dirname(path) orelse "/", j });
+            defer t.gpa.free(with);
+            _ = try t.away(with);
+        }
+        return r;
+    }
+
+    /// The file at `path` to the trash, or deleted.
+    fn away(t: *Task, path: []const u8) !Result {
+        return switch (t.kind) {
+            .copy, .move => unreachable,
             .trash => blk: {
                 try files.toTrash(t.gpa, t.io, t.trash, path, t.date);
                 break :blk .done;

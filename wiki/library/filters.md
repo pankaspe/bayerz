@@ -13,7 +13,7 @@ choice again to let it go. Every word reads at a contrast of at least 4.5:1 in e
 
 | Group | Choices |
 |---|---|
-| **Type** | **RAW**, **JPG**, **Others** (PNG, TIFF, WebP) or **All**. The row is there only when the photos are not all of one kind. |
+| **Type** | **RAW**, **JPG**, **Others** (PNG, TIFF, WebP) or **All**. The row is there only when the photos are not all of one kind. A RAW with its JPEG is of both. |
 | **Stars** | **Any**, then five stars: click the third and only the photos with three stars show (again: any). **and more** beside them shows that many stars or more. The small number after the stars counts the photos of the star under the pointer, or of the one chosen. Then **Not rejected** and **Rejected**, **Edited** and **Not edited**. |
 | **Mode** | The camera's modes: **Single** (none), **High Res**, **Live ND**, **HDR**, **Focus stack**, **Bracket**, **Burst** (and **Other** when there are some: live composite, live time, multiple exposure). Several at once show any of them. |
 | **Camera**, **Lens** | The most common first, each camera by its model (its full name in the tooltip); the others behind **+N**, in a list. |

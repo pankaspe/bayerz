@@ -33,7 +33,7 @@ test "photos copied to a folder: done, already there, failed, counted" {
         try std.fs.path.join(a, &.{ root, "from", "b.ORF" }),
         try std.fs.path.join(a, &.{ root, "from", "missing.ORF" }),
     };
-    var t = try filing.Task.init(gpa, io, .copy, &paths, try std.fs.path.join(a, &.{ root, "to" }), null, date);
+    var t = try filing.Task.init(gpa, io, .copy, &paths, &.{}, try std.fs.path.join(a, &.{ root, "to" }), null, date);
     defer t.deinit();
     t.run();
     try testing.expectEqual(@as(u32, 3), t.progress());
@@ -58,7 +58,7 @@ test "stopped when asked: the photos after are left" {
     defer arena.deinit();
     const a = arena.allocator();
     const paths = [_][]const u8{ try std.fs.path.join(a, &.{ root, "a.ORF" }), try std.fs.path.join(a, &.{ root, "b.ORF" }) };
-    var t = try filing.Task.init(gpa, io, .delete, &paths, null, null, date);
+    var t = try filing.Task.init(gpa, io, .delete, &paths, &.{}, null, null, date);
     defer t.deinit();
     t.stopSoon();
     t.run();
@@ -78,7 +78,7 @@ test "photos to the trash and deleted for good" {
     defer arena.deinit();
     const a = arena.allocator();
     const trashed = [_][]const u8{try std.fs.path.join(a, &.{ root, "a.ORF" })};
-    var t = try filing.Task.init(gpa, io, .trash, &trashed, null, .{ .home = try std.fs.path.join(a, &.{ root, "Trash" }), .uid = std.os.linux.getuid() }, date);
+    var t = try filing.Task.init(gpa, io, .trash, &trashed, &.{}, null, .{ .home = try std.fs.path.join(a, &.{ root, "Trash" }), .uid = std.os.linux.getuid() }, date);
     defer t.deinit();
     t.run();
     try testing.expectEqual(@as(u32, 1), t.report().done);
@@ -86,7 +86,7 @@ test "photos to the trash and deleted for good" {
     try d.access(io, "Trash/info/a.ORF.trashinfo", .{});
 
     const deleted = [_][]const u8{try std.fs.path.join(a, &.{ root, "b.ORF" })};
-    var u = try filing.Task.init(gpa, io, .delete, &deleted, null, null, date);
+    var u = try filing.Task.init(gpa, io, .delete, &deleted, &.{}, null, null, date);
     defer u.deinit();
     u.run();
     try testing.expectEqual(@as(u32, 1), u.report().done);
@@ -94,7 +94,7 @@ test "photos to the trash and deleted for good" {
 }
 
 fn makeTask(alloc: std.mem.Allocator) !void {
-    var t = try filing.Task.init(alloc, io, .copy, &.{ "/a/b.ORF", "/a/c.ORF" }, "/x", .{ .home = "/h/Trash", .uid = 1 }, date);
+    var t = try filing.Task.init(alloc, io, .copy, &.{ "/a/b.ORF", "/a/c.ORF" }, &.{ "b.JPG", null }, "/x", .{ .home = "/h/Trash", .uid = 1 }, date);
     t.deinit();
 }
 
@@ -138,4 +138,31 @@ test "what the user is told once done" {
     try testing.expectEqualStrings("WeirdError", filing.why(.english, error.WeirdError));
     try testing.expectEqualStrings("Copia in Backup riuscita: 3 foto", try filing.reportText(a, .italian, .copy, .{ .done = 3 }, "Backup"));
     try testing.expectEqualStrings("Non riuscito (il disco è pieno): 1 foto", try filing.reportText(a, .italian, .move, .{ .failed = 1, .first_error = error.NoSpaceLeft }, ""));
+}
+
+test "a RAW's JPEG goes with it: moved, then to the trash, then deleted; one photo told" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    try d.createDirPath(io, "to");
+    for ([_][]const u8{ "a.ORF", "a.JPG", "b.ORF", "b.JPG", "c.ORF", "c.JPG" }) |n| try write(d, n, n);
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const root = try d.realPathFileAlloc(io, ".", a);
+    const trash: @import("bz_library").files.Trash = .{ .home = try std.fs.path.join(a, &.{ root, "Trash" }), .uid = std.os.linux.getuid() };
+    for ([_]filing.Kind{ .move, .trash, .delete }, [_][]const u8{ "a", "b", "c" }) |kind, stem| {
+        const path = try std.fmt.allocPrint(a, "{s}/{s}.ORF", .{ root, stem });
+        const jpeg = try std.fmt.allocPrint(a, "{s}.JPG", .{stem});
+        var t = try filing.Task.init(gpa, io, kind, &.{path}, &.{jpeg}, if (kind == .move) try std.fs.path.join(a, &.{ root, "to" }) else null, trash, date);
+        defer t.deinit();
+        t.run();
+        try testing.expectEqual(@as(u32, 1), t.report().done);
+        try testing.expectError(error.FileNotFound, d.statFile(io, jpeg, .{}));
+        try testing.expectError(error.FileNotFound, d.statFile(io, std.fs.path.basename(path), .{}));
+    }
+    try d.access(io, "to/a.ORF", .{});
+    try d.access(io, "to/a.JPG", .{});
+    try d.access(io, "Trash/files/b.ORF", .{});
+    try d.access(io, "Trash/files/b.JPG", .{});
 }

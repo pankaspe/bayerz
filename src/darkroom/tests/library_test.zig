@@ -545,3 +545,51 @@ test "RAW files of formats not read yet are listed and counted, never shown, rat
     try lib.go(.{ .into = 0 });
     try testing.expectEqual(@as(u32, 0), lib.unread.total());
 }
+
+test "a RAW and its JPEG shown as one photo, in a folder and inside a series; a filter lets both through" {
+    const modes = @import("bz_raw").modes;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    for ([_][]const u8{ "a.JPG", "a.ORF", "b.JPG", "b.ORF", "c.JPG", "c.ORF", "d.JPG" }) |n| (try d.createFile(io, n, .{})).close(io);
+    try d.createDirPath(io, "sub");
+    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+    var lib: Library = .init(testing.allocator, io);
+    defer lib.deinit();
+    try lib.open(root);
+    // c's two files were taken at different times: two photos.
+    try lib.setPairs(&.{ null, null, 10, 10, null, 10, 5000, 10 });
+    try lib.narrow(null);
+    try testing.expectEqual(@as(usize, 6), lib.photosShown() + 1);
+    try testing.expectEqual(@as(usize, 5), lib.photosListed());
+    try testing.expect(!lib.narrowed);
+    try testing.expectEqualStrings("a.ORF", lib.entries.items[1].name);
+    try testing.expectEqualStrings("a.JPG", lib.jpegName(lib.entries.items[1]).?);
+    try testing.expect(lib.jpegName(lib.entries.items[3]) == null);
+
+    // Paired all: a, b, c a burst whose frames the JPEGs lie between; d alone.
+    try lib.setPairs(&@as([8]?i64, @splat(null)));
+    var shots: [8]modes.Shot = @splat(.{ .series = null });
+    for ([_]usize{ 2, 4, 6 }) |i| shots[i] = .{ .series = .{ .kind = .burst }, .camera = "1", .time = 100 };
+    try lib.setSeries(&shots, &@as([8]u8, @splat(0)));
+    try lib.narrow(null);
+    try testing.expectEqual(@as(usize, 3), lib.entries.items.len);
+    try testing.expectEqual(@as(u32, 3), lib.entries.items[1].stack.count);
+    try testing.expectEqualStrings("d.JPG", lib.entries.items[2].name);
+    try testing.expectEqual(@as(usize, 4), lib.photosShown());
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    lib.choose(1);
+    const frames = try lib.pickedFrames(arena.allocator());
+    try testing.expectEqual(@as(usize, 3), frames.len);
+    for (frames) |f| try testing.expect(std.mem.endsWith(u8, f, ".ORF"));
+    try testing.expect(try lib.toggleSeries(1));
+    try lib.narrow(null);
+    try testing.expectEqual(@as(usize, 5), lib.entries.items.len);
+
+    // The filter's word on a JPEG that follows is not asked.
+    try lib.narrow(&.{ true, false, true, false, false, false, false, false });
+    try testing.expectEqual(@as(usize, 2), lib.entries.items.len);
+    try testing.expectEqualStrings("a.ORF", lib.entries.items[1].name);
+}

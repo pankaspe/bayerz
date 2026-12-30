@@ -16,6 +16,6 @@ about it in the sidebar; the grid stays as it was. **Back to the list**, at the 
   shutter, ISO, and the camera's mode, with its violet mark, and series when it has one ("Tripod High Res",
   "Exposure bracket, frame 2 of 5"), as the [index](folders.md#the-index) has them. A photo in a folder
   not in Folders has none of these: the tab says to add its folder to Folders.
-- **File**: its name, its folder (the whole path), its size on disk, whether it is edited,
+- **File**: its name, that of the JPEG of the same shot when it has one, its folder (the whole path), its size on disk, whether it is edited,
   the folder of Folders it belongs to, and that folder's disk: **Connected** or **Not connected**, and the
   disk's ID (the start of its UUID, enough to tell one disk from another).

@@ -46,8 +46,16 @@ un RAW: stelle, segni, gallerie, confronto (anche con un RAW), rinominare, copia
 
 I colori si leggono con il profilo incluso nel file, o come Adobe RGB quando la fotocamera si limita a segnarlo, come fanno
 OM System e Olympus; senza né l'uno né l'altro si prendono come sRGB. Le immagini in CMYK non si leggono
-([quali file si leggono](../file-formats/supported-files.md)). Un JPEG accanto a un RAW con lo stesso nome è, per ora, una foto a sé:
-le stelle date all'uno, o il suo spostamento, non valgono per l'altro.
+([quali file si leggono](../file-formats/supported-files.md)).
+
+### Un RAW e il suo JPEG
+
+Un RAW e il JPEG dello stesso scatto sono **una foto sola**: la griglia mostra il RAW, con un'etichetta scura **+JPG** in basso a
+destra, e conta i due una volta. Sono una coppia quando hanno lo stesso nome nella stessa cartella (`P1010001.ORF` e
+`P1010001.JPG`), un RAW e un JPEG; se le ore in cui sono stati scattati distano più di due secondi, restano due foto.
+[Info](info.md) dice il nome del JPEG. Stelle e modifiche sono quelle del RAW; quando lo rinomini, copi, sposti o elimini, il
+[JPEG lo segue](files.md). Anche un JPEG che hai esportato accanto al RAW con lo stesso nome viene preso per il suo: esporta in
+un'altra cartella, o con un altro nome, per vederli entrambi.
 
 ## La tastiera
 

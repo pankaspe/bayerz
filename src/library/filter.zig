@@ -100,6 +100,8 @@ pub const max_text = 1024;
 pub const Facts = struct {
     /// The file's name.
     name: []const u8 = "",
+    /// A RAW with its JPEG: of both kinds.
+    jpeg: bool = false,
     camera: []const u8 = "",
     /// The camera's model alone: what it is shown by.
     model: []const u8 = "",
@@ -115,6 +117,12 @@ pub const Facts = struct {
     focal: u32 = 0,
     /// Tenths of an f-number.
     aperture: u16 = 0,
+
+    pub fn kinds(f: Facts) std.EnumSet(Kind) {
+        var k: std.EnumSet(Kind) = .initOne(.of(f.name));
+        if (f.jpeg) k.insert(.jpg);
+        return k;
+    }
 
     pub fn stars(f: Facts) u8 {
         return if (f.rating <= 5) f.rating else 0;
@@ -550,7 +558,9 @@ pub const Counts = struct {
     /// Photos given, and let through.
     total: u32 = 0,
     shown: u32 = 0,
+    /// A RAW with its JPEG in both; `any_kind` has it once.
     kinds: std.EnumArray(Kind, u32) = .initFill(0),
+    any_kind: u32 = 0,
     /// The kinds of the photos given, whatever is let through.
     given: std.EnumSet(Kind) = .empty,
     /// `stars[n]`: with at least `n` stars (`stars[0]`: all).
@@ -614,9 +624,9 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
         const iso_n = if (p.iso > 0) try isos.getOrPutValue(a, p.iso, 0) else null;
         const focal_n = if (p.focal > 0) try focals.getOrPutValue(a, p.focal, 0) else null;
         var fails: G = .empty;
-        const kind: Kind = .of(p.name);
-        c.given.insert(kind);
-        if (f.kinds.count() > 0 and !f.kinds.contains(kind)) fails.insert(.kind);
+        const kinds = p.kinds();
+        c.given.setUnion(kinds);
+        if (f.kinds.count() > 0 and f.kinds.intersectWith(kinds).count() == 0) fails.insert(.kind);
         if (f.stars > 0 and (if (f.stars_more) p.stars() < f.stars else p.stars() != f.stars)) fails.insert(.stars);
         switch (f.rejected) {
             .any => {},
@@ -651,7 +661,11 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
                 return o == null or o.? == g;
             }
         };
-        if (counts.in(only, .kind)) c.kinds.getPtr(kind).* += 1;
+        if (counts.in(only, .kind)) {
+            c.any_kind += 1;
+            var each = kinds.iterator();
+            while (each.next()) |kind| c.kinds.getPtr(kind).* += 1;
+        }
         if (counts.in(only, .stars)) {
             for (0..p.stars() + 1) |n| c.stars[n] += 1;
             c.stars_exact[p.stars()] += 1;

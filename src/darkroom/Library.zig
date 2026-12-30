@@ -11,6 +11,9 @@
 //!
 //! A series (a bracket, a burst: `setSeries`) is shown as one stack, its cover, until opened;
 //! then its frames follow one another, each marked as one of it.
+//!
+//! A RAW and the JPEG of its shot (`setPairs`) are one photo, the RAW: `full` has both,
+//! `entries` the RAW alone.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -83,6 +86,10 @@ pub const Entry = struct {
     stars: u8 = 0,
     /// How it is shown in its series (`narrow`).
     stack: Stack = .{},
+    /// A RAW's JPEG: its number in `full`.
+    jpeg: ?u32 = null,
+    /// It is a RAW's JPEG: never shown by itself.
+    follows: bool = false,
 
     /// A photo Bayerz can show: not a folder, nor a RAW it does not read yet.
     pub fn shows(e: Entry) bool {
@@ -291,7 +298,7 @@ pub fn narrow(lib: *Library, keep: ?[]const bool) Allocator.Error!void {
     lib.frames.clearRetainingCapacity();
     try lib.frames.appendSlice(lib.gpa, walk.frames.items);
     const same = shown.len == lib.entries.items.len and walk.sections.items.len == lib.sections.items.len and for (shown, lib.entries.items) |x, y| {
-        if (x.name.ptr != y.name.ptr or !x.stack.eql(y.stack)) break false;
+        if (x.name.ptr != y.name.ptr or !x.stack.eql(y.stack) or x.jpeg != y.jpeg) break false;
     } else true;
     lib.narrowed = walk.left_out;
     if (same) return;
@@ -342,6 +349,11 @@ const Walk = struct {
         var i = from;
         while (i < to) {
             const e = full[i];
+            if (e.follows) {
+                w.at_shown[i] = w.shown.items.len;
+                i += 1;
+                continue;
+            }
             const series = e.series orelse {
                 w.at_shown[i] = w.shown.items.len;
                 if (w.kept(i)) {
@@ -352,9 +364,9 @@ const Walk = struct {
                 continue;
             };
             var end = i;
-            while (end < to and full[end].series == series) end += 1;
+            while (end < to and (full[end].series == series or full[end].follows)) end += 1;
             var members: std.ArrayList(u32) = .empty;
-            for (i..end) |k| if (w.kept(k)) try members.append(w.a, @intCast(k));
+            for (i..end) |k| if (!full[k].follows and w.kept(k)) try members.append(w.a, @intCast(k));
             const n: u32 = @intCast(members.items.len);
             photos += n;
             if (n <= 1 or w.lib.opened.contains(try w.lib.fullPath(w.a, series))) {
@@ -390,19 +402,66 @@ pub fn fullPath(lib: *const Library, arena: Allocator, k: usize) Allocator.Error
     return std.fs.path.join(arena, &.{ lib.folder, e.name });
 }
 
+/// Each RAW of `full` put with the JPEG of its shot (`library.pairs`), `taken` their times (one
+/// an entry, a folder's not looked at). Before `setSeries`; `narrow` shows it.
+pub fn setPairs(lib: *Library, taken: []const ?i64) Allocator.Error!void {
+    const full = lib.full.items;
+    std.debug.assert(taken.len == full.len);
+    const files = try lib.gpa.alloc(library.pairs.File, full.len);
+    defer lib.gpa.free(files);
+    for (files, full, taken) |*f, e, t| f.* = if (e.folder) .{} else .{ .path = e.name, .taken = t };
+    const jpeg = try lib.gpa.alloc(?u32, full.len);
+    defer lib.gpa.free(jpeg);
+    try library.pairs.find(lib.gpa, files, jpeg);
+    for (full, jpeg) |*e, j| {
+        e.jpeg = j;
+        e.follows = false;
+    }
+    for (jpeg) |j| if (j) |k| {
+        full[k].follows = true;
+    };
+}
+
+/// The name of the JPEG that goes with the entry `e`, if any.
+pub fn jpegName(lib: *const Library, e: Entry) ?[]const u8 {
+    const k = e.jpeg orelse return null;
+    return if (k < lib.full.items.len) lib.shownName(lib.full.items[k]) else null;
+}
+
+/// The photos listed before any filter, a RAW and its JPEG one.
+pub fn photosListed(lib: *const Library) usize {
+    var n: usize = 0;
+    for (lib.full.items) |e| n += @intFromBool(!e.folder and !e.follows);
+    return n;
+}
+
 /// Each photo of `full` put in its series, or in none: `shots` (one each, a folder's with no
 /// series) in the list's order, `stars` their ratings' stars. A series is the frames
 /// `modes.group` finds one after another. `narrow` shows them.
 pub fn setSeries(lib: *Library, shots: []const modes.Shot, stars: []const u8) Allocator.Error!void {
     const full = lib.full.items;
     std.debug.assert(shots.len == full.len and stars.len == full.len);
-    const first = try lib.gpa.alloc(usize, full.len);
+    // The RAWs' JPEGs left out: they lie between the frames.
+    const which = try lib.gpa.alloc(u32, full.len);
+    defer lib.gpa.free(which);
+    const seen = try lib.gpa.alloc(modes.Shot, full.len);
+    defer lib.gpa.free(seen);
+    var n: usize = 0;
+    for (full, shots, 0..) |*e, s, i| {
+        e.series = null;
+        if (e.follows) continue;
+        which[n] = @intCast(i);
+        seen[n] = s;
+        n += 1;
+    }
+    const first = try lib.gpa.alloc(usize, n);
     defer lib.gpa.free(first);
-    modes.group(shots, first);
-    for (full, 0..) |*e, i| {
+    modes.group(seen[0..n], first);
+    for (which[0..n], first, 0..) |i, f, at| {
+        const e = &full[i];
         e.stars = stars[i];
-        const alone = first[i] == i and (i + 1 >= full.len or first[i + 1] != i);
-        e.series = if (alone) null else @intCast(first[i]);
+        const alone = f == at and (at + 1 >= n or first[at + 1] != at);
+        e.series = if (alone) null else which[f];
         if (shots[i].series) |s| e.series_kind = s.kind;
     }
 }
@@ -781,8 +840,8 @@ pub fn countFolders(lib: *Library, x: *const Index, place: u16, inside: []const 
     for (lib.full.items) |*e| if (e.folder) {
         e.count = 0;
     };
-    for (x.photos.items) |p| {
-        if (p.place != place) continue;
+    for (x.photos.items, 0..) |p, n| {
+        if (p.place != place or x.isFollower(n)) continue;
         const rest = childOf(inside, p.path) orelse continue;
         const slash = std.mem.indexOfScalar(u8, rest, '/') orelse continue;
         if (folderIn(lib.full.items, rest[0..slash])) |i| lib.full.items[i].count.? += 1;

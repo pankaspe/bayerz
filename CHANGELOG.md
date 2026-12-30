@@ -6,6 +6,31 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.5] - 2026-12-30
+
+A RAW and its JPEG are one photo.
+
+### Added
+- **A RAW and the JPEG of the same shot are one photo in the Library**: the RAW is shown, with a dark **+JPG** tag at the lower right of its thumbnail and beside its name in the image viewer;
+  Info names the JPEG. A pair is one RAW and one JPEG with the same name in the same folder; when both say when they were taken and it is more than 2 seconds apart, they stay two photos.
+  Two RAWs or two JPEGs under one name pair with nothing.
+- The sheet of **Delete permanently…** says how many JPEGs go too.
+
+### Changed
+- **The JPEG goes with its RAW** when it is renamed, copied, moved, put in the trash or deleted. Renamed, copied and moved it is both files or neither: a name taken by either leaves both where
+  they are.
+- A pair counts as one photo everywhere: All photos, the folders' and dates' numbers, the bar under the grid, the filters, what a folder holds before it goes to the trash. The type filter lets
+  it through as a RAW and as a JPG.
+- Series are recognised with the cameras' JPEGs between their frames.
+
+### Checked
+- In drawings of the window, on copies of seven real pairs of an OM-1, a RAW alone and a JPEG alone, in the three themes and in Italian.
+
+### Known limits
+- A JPEG exported beside its RAW with the same name is taken for its own. The JPEG of a pair is not shown by itself.
+- A rating given to such a JPEG in 0.15.3 or 0.15.4 stays in its own sidecar and is not shown.
+- Not tried live in the window. For the minor's close: a long fuzz of `raw` and `isolate`, the Windows tests.
+
 ## [0.15.4] - 2026-12-29
 
 PNG, TIFF and WebP in the Library.

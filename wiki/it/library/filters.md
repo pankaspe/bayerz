@@ -13,7 +13,7 @@ uno sfondo più tenue. Un altro clic su una scelta la toglie. Ogni parola si leg
 
 | Gruppo | Scelte |
 |---|---|
-| **Tipo** | **RAW**, **JPG**, **Altri** (PNG, TIFF, WebP) o **Tutti**. La riga c'è solo quando le foto non sono tutte dello stesso tipo. |
+| **Tipo** | **RAW**, **JPG**, **Altri** (PNG, TIFF, WebP) o **Tutti**. La riga c'è solo quando le foto non sono tutte dello stesso tipo. Un RAW con il suo JPEG è di entrambi. |
 | **Stelle** | **Tutte**, poi cinque stelle: fai clic sulla terza e si vedono solo le foto con tre stelle (di nuovo: tutte). **e più**, accanto, mostra le foto con quelle stelle o di più. Il numerino dopo le stelle conta le foto della stella sotto il puntatore, o di quella scelta. Poi **Non scartate** e **Scartate**, **Modificate** e **Non modificate**. |
 | **Modo** | Le modalità della fotocamera: **Singola** (nessuna), **High Res**, **Live ND**, **HDR**, **Focus stacking**, **Bracketing**, **Raffica** (e **Altro** quando ce ne sono: live composite, live time, esposizione multipla). Più scelte insieme mostrano le foto di una qualsiasi. |
 | **Fotocamera**, **Obiettivo** | Prima i più usati, ogni fotocamera con il suo modello (il nome completo è nel suggerimento); gli altri dietro **+N**, in un elenco. |

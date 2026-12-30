@@ -1124,6 +1124,15 @@ fn cell(ui: *Ui, id: Id, gpa: Allocator, lib: *const Library, i: usize, entry: ?
         try formatTag(ui, f);
         ui.close();
     }
+    // At the lower right, beside the crossed circle; the stars to click take its place when the
+    // picture is narrow.
+    if (e.jpeg != null and thumb.words != null and !(stars_shown and thumb.fit.w < Stars.width + 70)) {
+        const beside: f32 = if (thumb.rating == .rejected and !stars_shown) 22 else 0;
+        const below = pad + thumb.fit.y + thumb.fit.h - jpeg_height - 4;
+        try ui.open(.none, .{ .float = .{ .within = true, .anchor = .parent, .at = .{ .end, .start }, .pivot = .{ .end, .start }, .offset = .{ .x = -(z.w - (pad + thumb.fit.x + thumb.fit.w) + 4 + beside), .y = below } } });
+        try jpegTag(ui, Id.from(id, @src(), 0));
+        ui.close();
+    }
     var rated: ?Rating = null;
     if (stars_shown) rated = try hoverStars(ui, id, thumb, entry.?.shownRating());
     const series = if (e.stack.count > 1) try seriesMark(ui, id, e, thumb, z) else false;
@@ -1176,6 +1185,16 @@ pub fn formatTag(ui: *Ui, format: []const u8) Ui.Error!void {
     try ui.open(.none, .{ .padding = .{ .left = 5, .right = 5, .top = 1, .bottom = 1 }, .radius = 3, .fill = format_color });
     try ui.text(.none, .{ .data = format }, .{ .size = ui.theme.small_size, .weight = .semibold, .color = format_ink });
     ui.close();
+}
+
+const jpeg_height = 16;
+
+/// The tag of a RAW with the JPEG of its shot.
+pub fn jpegTag(ui: *Ui, id: Id) Ui.Error!void {
+    try ui.open(id, .{ .height = .px(jpeg_height), .align_y = .center, .padding = .{ .left = 4, .right = 5 }, .radius = 3, .fill = 0xc0101010 });
+    try ui.text(.none, .{ .data = "+JPG" }, .{ .size = ui.theme.small_size, .weight = .semibold, .color = 0xffeeeeee });
+    ui.close();
+    try w.tooltip(ui, id, .{ .str = .thumb_jpeg_tip });
 }
 
 const hover_gap = 2;

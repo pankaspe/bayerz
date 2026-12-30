@@ -19,6 +19,7 @@ const Dir = std.Io.Dir;
 const File = std.Io.File;
 const linux = std.os.linux;
 const scan = @import("scan.zig");
+const pairs = @import("pairs.zig");
 
 /// Added to a photo's name for its sidecar (as the edits write it).
 pub const sidecar_extension = ".bz";
@@ -101,6 +102,25 @@ pub fn rename(io: std.Io, folder: []const u8, old: []const u8, new: []const u8) 
     };
 }
 
+/// `rename` of a RAW and its JPEG `jpeg`, which takes the new name with its own extension: both
+/// or neither.
+pub fn renamePair(io: std.Io, folder: []const u8, old: []const u8, new: []const u8, jpeg: []const u8) !void {
+    if (std.mem.eql(u8, old, new)) return;
+    const stem = new[0 .. new.len - std.fs.path.extension(new).len];
+    const ext = std.fs.path.extension(jpeg);
+    var buf: [max_name]u8 = undefined;
+    if (stem.len + ext.len > buf.len) return error.InvalidName;
+    @memcpy(buf[0..stem.len], stem);
+    @memcpy(buf[stem.len..][0..ext.len], ext);
+    const jpeg_new = buf[0 .. stem.len + ext.len];
+    // The JPEG first: a name taken by either leaves both.
+    try rename(io, folder, jpeg, jpeg_new);
+    rename(io, folder, old, new) catch |err| {
+        rename(io, folder, jpeg_new, jpeg) catch |back| std.log.warn("{s}: renamed without its RAW ({t})", .{ jpeg_new, back });
+        return err;
+    };
+}
+
 /// Makes the folder `name` in `parent` (absolute); `error.PathAlreadyExists` when the name is
 /// taken.
 pub fn makeFolder(io: std.Io, parent: []const u8, name: []const u8) !void {
@@ -150,6 +170,10 @@ pub fn countInside(gpa: Allocator, io: std.Io, path: []const u8, most: u32) Allo
             continue;
         };
         defer dir.close(io);
+        // A RAW and its JPEG are one photo.
+        var names: std.ArrayList(pairs.File) = .empty;
+        defer names.deinit(gpa);
+        var stopped = false;
         var it = dir.iterate();
         while (it.next(io) catch blk: {
             n.more = true;
@@ -157,7 +181,8 @@ pub fn countInside(gpa: Allocator, io: std.Io, path: []const u8, most: u32) Allo
         }) |e| {
             if (seen == most) {
                 n.more = true;
-                return n;
+                stopped = true;
+                break;
             }
             seen += 1;
             const kind = if (e.kind != .unknown) e.kind else if (dir.statFile(io, e.name, .{ .follow_symlinks = false })) |st| st.kind else |_| .unknown;
@@ -166,8 +191,14 @@ pub fn countInside(gpa: Allocator, io: std.Io, path: []const u8, most: u32) Allo
                 try left.append(a, try std.fs.path.join(a, &.{ at, e.name }));
             } else if (scan.isPhoto(e.name)) {
                 n.photos += 1;
+                try names.append(gpa, .{ .path = try a.dupe(u8, e.name) });
             } else if (!sidecarOfPhoto(e.name)) n.others += 1;
         }
+        const jpeg = try gpa.alloc(?u32, names.items.len);
+        defer gpa.free(jpeg);
+        try pairs.find(gpa, names.items, jpeg);
+        for (jpeg) |j| n.photos -= @intFromBool(j != null);
+        if (stopped) break;
     }
     return n;
 }
@@ -243,6 +274,37 @@ pub fn transfer(io: std.Io, path: []const u8, folder: []const u8, mode: Mode) !O
     };
     if (copied != null) src.deleteFile(io, side) catch |err| std.log.info("{s}: the sidecar moved stays there too ({t})", .{ side, err });
     return .done;
+}
+
+/// `transfer` of a RAW and its JPEG `jpeg` (its name, in the same folder): both or neither. A
+/// file already in `folder` under either name leaves both.
+pub fn transferPair(io: std.Io, path: []const u8, jpeg: []const u8, folder: []const u8, mode: Mode) !Outcome {
+    const from = std.fs.path.dirname(path) orelse return error.InvalidName;
+    var jpeg_buf: [Dir.max_path_bytes]u8 = undefined;
+    var there_buf: [Dir.max_path_bytes]u8 = undefined;
+    const jpeg_path = std.fmt.bufPrint(&jpeg_buf, "{s}/{s}", .{ from, jpeg }) catch return error.NameTooLong;
+    const jpeg_there = std.fmt.bufPrint(&there_buf, "{s}/{s}", .{ folder, jpeg }) catch return error.NameTooLong;
+    // The smaller file first: a name taken, or a folder that takes nothing, is known at once.
+    if (try transfer(io, jpeg_path, folder, mode) == .exists) return .exists;
+    const raw_done = transfer(io, path, folder, mode) catch |err| {
+        undoJpeg(io, jpeg_there, from, mode);
+        return err;
+    };
+    if (raw_done == .exists) undoJpeg(io, jpeg_there, from, mode);
+    return raw_done;
+}
+
+/// The JPEG just copied or moved to `there` taken back: its RAW did not follow.
+fn undoJpeg(io: std.Io, there: []const u8, from: []const u8, mode: Mode) void {
+    switch (mode) {
+        .copy => deleteForever(io, there) catch |err| std.log.warn("{s}: copied without its RAW ({t})", .{ there, err }),
+        .move => {
+            const back = transfer(io, there, from, .move) catch |err| {
+                return std.log.warn("{s}: moved without its RAW ({t})", .{ there, err });
+            };
+            if (back == .exists) std.log.warn("{s}: moved without its RAW", .{there});
+        },
+    }
 }
 
 /// What tells one writing of a sidecar from the next.

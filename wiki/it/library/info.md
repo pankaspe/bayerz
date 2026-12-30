@@ -17,6 +17,6 @@ barra; la griglia resta com'era. **Torna all'elenco**, in alto, torna indietro.
   (High Res su treppiede; bracketing dell'esposizione, scatto 2 di 5), come le conosce
   l'[indice](folders.md#the-index). Una foto in una cartella che non è in Cartelle non ha niente di tutto
   questo: la scheda dice di aggiungere la cartella a Cartelle.
-- **File**: il suo nome, la sua cartella (il percorso completo), la dimensione su disco, se è modificata, la
+- **File**: il suo nome, quello del JPEG dello stesso scatto quando c'è, la sua cartella (il percorso completo), la dimensione su disco, se è modificata, la
   cartella di Cartelle a cui appartiene e il disco di quella cartella: **Collegato** o **Non collegato**, con
   l'ID del disco (l'inizio del suo UUID, quanto basta a distinguere un disco da un altro).

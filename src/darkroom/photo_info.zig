@@ -30,6 +30,8 @@ pub const Where = struct {
 /// What the tab shows of a photo.
 pub const Shown = struct {
     name: []const u8,
+    /// The name of the JPEG of the same shot, one photo with it.
+    jpeg: ?[]const u8 = null,
     folder: []const u8,
     rating: Rating = .none,
     edited: bool = false,
@@ -45,9 +47,9 @@ pub const Shown = struct {
 
 /// Rows' names, for the widest.
 const names = [_]Str{
-    .info_taken,     .info_camera, .info_serial, .info_lens,    .info_focal, .info_aperture,
-    .info_shutter,   .info_iso,    .info_mode,   .info_series,  .info_name,  .info_folder,
-    .info_file_size, .info_place,  .info_disk,   .info_disk_id, .info_edit,
+    .info_taken,   .info_camera,    .info_serial, .info_lens,   .info_focal,   .info_aperture,
+    .info_shutter, .info_iso,       .info_mode,   .info_series, .info_name,    .info_jpeg,
+    .info_folder,  .info_file_size, .info_place,  .info_disk,   .info_disk_id, .info_edit,
 };
 
 fn nameWidth(ui: *const Ui) f32 {
@@ -116,6 +118,7 @@ pub fn tab(ui: *Ui, id: Id, s: ?Shown, kind: *scopes.Kind, data: ?*const scopes.
     // The file.
     try info.heading(ui, .info_section_file);
     try info.row(ui, nw, Id.from(id, @src(), 0), .info_name, .{ .data = p.name });
+    if (p.jpeg) |j| try info.row(ui, nw, Id.from(id, @src(), 0), .info_jpeg, .{ .data = j });
     try info.rowIn(ui, nw, Id.from(id, @src(), 0), .info_folder, .{ .data = p.folder }, true);
     if (p.bytes) |b| {
         const mb = @as(f64, @floatFromInt(b)) / 1e6;

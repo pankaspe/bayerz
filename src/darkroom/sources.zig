@@ -194,7 +194,8 @@ pub const State = struct {
         @memset(st.place_counts, 0);
         var months: std.AutoArrayHashMapUnmanaged(i64, usize) = .empty;
         st.undated = 0;
-        for (x.photos.items) |p| {
+        for (x.photos.items, 0..) |p, i| {
+            if (x.isFollower(i)) continue;
             if (p.place < st.place_counts.len) st.place_counts[p.place] += 1;
             if (p.taken == Index.no_time) {
                 st.undated += 1;

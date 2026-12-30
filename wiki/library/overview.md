@@ -49,8 +49,16 @@ the RAWs, only the JPGs or only the others.
 
 Their colours are read with the profile inside the file, or as Adobe RGB when a camera only notes that, as OM System
 and Olympus do; without either they are taken as sRGB. Pictures in CMYK are not read
-([which files are](../file-formats/supported-files.md)). A JPEG beside a RAW of the same name is, for now, a photo of its own: stars or a move
-given to one are not given to the other.
+([which files are](../file-formats/supported-files.md)).
+
+### A RAW and its JPEG
+
+A RAW and the JPEG of the same shot are **one photo**: the grid shows the RAW, with a dark **+JPG** tag at its lower right,
+and counts the two once. They are a pair when they have the same name in the same folder (`P1010001.ORF` and
+`P1010001.JPG`), one RAW and one JPEG; if the times they were taken at are more than two seconds apart, they stay two
+photos. [Info](info.md) names the JPEG. Stars and edits are the RAW's; renamed, copied, moved or deleted, the
+[JPEG goes with it](files.md). A JPEG you exported beside the RAW with the same name is taken for its own too: export to
+another folder, or with another name, to see both.
 
 ## The keyboard
 

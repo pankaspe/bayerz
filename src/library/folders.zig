@@ -22,8 +22,8 @@ pub const Child = struct {
 pub fn children(gpa: Allocator, x: *const Index, place: u16, inside: []const u8, dirs: []const []const u8) Allocator.Error![]Child {
     var found: std.StringArrayHashMapUnmanaged(Child) = .empty;
     defer found.deinit(gpa);
-    for (x.photos.items) |p| {
-        if (p.place != place) continue;
+    for (x.photos.items, 0..) |p, i| {
+        if (p.place != place or x.isFollower(i)) continue;
         const rest = below(inside, p.path) orelse continue;
         // A photo of the folder itself.
         const slash = std.mem.indexOfScalar(u8, rest, '/') orelse continue;

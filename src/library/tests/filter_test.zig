@@ -194,6 +194,23 @@ test "the files' kinds narrow, are counted and written" {
     try testing.expectEqualStrings("type=gif", h.text.items);
 }
 
+test "a RAW with its JPEG is of both kinds, one photo" {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const files = [_]Facts{ .{ .name = "a.ORF", .jpeg = true }, .{ .name = "b.ORF" } };
+    var keep: [files.len]bool = undefined;
+    for ([_][]const u8{ "type=jpg", "type=raw", "type=raw,jpg" }, [_][2]bool{ .{ true, false }, .{ true, true }, .{ true, true } }) |line, want| {
+        var f = try filter.read(gpa, line);
+        defer f.deinit(gpa);
+        const c = try filter.apply(arena.allocator(), &f, &files, &keep);
+        try testing.expectEqualSlices(bool, &want, &keep);
+        try testing.expectEqual(@as(u32, 1), c.kinds.get(.jpg));
+        try testing.expectEqual(@as(u32, 2), c.kinds.get(.raw));
+        try testing.expectEqual(@as(u32, 2), c.any_kind);
+        try testing.expectEqual(@as(u32, 2), c.total);
+    }
+}
+
 test "the typed words narrow with the chosen" {
     var f: filter.Filter = .{};
     defer f.deinit(gpa);

@@ -1652,6 +1652,8 @@ const App = struct {
     renaming: ?Renaming = null,
     /// The photos a permanent delete asks to confirm (owned), its sheet open meanwhile.
     deleting: ?[]const []const u8 = null,
+    /// The JPEGs deleted with them.
+    deleting_jpegs: u32 = 0,
     /// The folder the trash is asked for.
     trashing: ?Trashing = null,
     /// The delete sheet's Cancel to be given the focus.
@@ -3444,6 +3446,7 @@ const App = struct {
     /// not connected listed from the index.
     fn refreshListing(app: *App) !void {
         const lib = &app.library;
+        try app.places.index.pairUp();
         if (lib.gallery) |g| return app.refreshGallery(g);
         if (lib.timeline) return app.refreshTimeline();
         if (lib.folder.len == 0) return;
@@ -3664,10 +3667,28 @@ const App = struct {
         fb.key = key;
         _ = fb.arena.reset(.retain_capacity);
         fb.counts = .{};
-        if (!fb.available) return lib.narrow(null);
         var arena: std.heap.ArenaAllocator = .init(app.gpa);
         defer arena.deinit();
         const a = arena.allocator();
+        // Each photo in the index, and when it was taken: a RAW and its JPEG are one.
+        const numbers = try a.alloc(?u32, lib.full.items.len);
+        const taken = try a.alloc(?i64, lib.full.items.len);
+        @memset(numbers, null);
+        @memset(taken, null);
+        if (fb.available) for (lib.full.items, numbers, taken) |e, *n, *t| {
+            if (e.folder) continue;
+            const found: ?u32 = if (lib.byPath()) e.photo else blk: {
+                const pl = at.?;
+                break :blk x.find(pl.place, if (pl.inside.len == 0) e.name else try std.fs.path.join(a, &.{ pl.inside, e.name }));
+            };
+            const k = found orelse continue;
+            if (k >= x.photos.items.len) continue;
+            n.* = k;
+            const when = x.photos.items[k].taken;
+            if (when != bz_library.Index.no_time) t.* = when;
+        };
+        try lib.setPairs(taken);
+        if (!fb.available) return lib.narrow(null);
         // The photos' facts (folders always shown, never counted).
         var facts: std.ArrayList(bz_library.filter.Facts) = .empty;
         var which: std.ArrayList(usize) = .empty;
@@ -3682,7 +3703,8 @@ const App = struct {
         @memset(shots, .{ .series = null });
         @memset(stars, 0);
         for (lib.full.items, 0..) |e, i| {
-            if (e.folder) continue;
+            // A RAW's JPEG is not another photo.
+            if (e.folder or e.follows) continue;
             const name = lib.shownName(e);
             // Nothing is known of it but its name.
             if (!e.shows()) {
@@ -3690,23 +3712,19 @@ const App = struct {
                 continue;
             }
             var f: bz_library.filter.Facts = .{ .name = name };
-            const k: ?u32 = if (lib.byPath()) e.photo else blk: {
-                const pl = at.?;
-                const rel = if (pl.inside.len == 0) e.name else try std.fs.path.join(a, &.{ pl.inside, e.name });
-                break :blk x.find(pl.place, rel);
-            };
-            if (k) |n| if (n < x.photos.items.len) {
+            if (numbers[i]) |n| {
                 const p = x.photos.items[n];
                 f = .of(x, p, name);
                 shots[i] = .{
                     // The camera's JPEG of a frame is not another frame.
                     .series = if (Library.isPicture(name)) null else p.mode.series,
                     .camera = try std.fmt.allocPrint(a, "{d}/{d}", .{ p.camera, p.serial }),
-                    .time = if (p.taken == bz_library.Index.no_time) null else p.taken,
+                    .time = taken[i],
                     .exposure_s = p.exposure,
                 };
                 stars[i] = p.stars();
-            };
+            }
+            f.jpeg = e.jpeg != null;
             facts.appendAssumeCapacity(f);
             which.appendAssumeCapacity(i);
         }
@@ -3828,11 +3846,12 @@ const App = struct {
                 out.reading = .{ pr.done, pr.of };
             };
         }
+        try ps.index.pairUp();
         const saved = app.filters.saved.items.items;
         const smart = try a.alloc([]const u8, saved.len);
         for (saved, smart) |x, *out| out.* = x.name;
         const lib = &app.library;
-        var m: sources_list.Model = .{ .on = .other, .all = ps.index.photos.items.len, .places = places, .smart = smart, .dragging = app.photo_drag.on() };
+        var m: sources_list.Model = .{ .on = .other, .all = ps.index.photoCount(), .places = places, .smart = smart, .dragging = app.photo_drag.on() };
         if (lib.gallery) |g| {
             m.on = if (g == 0) .marked else .{ .gallery = g };
         } else if (lib.timeline) {
@@ -3999,6 +4018,7 @@ const App = struct {
         const entry = app.thumbnails.entries.get(path);
         var s: photo_info.Shown = .{
             .name = lib.shownName(lib.entries.items[i]),
+            .jpeg = lib.jpegName(lib.entries.items[i]),
             .folder = std.fs.path.dirname(path) orelse path,
             .rating = if (entry) |x| x.shownRating() else .none,
             .edited = if (entry) |x| x.edited() else false,
@@ -4121,7 +4141,7 @@ const App = struct {
         const lib = &app.library;
         const path = try lib.pathOf(ui.arena(), i);
         const th = app.thumbnails;
-        var ph: Viewer.Photo = .{ .at = i, .path = path, .name = lib.shownName(lib.entries.items[i]), .marked = app.sources.set.isMarked(path), .cell = app.cellOf(ui, i) };
+        var ph: Viewer.Photo = .{ .at = i, .path = path, .name = lib.shownName(lib.entries.items[i]), .jpeg = lib.entries.items[i].jpeg != null, .marked = app.sources.set.isMarked(path), .cell = app.cellOf(ui, i) };
         const entry = th.entries.get(path);
         if (entry) |e| ph.rating = e.shownRating();
         const folders = lib.folders();
@@ -4295,6 +4315,20 @@ const App = struct {
         return false;
     }
 
+    /// The JPEGs that go with the photos `paths` (one each, in `a`), as the disk has them now.
+    fn jpegsOf(app: *App, a: Allocator, paths: []const []const u8) ![]const ?[]const u8 {
+        const Times = struct {
+            app: *App,
+            pub fn taken(t: @This(), path: []const u8) ?i64 {
+                const pl = t.app.placeOfFolder(path) orelse return null;
+                const x = &t.app.places.index;
+                const when = x.photos.items[x.find(pl.place, pl.inside) orelse return null].taken;
+                return if (when == bz_library.Index.no_time) null else when;
+            }
+        };
+        return bz_library.pairs.onDisk(a, app.io, paths, Times{ .app = app });
+    }
+
     /// Hands the photos `paths` to the file lane, once the ratings asked are in their sidecars;
     /// the tabs showing any of them close first (but for a copy).
     fn startFiling(app: *App, kind: filing.Kind, paths: []const []const u8, folder: ?[]const u8) !void {
@@ -4303,7 +4337,10 @@ const App = struct {
         var home_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
         const trash = app.trashes(&home_buf);
         const now = std.Io.Timestamp.now(app.io, .real).toSeconds();
-        var given = try filing.Task.init(app.gpa, app.io, kind, paths, folder, trash, filing.localDate(now));
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const jpegs = try app.jpegsOf(arena.allocator(), paths);
+        var given = try filing.Task.init(app.gpa, app.io, kind, paths, jpegs, folder, trash, filing.localDate(now));
         given.shared.wake = app.window;
         if (app.ratingsPending()) app.filing_next = given else app.filing.give(given);
     }
@@ -4639,7 +4676,10 @@ const App = struct {
                 return;
             } else |_| {}
             try app.closeTabsOf(&.{old_path});
-            lib_files.rename(app.io, r.folder, r.old, new) catch |err| {
+            var arena: std.heap.ArenaAllocator = .init(app.gpa);
+            defer arena.deinit();
+            const jpeg = (try app.jpegsOf(arena.allocator(), &.{old_path}))[0];
+            (if (jpeg) |j| lib_files.renamePair(app.io, r.folder, r.old, new, j) else lib_files.rename(app.io, r.folder, r.old, new)) catch |err| {
                 r.problem = if (err == error.PathAlreadyExists) .rename_taken else .rename_failed;
                 r.failure = err;
                 return;
@@ -4726,6 +4766,8 @@ const App = struct {
         if (paths.len == 0) return app.say_notice(.filing_none);
         app.dropDeleting();
         app.deleting = try dupePaths(app.gpa, paths);
+        app.deleting_jpegs = 0;
+        for (try app.jpegsOf(arena.allocator(), paths)) |j| app.deleting_jpegs += @intFromBool(j != null);
         app.deleting_focus = true;
     }
 
@@ -5011,6 +5053,10 @@ const App = struct {
             if (try w.sheet(ui, id, &shown, .{ .str = .delete_title }, .{ .area = area, .width = 480 })) |sh| {
                 const what = if (paths.len == 1) std.fs.path.basename(paths[0]) else try filing.photos(ui.arena(), app.language(), @intCast(paths.len));
                 try w.paragraph(ui, Id.from(id, @src(), 0), try ui.format(if (paths.len == 1) .delete_one else .delete_many, &.{what}), .{ .size = t.text_size, .color = t.text }, .{});
+                if (app.deleting_jpegs > 0) {
+                    const with: Ui.Label = if (app.deleting_jpegs == 1) .{ .str = .delete_jpeg } else try ui.format(.delete_jpegs, &.{try ui.print("{d}", .{app.deleting_jpegs})});
+                    try w.paragraph(ui, Id.from(id, @src(), 0), with, .{ .size = t.text_size, .color = t.text }, .{});
+                }
                 try ui.open(.none, .{ .width = .fill, .gap = 8, .align_y = .center });
                 try ui.leaf(.none, .{ .width = .fill });
                 const cid = Id.from(id, @src(), 0);
@@ -5508,8 +5554,7 @@ const App = struct {
         var said: std.ArrayList(u8) = .empty;
         const a = ui.arena();
         if (lib.narrowed) {
-            var all: usize = 0;
-            for (lib.full.items) |e| all += @intFromBool(!e.folder);
+            const all = lib.photosListed();
             try said.appendSlice(a, try ui.resolve(try ui.format(.library_photos_of, &.{ try ui.print("{d}", .{photos}), try ui.print("{d}", .{all}) })));
         } else try said.appendSlice(a, (try ui.resolve(if (photos == 1) .{ .str = .library_one_photo } else try ui.format(.library_photos, &.{try ui.print("{d}", .{photos})}))));
         if (folders > 0) try said.print(a, " · {s}", .{try ui.resolve(if (folders == 1) .{ .str = .library_one_folder } else try ui.format(.library_folders, &.{try ui.print("{d}", .{folders})}))});
