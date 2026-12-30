@@ -1133,6 +1133,7 @@ pub const sheet = [_]SheetGroup{
         .{ .key = alone("1 … 5"), .str = .shortcut_rate },
         .{ .key = alone("0"), .str = .shortcut_rate_none, .press = .{ .key = .@"0" }, .in = in_photos, .need = .connected },
         .{ .key = alone("X"), .str = .shortcut_reject, .press = .{ .key = .x }, .in = in_photos, .need = .connected },
+        .{ .key = alone("T"), .str = .shortcut_tags, .press = .{ .key = .t }, .in = in_photos, .need = .connected },
         .{ .key = alone("S"), .str = .shortcut_series, .press = .{ .key = .s }, .in = in_library, .need = .series },
         .{ .key = alone("M"), .str = .shortcut_mark, .press = .{ .key = .m }, .in = in_photos, .need = .chosen },
         .{ .key = alone("B"), .str = .shortcut_gallery_last, .press = .{ .key = .b }, .in = in_library, .need = .chosen },

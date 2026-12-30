@@ -16,6 +16,7 @@ bayerz [OPTIONS] COMMAND [ARGS]
 | `variant` | Elenca, crea, sceglie, rinomina o elimina le varianti delle modifiche di una foto. |
 | `snapshot` | Elenca, fissa, nomina o toglie istantanee delle modifiche di una foto, o ne fa una variante. |
 | `rate` | Mostra o dà la valutazione di una foto: da 1 a 5 stelle, scartata, o nessuna. |
+| `tag` | Mostra i tag di una foto, ne aggiunge o ne toglie. |
 | `preset` | Salva una parte delle modifiche con un nome, e la applica ad altre foto. |
 | `edit` | Cambia le modifiche di una foto: imposta parametri e maschere, toglie o azzera istanze, incolla quelle di un'altra, annulla, ripete. |
 | `get` | Mostra i valori delle modifiche di una foto. |

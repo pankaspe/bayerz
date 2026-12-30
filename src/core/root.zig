@@ -41,6 +41,8 @@ pub const parallel = @import("parallel.zig");
 pub const linear = @import("linear.zig");
 /// What a user's short text may hold: printable UTF-8.
 pub const text = @import("text.zig");
+/// A photo's tags: one text, a tag a line.
+pub const tags = @import("tags.zig");
 
 /// The time spent in the named phases of one task.
 pub const Phases = @import("Phases.zig");

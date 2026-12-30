@@ -143,6 +143,8 @@ const seeds = [_][]const u8{
     ".{ .schema = 16, .written_by = \"Bayerz 1\", .rating = 3, " ++ body,
     ".{ .schema = 16, .written_by = \"Bayerz 1\", .rating = .rejected, " ++ body,
     ".{ .schema = 16, .rating = 9 }",
+    ".{ .schema = 17, .written_by = \"Bayerz 1\", .rating = 3, .tags = .{ \"alba\", \"Monte Rosa\" }, " ++ body,
+    ".{ .schema = 17, .tags = .{ \"b\", \"a\", \"B\" }, " ++ body,
 };
 
 test "allocation failures while reading a rating" {
@@ -151,4 +153,55 @@ test "allocation failures while reading a rating" {
 
 test "fuzz the rating's reading" {
     try core.testing.fuzzParser(ratingOfAndBack, &seeds);
+}
+
+test "tags in the file: beside the rating and the edit, none left when taken away" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = tmp.dir;
+    try dir.writeFile(io, .{ .sub_path = "P.ORF", .data = "raw" });
+    // Nothing to take away: nothing made.
+    try rating.change(gpa, io, dir, "P.ORF", .{ .remove = "alba" });
+    try testing.expectError(error.FileNotFound, dir.access(io, "P.ORF.bz", .{}));
+    try rating.change(gpa, io, dir, "P.ORF", .{ .add = "roccia\nAlba" });
+    try rating.write(gpa, io, dir, "P.ORF", .two);
+    try rating.change(gpa, io, dir, "P.ORF", .{ .add = "alba\ncittà" });
+    {
+        const bytes = try dir.readFileAlloc(io, "P.ORF.bz", gpa, .limited(1 << 20));
+        defer gpa.free(bytes);
+        try testing.expect(std.mem.indexOf(u8, bytes, "\n    .rating = 2,\n    .tags = .{ \"Alba\", \"città\", \"roccia\" },\n    .current") != null);
+        // No edit in it.
+        try testing.expect(Sidecar.editPart(bytes) == null);
+        const s = try Sidecar.saidOf(gpa, bytes);
+        defer gpa.free(s.tags);
+        try testing.expectEqualStrings("Alba\ncittà\nroccia", s.tags);
+        try testing.expectEqual(Rating.two, s.rating);
+    }
+    try rating.write(gpa, io, dir, "P.ORF", .none);
+    {
+        const bytes = try dir.readFileAlloc(io, "P.ORF.bz", gpa, .limited(1 << 20));
+        defer gpa.free(bytes);
+        try testing.expect(Sidecar.editPart(bytes) == null);
+        const s = try rating.said(gpa, io, dir, "P.ORF");
+        defer gpa.free(s.tags);
+        try testing.expectEqualStrings("Alba\ncittà\nroccia", s.tags);
+    }
+    try rating.change(gpa, io, dir, "P.ORF", .{ .remove = "ALBA\nCITTÀ\nroccia" });
+    try testing.expectError(error.FileNotFound, dir.access(io, "P.ORF.bz", .{}));
+}
+
+test "tags a sidecar may not have" {
+    for ([_][]const u8{
+        ".{ .schema = 17, .tags = .{ \"a\", \"A\" }, ",
+        ".{ .schema = 17, .tags = .{ \"a,b\" }, ",
+        ".{ .schema = 17, .tags = .{ \"\" }, ",
+        ".{ .schema = 17, .tags = \"a\", ",
+        ".{ .schema = 16, .tags = .{ \"a\" }, ",
+    }) |start| {
+        const text = try std.mem.concat(gpa, u8, &.{ start, body });
+        defer gpa.free(text);
+        try testing.expect(std.meta.isError(Sidecar.parse(gpa, text, null)));
+        const s = try Sidecar.saidOf(gpa, text);
+        try testing.expectEqual(@as(usize, 0), s.tags.len);
+    }
 }

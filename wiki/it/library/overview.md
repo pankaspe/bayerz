@@ -88,6 +88,7 @@ La Libreria si può usare tutta senza mouse:
 | `1` … `5` | Dà da 1 a 5 stelle alle foto selezionate. |
 | `0` | Toglie la valutazione. |
 | `X` | Scarta le foto, o annulla lo scarto. |
+| `T` | Apre il riquadro con i [tag](ratings.md#tags) delle foto selezionate. |
 | `S` | Apre o chiude la [serie](ratings.md#series) della foto scelta. |
 | `M` | [Segna](ratings.md#marked-photos) le foto selezionate, o toglie il segno. |
 | `B` | Mette le foto selezionate nell'ultima [galleria](galleries.md) usata (la prima volta ti chiede il nome di una nuova). |

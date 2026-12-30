@@ -38,7 +38,7 @@ how Bayerz is made. The command line comes last, since you never need it to edit
   - [The grid](library/grid.md)
   - [Filtering and searching](library/filters.md)
 - Sorting photos
-  - [Stars, marks and series](library/ratings.md)
+  - [Stars, tags, marks and series](library/ratings.md)
   - [Galleries](library/galleries.md)
   - [Info](library/info.md)
   - [Working with files](library/files.md)
@@ -120,6 +120,7 @@ how Bayerz is made. The command line comes last, since you never need it to edit
   - [variant](command-line/variant.md)
   - [snapshot](command-line/snapshot.md)
   - [rate](command-line/rate.md)
+  - [tag](command-line/tag.md)
   - [preset](command-line/preset.md)
 - Inspecting
   - [info](command-line/info.md)

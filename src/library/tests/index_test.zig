@@ -185,7 +185,7 @@ test "an index of version 1 is read, its photos to be read again whole" {
 test "an index of version 2 keeps the marks, its photos to be read again" {
     var x = try sample(gpa);
     defer x.deinit();
-    x.setMarks(0, .{ .sidecar = 5, .rating = 4, .edited = true });
+    try x.setMarks(0, .{ .sidecar = 5, .rating = 4, .edited = true });
     var out: std.Io.Writer.Allocating = .init(gpa);
     defer out.deinit();
     try x.encodeAs(&out.writer, 2);
@@ -200,17 +200,17 @@ test "a photo's marks set: its stars, rejected or not, the index's generation mo
     var x = try sample(gpa);
     defer x.deinit();
     const g = x.generation;
-    x.setMarks(0, .{ .sidecar = 5, .rating = 4, .edited = true });
+    try x.setMarks(0, .{ .sidecar = 5, .rating = 4, .edited = true });
     try testing.expect(x.generation != g);
     try testing.expectEqual(@as(u8, 4), x.photos.items[0].stars());
     try testing.expect(!x.photos.items[0].rejected());
     const h = x.generation;
-    x.setMarks(0, .{ .sidecar = 5, .rating = 4, .edited = true });
+    try x.setMarks(0, .{ .sidecar = 5, .rating = 4, .edited = true });
     try testing.expectEqual(h, x.generation);
-    x.setMarks(0, .{ .sidecar = 6, .rating = Index.rating_rejected });
+    try x.setMarks(0, .{ .sidecar = 6, .rating = Index.rating_rejected });
     try testing.expectEqual(@as(u8, 0), x.photos.items[0].stars());
     try testing.expect(x.photos.items[0].rejected());
-    x.setMarks(99, .{}); // past the end: nothing
+    try x.setMarks(99, .{}); // past the end: nothing
 }
 
 test "marks that do not fit are refused" {
@@ -281,4 +281,37 @@ test "a place given another root keeps its photos; one that is no path is refuse
     try testing.expect(x.find(a, "x/1.ORF") != null);
     try testing.expectError(error.InvalidPath, x.setRoot(a, "relative", null));
     try testing.expectError(error.InvalidPath, x.setRoot(9, "/x", null));
+}
+
+test "tags: kept, a sidecar of a version without them read again" {
+    var x = try sample(gpa);
+    defer x.deinit();
+    try x.setMarks(0, .{ .sidecar = 5, .rating = 4, .tags = "alba\nMonte Rosa" });
+    const g = x.generation;
+    try x.setMarks(0, .{ .sidecar = 5, .rating = 4, .tags = "alba\nMonte Rosa" });
+    try testing.expectEqual(g, x.generation);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try x.encode(&out.writer);
+    var y = try Index.decode(gpa, out.written());
+    defer y.deinit();
+    try testing.expectEqualStrings("alba\nMonte Rosa", y.string(y.photos.items[0].tags));
+    try testing.expectEqual(@as(i64, 5), y.photos.items[0].sidecar);
+
+    var old: std.Io.Writer.Allocating = .init(gpa);
+    defer old.deinit();
+    try x.encodeAs(&old.writer, 3);
+    var z = try Index.decode(gpa, old.written());
+    defer z.deinit();
+    // The photo itself is not read again, and keeps its stars until its sidecar is.
+    try testing.expect(z.photos.items[0].mtime != Index.stale_mtime);
+    try testing.expectEqual(Index.sidecar_stale, z.photos.items[0].sidecar);
+    try testing.expectEqual(@as(u8, 4), z.photos.items[0].rating);
+
+    // Not a set of tags: refused.
+    x.photos.items[0].tags = try x.intern("b\na");
+    var bad: std.Io.Writer.Allocating = .init(gpa);
+    defer bad.deinit();
+    try x.encode(&bad.writer);
+    try testing.expectError(error.InvalidIndex, Index.decode(gpa, bad.written()));
 }

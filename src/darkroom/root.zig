@@ -23,6 +23,8 @@ pub const shot = @import("shot.zig");
 pub const filing = @import("filing.zig");
 /// The photos' ratings, written on a lane of their own.
 pub const rating = @import("rating.zig");
+/// Tags given to the Library's photos.
+pub const tagging = @import("tagging.zig");
 /// The darkroom's filmstrip of the Library's photos.
 pub const filmstrip = @import("filmstrip.zig");
 pub const crumbs = @import("crumbs.zig");

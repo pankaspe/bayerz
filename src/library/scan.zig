@@ -204,7 +204,7 @@ pub fn plan(gpa: Allocator, x: *const Index, place: u16, listing: *const Listing
 /// A photo record for `found` in `place`: its first bytes' hash `head`, what its sidecar says
 /// (`marks`), and `facts` when the helper read them (null: unreadable).
 pub fn photoOf(x: *Index, place: u16, found: Found, head: u64, marks: Index.Marks, facts: ?*const describe.Facts) Allocator.Error!Index.Photo {
-    var p: Index.Photo = .{ .place = place, .path = found.path, .size = found.size, .mtime = found.mtime, .head = head, .sidecar = marks.sidecar, .rating = @min(marks.rating, Index.rating_rejected), .edited = marks.edited };
+    var p: Index.Photo = .{ .place = place, .path = found.path, .size = found.size, .mtime = found.mtime, .head = head, .sidecar = marks.sidecar, .rating = @min(marks.rating, Index.rating_rejected), .edited = marks.edited, .tags = try x.intern(marks.tags) };
     const f = facts orelse {
         p.unreadable = true;
         return p;
@@ -260,8 +260,8 @@ pub fn finish(x: *Index, gone: []const bool, o: *Outcome) void {
 
 /// Records what the sidecars of photos already indexed say (`found` from the plan's `marks`,
 /// `marks` one each).
-pub fn recordMarks(x: *Index, place: u16, found: []const Found, marks: []const Index.Marks) void {
-    for (found, marks) |f, m| if (x.find(place, f.path)) |i| x.setMarks(i, m);
+pub fn recordMarks(x: *Index, place: u16, found: []const Found, marks: []const Index.Marks) Allocator.Error!void {
+    for (found, marks) |f, m| if (x.find(place, f.path)) |i| try x.setMarks(i, m);
 }
 
 /// `record` and `finish` in one.

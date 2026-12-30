@@ -18,6 +18,6 @@ the top, brings the list back.
   Res", "Exposure bracket, frame 2 of 5"). These come from the [index](folders.md#the-index), so a
   photo whose folder isn't in Folders has none of them, and the tab suggests adding it.
 - **File**: its name, the name of the JPEG of the same shot if there is one, its folder (the whole
-  path), its size on disk and whether it is edited. Then the folder of Folders it belongs to and
+  path), its size on disk, whether it is edited and its [tags](ratings.md#tags). Then the folder of Folders it belongs to and
   that folder's disk, **Connected** or **Not connected**, with the disk's ID (the start of its UUID,
   enough to tell one disk from another).

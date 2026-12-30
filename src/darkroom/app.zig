@@ -19,7 +19,7 @@
 //! vertical|horizontal|side_by_side`, the clipping shown, the scope `--scope KIND`),
 //! `--png-plain OUT` fitted
 //! and nothing more, `--png-100 OUT` one at
-//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large (with `--info` its Info beside it), `--png-compare OUT` its first four photos compared, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-commands OUT` the commands' search (`--find TEXT` typed in it), `--png-history OUT` the photo as it was two changes ago, the pointer on that row, `--png-filmstrip OUT` the first photo over the filmstrip, `--png-opening OUT` the last file's tab while it is
+//! 100 %, `--png-library OUT` the Library once its thumbnails are made, `--png-viewer OUT` its first photo large (with `--info` its Info beside it), `--png-compare OUT` its first four photos compared, `--png-menu OUT` its first photos' menu, `--png-rename OUT` the rename sheet, `--png-tags OUT` its first four photos' tags, `--png-commands OUT` the commands' search (`--find TEXT` typed in it), `--png-history OUT` the photo as it was two changes ago, the pointer on that row, `--png-filmstrip OUT` the first photo over the filmstrip, `--png-opening OUT` the last file's tab while it is
 //! read, `--png-cold OUT` the first file's tab from its thumbnail once every photo was shown
 //! and let go (then it is read again and developed, timed), instead of opening a window;
 //! `--history` opens the sidebar on the History tab, `--info` on the Info tab (the Library's too); `--tour MS` shows each photo's tab in
@@ -77,6 +77,7 @@ const Viewer = @import("viewer.zig");
 const days = @import("days.zig");
 const filing = @import("filing.zig");
 const rating = @import("rating.zig");
+const tagging = @import("tagging.zig");
 const filterbar = @import("filterbar.zig");
 const sources_list = @import("sources.zig");
 const filmstrip = @import("filmstrip.zig");
@@ -114,7 +115,7 @@ fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
     return if (inst.label.len != 0) inst.label else inst.name;
 }
 
-pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--density normal|compact] [--sidebar-side right|left] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands|-history|-updates|-report] OUT] [--find TEXT]";
+pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto|en|it] [--theme light|medium|dark] [--library-view grid|rows|columns] [--no-names] [--zoom] [--section look|darkroom|library|exports|log] [--folders tree|pinned] [--filter LINE] [--stripes] [--assess] [--frame PCT] [--margin PX] [--interface-size PCT] [--density normal|compact] [--sidebar-side right|left] [--filmstrip-size PX] [--backdrop grey|theme|black|white] [--history | --info | --masks] [--compare vertical|horizontal|side_by_side] [--scope histogram|waveform|parade|vectorscope] [--mask INSTANCE] [--open INSTANCE[,INSTANCE] [--shape N] [--panel]] [--tool crop|straighten|retouch] [--export] [--place FOLDER] [--timeline] [--tour MS] [--drag MS [--drag-sweep KEY=FROM..TO]] [--png[-plain|-100|-library|-viewer|-compare|-menu|-rename|-tags|-settings|-opening|-cold|-filmstrip|-exports|-export-batch|-commands|-history|-updates|-report] OUT] [--find TEXT]";
 
 /// What the program needs from its environment.
 pub const Env = struct {
@@ -1640,6 +1641,11 @@ const App = struct {
     filing_next: ?filing.Task = null,
     /// The photos' ratings written into their sidecars.
     rating: Lane(rating.Task),
+    /// The tags' box and the chosen photo's line.
+    tagging: tagging.State = .{},
+    /// Every tag of the index (`knownTags`), for its generation `known_of`.
+    known_tags: std.ArrayList([]const u8) = .empty,
+    known_of: u64 = 0,
     /// Ratings asked and not yet given to the lane, oldest first (owned).
     rating_queue: std.ArrayList(rating.Item) = .empty,
     /// What the user asked of the selected photos this frame, done between frames.
@@ -1745,7 +1751,9 @@ const App = struct {
         for (app.to_open.items) |p| app.gpa.free(p);
         app.to_open.deinit(app.gpa);
         app.closed.deinit(app.gpa);
-        for (app.rating_queue.items) |it| app.gpa.free(it.path);
+        for (app.rating_queue.items) |it| rating.freeItem(app.gpa, it);
+        app.tagging.deinit(app.gpa);
+        app.known_tags.deinit(app.gpa);
         app.rating_queue.deinit(app.gpa);
         app.library.deinit();
         app.filters.deinit();
@@ -2316,7 +2324,7 @@ const App = struct {
     fn covered(app: *const App) bool {
         if (app.shell.sheet != null or app.export_window.open or app.quit_ask == .asking) return true;
         if (app.shell.tabs.active != bz_ui.shell.library) return app.own_presets.open();
-        return app.renaming != null or app.deleting != null or app.trashing != null or app.filters.naming != null or app.sources.naming != null;
+        return app.renaming != null or app.deleting != null or app.trashing != null or app.filters.naming != null or app.sources.naming != null or app.tagging.box != null;
     }
 
     /// A photo's tab: N shows or hides the navigator, F the filmstrip, ← → the Library's photo before or after,
@@ -2978,6 +2986,7 @@ const App = struct {
         if (sh.sheet == null and sh.tabs.active == bz_ui.shell.library) {
             const l = ui.geometry.logical();
             try app.fileSheets(ui, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
+            try app.tagsBox(ui, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
             try filterbar.saveSheet(ui, &app.filters, app.io, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) });
             if (try sources_list.nameSheet(ui, &app.sources, .{ .y = sh.top(), .w = l.w, .h = @max(l.h - sh.top(), 0) })) |name| try app.galleryNamed(ui, name);
         }
@@ -3740,9 +3749,9 @@ const App = struct {
         try lib.narrow(keep);
     }
 
-    /// The index told at once of a rating given in the Library (the sidecar follows on its
-    /// lane): the filters count it now.
-    fn markRated(app: *App, path: []const u8, r: Rating) void {
+    /// The index told at once of a rating given in the Library, or of new tags (the sidecar
+    /// follows on its lane): the filters count them now.
+    fn markSaid(app: *App, path: []const u8, r: ?Rating, set: ?[]const u8) !void {
         const ps = app.places;
         const Index = bz_library.Index;
         for (ps.index.places.items, 0..) |p, i| {
@@ -3753,10 +3762,23 @@ const App = struct {
             const ph = ps.index.photos.items[n];
             // Its sidecar's time stays as last read: the next scan reads it again once written.
             const time = if (ph.sidecar == Index.sidecar_unread) Index.no_sidecar else ph.sidecar;
-            ps.index.setMarks(n, .{ .sidecar = time, .rating = @backingInt(r), .edited = ph.edited });
+            try ps.index.setMarks(n, .{
+                .sidecar = time,
+                .rating = if (r) |x| @backingInt(x) else ph.rating,
+                .edited = ph.edited,
+                .tags = set orelse ps.index.string(ph.tags),
+            });
             ps.unsaved = true;
             return;
         }
+    }
+
+    /// What the index says of the photo `path`'s sidecar is not so: read again at the next scan.
+    fn forget(app: *App, path: []const u8) void {
+        const n = (app.indexOf(app.gpa, path) catch return) orelse return;
+        const ph = &app.places.index.photos.items[n];
+        if (ph.sidecar != bz_library.Index.sidecar_unread) ph.sidecar = bz_library.Index.sidecar_stale;
+        app.places.unsaved = true;
     }
 
     /// Goes to `folder` (copied) in the Library, between frames.
@@ -4022,6 +4044,7 @@ const App = struct {
             .folder = std.fs.path.dirname(path) orelse path,
             .rating = if (entry) |x| x.shownRating() else .none,
             .edited = if (entry) |x| x.edited() else false,
+            .tags = try app.tagsOf(ui.arena(), path),
         };
         const x = &app.places.index;
         var place: ?u16 = null;
@@ -4823,19 +4846,131 @@ const App = struct {
             const entry = app.thumbnails.entries.get(path);
             const r = rating.apply(key, was);
             if (entry) |e| e.wanted = r;
-            app.markRated(path, r);
+            try app.markSaid(path, r, null);
             const item: rating.Item = .{ .path = try app.gpa.dupe(u8, path), .rating = r };
-            if (!pending and app.hasTab(path)) {
-                const one = app.gpa.alloc(rating.Item, 1) catch |err| {
-                    app.gpa.free(item.path);
-                    return err;
-                };
-                one[0] = item;
-                var t: rating.Task = .{ .gpa = app.gpa, .io = app.io, .items = one };
-                defer t.deinit();
-                t.run();
-                app.rated(&t);
-            } else app.rating_queue.appendAssumeCapacity(item);
+            try app.sendSaid(item, pending);
+        }
+    }
+
+    /// `item` (taken) on its way to its sidecar, room for it already in the queue: at once when
+    /// its photo is in a tab and none is `pending`, else on the lane.
+    fn sendSaid(app: *App, item: rating.Item, pending: bool) !void {
+        if (pending or !app.hasTab(item.path)) return app.rating_queue.appendAssumeCapacity(item);
+        const one = app.gpa.alloc(rating.Item, 1) catch |err| {
+            rating.freeItem(app.gpa, item);
+            return err;
+        };
+        one[0] = item;
+        var t: rating.Task = .{ .gpa = app.gpa, .io = app.io, .items = one };
+        defer t.deinit();
+        t.run();
+        app.rated(&t);
+    }
+
+    /// The tags of the photo `path` as they are shown: its sidecar's as last read, or as the
+    /// index has them, with the changes still to write.
+    fn tagsOf(app: *App, a: std.mem.Allocator, path: []const u8) ![]const u8 {
+        const writing = if (app.rating.current()) |t| t.items else &.{};
+        const now = try rating.tagsAfter(a, try app.tagsRead(a, path), path, writing);
+        return rating.tagsAfter(a, now, path, app.rating_queue.items);
+    }
+
+    fn tagsRead(app: *const App, a: std.mem.Allocator, path: []const u8) ![]const u8 {
+        if (app.thumbnails.entries.get(path)) |e| if (e.looked and !e.offline) return e.tags;
+        const n = try app.indexOf(a, path) orelse return "";
+        const x = &app.places.index;
+        return x.string(x.photos.items[n].tags);
+    }
+
+    /// Every tag the index knows, none twice, spelled as first met; made again when the index
+    /// changed.
+    fn knownTags(app: *App) ![]const []const u8 {
+        const x = &app.places.index;
+        if (app.known_of == x.generation +% 1) return app.known_tags.items;
+        app.known_tags.clearRetainingCapacity();
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        // Many photos share one text of tags: each looked at once.
+        var sets: std.AutoHashMapUnmanaged(u32, void) = .empty;
+        var seen: std.StringHashMapUnmanaged(void) = .empty;
+        for (x.photos.items) |p| {
+            if (p.tags == 0 or (try sets.getOrPut(a, p.tags)).found_existing) continue;
+            var it = core.tags.iterate(x.string(p.tags));
+            while (it.next()) |tag| {
+                if ((try seen.getOrPut(a, try core.tags.fold(a, tag))).found_existing) continue;
+                try app.known_tags.append(app.gpa, tag);
+            }
+        }
+        app.known_of = x.generation +% 1;
+        return app.known_tags.items;
+    }
+
+    /// The tags' box opened over `asked` (absolute paths).
+    fn openTags(app: *App, a: std.mem.Allocator, asked: []const []const u8) !void {
+        const paths = try Library.readable(a, asked);
+        if (paths.len == 0) return if (asked.len > 0) app.say_notice(.unread_not_done);
+        var had: []const u8 = "";
+        // Too many together: the first ones, the rest in their place among the others.
+        for (paths) |p| had = core.tags.change(a, had, try app.tagsOf(a, p), "") catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.TooManyTags => break,
+        };
+        try app.tagging.open(app.gpa, paths, had);
+    }
+
+    /// The tags of `c` given to the photos `paths` (absolute) and taken from them: shown at
+    /// once, their sidecars written on the ratings' lane.
+    fn retag(app: *App, paths: []const []const u8, c: tagging.Change) !void {
+        try app.rating_queue.ensureUnusedCapacity(app.gpa, paths.len);
+        const pending = app.ratingsPending();
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        for (paths) |path| {
+            if (app.leaving(path)) {
+                app.say_notice(.filing_busy);
+                continue;
+            }
+            const was = try app.tagsOf(a, path);
+            const now = core.tags.change(a, was, c.add, c.remove) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                error.TooManyTags => {
+                    const l = app.language();
+                    app.setNotice("{s}", .{try bz_ui.strings.format(a, l, .tags_failed, &.{app.say(.why_too_many_tags)})});
+                    continue;
+                },
+            };
+            if (std.mem.eql(u8, was, now)) continue;
+            if (app.thumbnails.entries.get(path)) |e| {
+                const kept = try app.gpa.dupe(u8, now);
+                app.gpa.free(e.tags);
+                e.tags = kept;
+            }
+            try app.markSaid(path, null, now);
+            const item: rating.Item = blk: {
+                const p = try app.gpa.dupe(u8, path);
+                errdefer app.gpa.free(p);
+                const add = try app.gpa.dupe(u8, c.add);
+                errdefer app.gpa.free(add);
+                break :blk .{ .path = p, .add = add, .remove = try app.gpa.dupe(u8, c.remove) };
+            };
+            try app.sendSaid(item, pending);
+        }
+    }
+
+    /// The tags' box, while it is open.
+    fn tagsBox(app: *App, ui: *Ui, area: Ui.Rect) !void {
+        const b = if (app.tagging.box) |*x| x else return;
+        const a = ui.arena();
+        const of = try a.alloc([]const u8, b.paths.len);
+        for (b.paths, of) |p, *set| set.* = try app.tagsOf(a, p);
+        // The box may close with its last change: its paths kept.
+        const paths = try a.alloc([]const u8, b.paths.len);
+        for (b.paths, paths) |p, *out| out.* = try a.dupe(u8, p);
+        if (try tagging.box(ui, &app.tagging, app.gpa, .{ .area = area, .known = try app.knownTags(), .of = of })) |c| {
+            try app.retag(paths, c);
+            ui.requestFrame();
         }
     }
 
@@ -4847,21 +4982,26 @@ const App = struct {
         return true;
     }
 
-    /// The rating lane gave its photos back: each read again, a failure told.
+    /// The rating lane gave its photos back, rated or with new tags: each read again, a failure
+    /// told.
     fn rated(app: *App, t: *const rating.Task) void {
         var failed: u32 = 0;
         var why: anyerror = error.Unexpected;
+        var tagged = false;
         for (t.items) |it| {
             if (it.failed) |err| {
                 failed += 1;
                 why = err;
+                tagged = it.rating == null;
+                // The index took them at once: its sidecar read again.
+                if (tagged) app.forget(it.path);
             }
             const e = app.thumbnails.entries.get(it.path) orelse continue;
             // A later rating of it still to write keeps showing.
             const later = for (app.rating_queue.items) |q| {
-                if (std.mem.eql(u8, q.path, it.path)) break true;
+                if (q.rating != null and std.mem.eql(u8, q.path, it.path)) break true;
             } else false;
-            if (!later) e.wanted = null;
+            if (it.rating != null and !later) e.wanted = null;
             app.thumbnails.changed(it.path);
         }
         if (failed == 0) return;
@@ -4870,9 +5010,9 @@ const App = struct {
         const l = app.language();
         const reason = rating.why(l, why);
         const text = if (failed == 1)
-            bz_ui.strings.format(arena.allocator(), l, .rating_failed, &.{reason})
+            bz_ui.strings.format(arena.allocator(), l, if (tagged) .tags_failed else .rating_failed, &.{reason})
         else
-            bz_ui.strings.format(arena.allocator(), l, .rating_failed_n, &.{ std.fmt.allocPrint(arena.allocator(), "{d}", .{failed}) catch "", reason });
+            bz_ui.strings.format(arena.allocator(), l, if (tagged) .tags_failed_n else .rating_failed_n, &.{ std.fmt.allocPrint(arena.allocator(), "{d}", .{failed}) catch "", reason });
         app.setNotice("{s}", .{text catch return});
     }
 
@@ -4957,6 +5097,7 @@ const App = struct {
             all_marked = false;
         };
         if (try m.item(.{ .str = if (all_marked) .gallery_unmark else .gallery_mark }, .{ .shortcut = .{ .data = "M" }, .enabled = readable })) try app.toggleMarks(paths);
+        if (try m.item(.{ .str = .menu_tags }, .{ .shortcut = .{ .data = "T" }, .enabled = readable and !lib.offline })) try app.openTags(a, paths);
         const last: ?usize = if (st.last) |g| (if (g > 0 and g < st.set.list.items.len) g else null) else null;
         if (last) |g| if (try m.item(try ui.format(.gallery_add_to, &.{st.set.list.items[g].name}), .{ .shortcut = .{ .data = "B" }, .enabled = readable })) try app.addToGallery(g, paths);
         if (try m.item(.{ .str = .gallery_add_new }, .{ .shortcut = if (last == null) .{ .data = "B" } else null, .enabled = readable })) st.naming = .{ .add_picked = true };
@@ -5111,7 +5252,7 @@ const App = struct {
     /// Ctrl+A picks all, Esc none; Space shows the chosen photo large (the photos picked
     /// compared, two or more) and back; Enter opens it (or goes into the folder), or every photo
     /// picked; Backspace goes up; Ctrl+= and Ctrl+- size the thumbnails; 1 to 5 rate the photos
-    /// picked, 0 takes the rating away, X rejects. Viewing: ← and → the photo before and after
+    /// picked, 0 takes the rating away, X rejects, T opens their tags. Viewing: ← and → the photo before and after
     /// (comparing, Tab too: the next one compared), Home and End the first and last, Esc back,
     /// I its Info, Z 1:1, Delete out of the compare, the rating keys and M on the photo shown.
     fn libraryKeys(app: *App, ui: *Ui) !void {
@@ -5147,6 +5288,7 @@ const App = struct {
                     if (!Library.isPicture(path)) try app.queueOpen(path) else if (!many) app.stopViewing();
                 },
                 .m => if (press) if (app.viewerFocus()) |at| try app.toggleMarks(&.{try lib.pathOf(ui.arena(), at)}),
+                .t => if (press and !lib.offline) if (app.viewerFocus()) |at| try app.openTags(ui.arena(), &.{try lib.pathOf(ui.arena(), at)}),
                 .i => if (press) {
                     app.viewer.info = !app.viewer.info;
                 },
@@ -5203,6 +5345,7 @@ const App = struct {
                 } else if (!lib.offline) app.file_ask = .trash;
             },
             .m => if (press) try app.toggleMarks(try lib.pickedFrames(ui.arena())),
+            .t => if (press and !lib.offline) try app.openTags(ui.arena(), try lib.pickedFrames(ui.arena())),
             .b => if (press) try app.addToLast(try lib.pickedFrames(ui.arena())),
             .menu => if (press) try app.menuAtChosen(ui),
             .space => if (press) try app.startViewing(),
@@ -5620,6 +5763,7 @@ const App = struct {
             .offline = lib.offline,
             .scopes = try app.libraryScopes(path),
         };
+        if (!Library.isUnread(path)) shown.tags = .{ .path = path, .set = info_of.tags, .known = try app.knownTags(), .offline = lib.offline };
         const set = &app.sources.set;
         if (try app.indexOf(ui.arena(), path) != null) shown.marked = set.isMarked(path);
         var also: std.Io.Writer.Allocating = .init(ui.arena());
@@ -5628,8 +5772,10 @@ const App = struct {
             also.writer.writeAll(set.list.items[g].name) catch return error.OutOfMemory;
         }
         shown.also = also.written();
-        if (try chosen_panel.panel(ui, ui.id(@src()), shown, &app.library_scope)) |given| {
+        if (try chosen_panel.panel(ui, ui.id(@src()), shown, &app.library_scope, &app.tagging)) |given| {
             switch (given) {
+                .tags => |c| try app.retag(&.{path}, c),
+                .problem => |why| app.say_notice(why),
                 .rating => |r| try app.rate(&.{path}, .{ .set = r }),
                 .mark => try app.toggleMarks(&.{path}),
                 .info => app.library_info = true,
@@ -6148,7 +6294,7 @@ fn developNow(app: *App, job: Job) !void {
     try landed(app, t);
 }
 
-const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, settings, filmstrip, exports, export_batch, commands, history, updates, report };
+const Png = enum { fitted, plain, at_100, library, viewer, compare, opening, cold, menu, rename, tags, settings, filmstrip, exports, export_batch, commands, history, updates, report };
 
 /// `--drag MS`: once the first photo's preview is shown, it is zoomed to 100 % and its
 /// exposure moved as by a slider held, a step every `every` ns, then let go; each step is
@@ -6446,14 +6592,14 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             a += 1;
             theme = std.meta.stringToEnum(bz_ui.Theme.Kind, args[a]) orelse return fail();
         } else if (a + 1 < args.len and std.mem.startsWith(u8, arg, "--png")) {
-            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else if (std.mem.eql(u8, arg, "--png-exports")) .exports else if (std.mem.eql(u8, arg, "--png-commands")) .commands else if (std.mem.eql(u8, arg, "--png-history")) .history else if (std.mem.eql(u8, arg, "--png-updates")) .updates else if (std.mem.eql(u8, arg, "--png-report")) .report else if (std.mem.eql(u8, arg, "--png-export-batch")) .export_batch else return fail();
+            png_kind = if (std.mem.eql(u8, arg, "--png")) .fitted else if (std.mem.eql(u8, arg, "--png-plain")) .plain else if (std.mem.eql(u8, arg, "--png-100")) .at_100 else if (std.mem.eql(u8, arg, "--png-library")) .library else if (std.mem.eql(u8, arg, "--png-viewer")) .viewer else if (std.mem.eql(u8, arg, "--png-compare")) .compare else if (std.mem.eql(u8, arg, "--png-opening")) .opening else if (std.mem.eql(u8, arg, "--png-cold")) .cold else if (std.mem.eql(u8, arg, "--png-menu")) .menu else if (std.mem.eql(u8, arg, "--png-rename")) .rename else if (std.mem.eql(u8, arg, "--png-tags")) .tags else if (std.mem.eql(u8, arg, "--png-settings")) .settings else if (std.mem.eql(u8, arg, "--png-filmstrip")) .filmstrip else if (std.mem.eql(u8, arg, "--png-exports")) .exports else if (std.mem.eql(u8, arg, "--png-commands")) .commands else if (std.mem.eql(u8, arg, "--png-history")) .history else if (std.mem.eql(u8, arg, "--png-updates")) .updates else if (std.mem.eql(u8, arg, "--png-report")) .report else if (std.mem.eql(u8, arg, "--png-export-batch")) .export_batch else return fail();
             a += 1;
             png = args[a];
         } else if (arg.len > 0 and arg[0] != '-') {
             try files.append(gpa, arg);
         } else return fail();
     }
-    if (png != null and png_kind != .library and png_kind != .viewer and png_kind != .compare and png_kind != .settings and png_kind != .exports and png_kind != .export_batch and png_kind != .updates and png_kind != .report and files.items.len == 0) return fail();
+    if (png != null and png_kind != .library and png_kind != .menu and png_kind != .rename and png_kind != .tags and png_kind != .viewer and png_kind != .compare and png_kind != .settings and png_kind != .exports and png_kind != .export_batch and png_kind != .updates and png_kind != .report and files.items.len == 0) return fail();
 
     logging.showDetail(timings);
     // A window's session, not a picture written for a test.
@@ -6658,7 +6804,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             return writePng(gpa, io, fonts, faces, &app, out, png_kind);
         }
         try app.openAll();
-        if (png_kind == .library or png_kind == .viewer or png_kind == .compare or png_kind == .menu or png_kind == .rename or png_kind == .settings or png_kind == .exports or png_kind == .export_batch or png_kind == .updates or png_kind == .report or (png_kind == .commands and app.photos.count() == 0)) {
+        if (png_kind == .library or png_kind == .viewer or png_kind == .compare or png_kind == .menu or png_kind == .rename or png_kind == .tags or png_kind == .settings or png_kind == .exports or png_kind == .export_batch or png_kind == .updates or png_kind == .report or (png_kind == .commands and app.photos.count() == 0)) {
             app.shell.tabs.activate(bz_ui.shell.library);
             // The thumbnails all made first, here.
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
@@ -7054,18 +7200,22 @@ fn writePng(gpa: Allocator, io: std.Io, fonts: Ui.Fonts, faces: [2]Renderer.Face
                 c.highlights = true;
                 c.shadows = true;
             },
-            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .settings, .filmstrip, .exports, .export_batch, .commands, .history, .updates, .report => {},
+            .plain, .library, .viewer, .compare, .opening, .cold, .menu, .rename, .tags, .settings, .filmstrip, .exports, .export_batch, .commands, .history, .updates, .report => {},
         }
     }
     ui.requestFrame();
     try settle(&ui, app, now);
-    if (kind == .menu or kind == .rename) {
+    if (kind == .menu or kind == .rename or kind == .tags) {
         // The first photo chosen (the next two picked too for the menu), then its menu or
         // the rename sheet.
         const lib = &app.library;
         const first = Viewer.end(lib, false) orelse return 1;
         lib.choose(first);
-        if (kind == .menu) {
+        if (kind == .tags) {
+            lib.extend(@min(first + 3, lib.entries.items.len - 1), false);
+            lib.selected = first;
+            try app.openTags(ui.arena(), try lib.pickedFrames(ui.arena()));
+        } else if (kind == .menu) {
             lib.extend(@min(first + 2, lib.entries.items.len - 1), false);
             lib.selected = first;
             try app.menuAtChosen(&ui);

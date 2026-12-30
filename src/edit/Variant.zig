@@ -1012,6 +1012,9 @@ pub const written_by_schema = 15;
 /// The first schema with the photo's rating (`.rating`).
 pub const rating_schema = 16;
 
+/// The first schema with the photo's tags (`.tags`).
+pub const tags_schema = 17;
+
 /// For an edit of an older schema (its capture sharpening never read the radius from the
 /// photo), the base gets capture sharpening with `auto_radius` off when the edit or the history
 /// has it and the base does not: so the history, replayed, gives the edit as read.

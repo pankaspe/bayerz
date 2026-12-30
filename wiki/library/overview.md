@@ -87,6 +87,7 @@ You can use the whole Library without a mouse:
 | `1` … `5` | Rate the selected photos 1 to 5 stars. |
 | `0` | Take their rating away. |
 | `X` | Reject them, or take the rejection back. |
+| `T` | Open the box with the selected photos' [tags](ratings.md#tags). |
 | `S` | Open or close the chosen photo's [series](ratings.md#series). |
 | `M` | [Mark](ratings.md#marked-photos) the selected photos, or take the mark away. |
 | `B` | Put the selected photos in the last [gallery](galleries.md) used (the first time, name a new one). |

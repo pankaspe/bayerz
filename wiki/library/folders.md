@@ -54,8 +54,8 @@ The same sandboxed helper that opens photos does this in the background, a few d
 time. You can keep working meanwhile, and the folder's row tells you how far it is ("Reading 120 of
 500").
 
-It also reads each photo's [sidecar](../file-formats/sidecar.md) for its rating and to know whether
-it has been edited, so the [filters](filters.md) can use both without opening anything. After the
+It also reads each photo's [sidecar](../file-formats/sidecar.md) for its rating, its tags and to
+know whether it has been edited, so the [filters](filters.md) can use them all without opening anything. After the
 first time only new and changed files are read again. A file with the same size and date isn't
 opened, and if only the sidecar changed, only the sidecar is read. While Bayerz is open it also
 **watches** your Folders, so it notices at once when a photo is copied in, deleted or renamed.

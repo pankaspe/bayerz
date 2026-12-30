@@ -1,6 +1,7 @@
 # Filtering and searching
 
-Narrowing the grid down by stars, mode, camera, lens, day, ISO and focal length, or by typing.
+Narrowing the grid down by stars, mode, camera, lens, day, ISO, focal length and tags, or by
+typing.
 
 The **filter bar**, under the line at the top, narrows down what the grid shows. In a folder it
 filters the photos and leaves the folders in place. On the timeline it filters the photos of all
@@ -20,17 +21,18 @@ readable: the text has a contrast of at least 4.5:1 in every theme, and the fade
 | **Day** | The newest days first; the others behind **+N**. |
 | **ISO** | Every speed of the photos, lowest first; several at once show any of them. The ten most common show, the others behind **+N**. A range typed or from an older saved filter shows as one more choice: a click lets it go. |
 | **Focal** | A histogram: one bar for each focal length (lengths share a bar when there are more than 16), as tall as the photos it would show. Two handles under it stop at the bars' edges: drag the nearer one; `←` `→` move the low one, with `Shift` the high one; a double click takes them all. A click on a bar takes only it, a second click all again. Beside it, the lengths chosen and how many photos they show. |
+| **Tags** | The [tags](ratings.md#tags) of the photos, the most used first; the others behind **+N**. Several at once show the photos with any of them. **Untagged** shows those with none. The row is there only when some photo has a tag. |
 
 The groups add up, so three stars with **and more** plus **Live ND** shows the Live ND photos with
 three stars or more. As soon as you choose an ISO or a focal length, photos where that value isn't
 known are left out.
 
-**Search.** The field at the top (`Ctrl+F`) looks for what you type in the photo's name, camera and
-lens. You can also type the choices of the bar as words, and a few things the bar doesn't have:
+**Search.** The field at the top (`Ctrl+F`) looks for what you type in the photo's name, camera,
+lens and tags. You can also type the choices of the bar as words, and a few things the bar doesn't have:
 
 | Typed | Shows |
 |---|---|
-| `alpi` | Photos with *alpi* in the name, camera or lens. |
+| `alpi` | Photos with *alpi* in the name, camera, lens or a tag. |
 | `camera:om` `lens:"12-40"` | The camera or lens holds those letters (`camera="OM-1"`: exactly that). |
 | `iso>=3200` `focal<=50` `f<=4` | Comparisons (`>=`, `<=`, `>`, `<`, `=`); `focal` in millimetres, `f` the aperture. |
 | `iso=200..800` `focal=12..` | A range; an end may be left out. |
@@ -39,6 +41,8 @@ lens. You can also type the choices of the bar as words, and a few things the ba
 | `stars=3` `stars>=3` `stars=0` | Exactly three stars; at least three; no stars. |
 | `day=2025-04-23` | Taken that day. |
 | `mode=high_res` | That mode (`single`, `high_res`, `live_nd`, `hdr`, `focus_stack`, `bracket`, `burst`, `other`). |
+| `tag:rosa` `tag="Monte Rosa"` | A tag holds those letters; exactly that tag. |
+| `tagged` `-tagged` | With at least one tag; with none. |
 | `edited` `rejected` | Edited, rejected; `-edited`, `-rejected` the others (a `-` before any word turns it round). |
 
 `Enter` takes you back to the photos. `Esc`, or the **×**, empties the field, and a second `Esc`

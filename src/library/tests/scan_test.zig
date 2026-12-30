@@ -147,7 +147,7 @@ test "a scan reads only new and changed files, takes out those gone, counts the 
     // The sidecar alone changed: only it is read again.
     try testing.expectEqual(@as(usize, 1), p.marks.len);
     try testing.expectEqualStrings("rated.orf", p.marks[0].path);
-    scan.recordMarks(&x, place, p.marks, &.{.{ .sidecar = 51, .rating = Index.rating_rejected }});
+    try scan.recordMarks(&x, place, p.marks, &.{.{ .sidecar = 51, .rating = Index.rating_rejected }});
     try testing.expect(x.photos.items[x.find(place, "rated.orf").?].rejected());
 
     const read = [_]Index.Photo{

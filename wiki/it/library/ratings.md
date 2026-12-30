@@ -1,7 +1,7 @@
-# Stelle, segni e serie
+# Stelle, tag, segni e serie
 
-Come mettere ordine tra le foto di una giornata: le stelle, gli scarti, i segni per quelle da
-riprendere e le serie, che tengono insieme bracketing e raffiche.
+Come mettere ordine tra le foto di una giornata: le stelle, gli scarti, i tag che dicono cosa c'è
+nella foto, i segni per quelle da riprendere e le serie, che tengono insieme bracketing e raffiche.
 
 ## Valutare le foto
 
@@ -30,6 +30,34 @@ togli la valutazione, il file viene eliminato. La scrittura avviene in secondo p
 valutare centinaia di foto in un colpo solo senza aspettare il disco. Se Bayerz non riesce a leggere
 un file delle modifiche, o se è stato salvato da una versione più nuova, lo lascia com'è e ti spiega
 il motivo nella barra.
+
+## Tag
+
+Un tag è una parola o due scelte da te, come `ghiacciaio` o `Monte Rosa`, che ti permette di
+ritrovare una foto per quello che contiene.
+
+I tag della foto scelta sono in fondo alla barra laterale, sotto i dati di scatto. Con un clic sulla
+**×** ne togli uno; per aggiungerne scrivi nella riga sotto e premi `Invio`. Se li separi con una
+virgola, puoi aggiungerne più d'uno insieme.
+
+Per dare un tag a più foto, selezionale e premi **`T`**, oppure scegli **Tag…** nel menu. Si apre un
+riquadro con tutti i tag della tua Libreria, e in cima ci sono quelli delle foto selezionate. Il
+segno di spunta vuol dire che il tag è su tutte le foto, il trattino che è solo su alcune, e accanto
+leggi quante («2 di 4»). Con un clic dai il tag a tutte, o lo togli se ce l'hanno già tutte. Mentre
+scrivi, l'elenco si riduce ai tag che corrispondono, e `Invio` aggiunge quello che hai scritto, che
+sia nuovo o no. Puoi anche scorrere l'elenco con `↑` `↓` e premere `Invio`. `Esc` chiude il
+riquadro. `T` funziona anche mentre guardi una foto in grande.
+
+Un tag può avere fino a 32 caratteri. Gli spazi vanno bene; virgole, virgolette doppie e barre
+rovesciate no. Le maiuscole non contano: se usi già `Alba` e scrivi `alba`, la foto prende `Alba`.
+Tutti i tag di una foto possono occupare fino a 1024 byte, cioè diverse decine.
+
+Per ritrovare le foto usa la riga **Tag** della [barra dei filtri](filters.md), o scrivi il tag nel
+campo di ricerca. Come la valutazione, i tag appartengono alla foto e sono salvati nel suo [file
+delle modifiche](../file-formats/sidecar.md): la seguono quando la rinomini, la copi o la sposti, e
+[`bayerz tag`](../command-line/tag.md) può leggerli e cambiarli. Una foto che ha solo dei tag non
+conta come modificata. Per ora Bayerz non scrive i tag nelle immagini esportate, e non legge quelli
+di altri programmi.
 
 ## Foto segnate
 

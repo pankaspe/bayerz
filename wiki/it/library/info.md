@@ -19,6 +19,6 @@ all'elenco**, in alto, torni indietro.
   dati vengono dall'[indice](folders.md#the-index): se la cartella della foto non è tra le tue
   Cartelle non ci sono, e la scheda ti propone di aggiungerla.
 - **File**: il nome, quello del JPEG dello stesso scatto se c'è, la cartella (con il percorso
-  completo), la dimensione su disco e se la foto è stata modificata. Poi la cartella di Cartelle a
+  completo), la dimensione su disco, se la foto è stata modificata e i suoi [tag](ratings.md#tags). Poi la cartella di Cartelle a
   cui appartiene e il disco su cui si trova, **Collegato** o **Non collegato**, con l'ID del disco
   (l'inizio del suo UUID, quanto basta per distinguere un disco da un altro).

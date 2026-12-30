@@ -2,7 +2,7 @@
 //! small superscripts (the ones chosen with a tick, bold, underlined in the accent; those that
 //! would show nothing faded), in groups headed by small capitals: stars (five to click, exactly
 //! that many or with "and more"), rejected, edited; the camera's modes; cameras, lenses, days;
-//! ISO speeds (several at once); focal lengths as a histogram with two handles; the filters
+//! ISO speeds (several at once); focal lengths as a histogram with two handles; tags; the filters
 //! saved under a name with Save and Clear; and, in the header, a line to type in (`search`).
 //! Each count says how many photos a click would show, the other groups as they are.
 
@@ -15,6 +15,7 @@ const Str = bz_ui.Str;
 const Rect = Ui.Rect;
 const Painter = Ui.Painter;
 const w = bz_ui.widgets;
+const tags = @import("bz_core").tags;
 const library = @import("bz_library");
 const filter = library.filter;
 const saved = library.saved;
@@ -170,6 +171,8 @@ pub const Options = struct {
 const label_width = 88;
 /// Cameras and lenses shown before the rest go into a menu.
 const max_texts = 5;
+/// Tags shown before the rest go into a menu.
+const max_tags = 8;
 /// Days shown before the rest go into a menu.
 const max_days = 5;
 /// ISO speeds shown before the rest go into a menu.
@@ -257,10 +260,10 @@ pub fn bar(ui: *Ui, st: *State, o: Options) !bool {
     // Cameras and lenses.
     try row(ui);
     try heading(ui, .filters_camera);
-    try texts(ui, ui.id(@src()), c.cameras, &f.cameras, st.gpa);
+    try texts(ui, ui.id(@src()), c.cameras, &f.cameras, st.gpa, max_texts);
     try ui.leaf(.none, .{ .width = .px(12) });
     try heading(ui, .filters_lens);
-    try texts(ui, ui.id(@src()), c.lenses, &f.lenses, st.gpa);
+    try texts(ui, ui.id(@src()), c.lenses, &f.lenses, st.gpa, max_texts);
     ui.close();
 
     // Days.
@@ -282,6 +285,22 @@ pub fn bar(ui: *Ui, st: *State, o: Options) !bool {
     ui.close();
     try focalBars(ui, ui.id(@src()), &f.focal, c.focals, c.shown);
     ui.close();
+
+    // Tags, once a photo has one.
+    if (c.given_tags or f.narrows(.tag)) {
+        try row(ui);
+        try heading(ui, .filters_tags);
+        const was = f.tags.items.items.len;
+        try texts(ui, ui.id(@src()), c.tags, &f.tags, st.gpa, max_tags);
+        // Photos with a tag picked, or those without any: not both.
+        if (f.tags.items.items.len > was) f.tagged = .any;
+        try divider(ui);
+        if (try chip(ui, ui.id(@src()), .{ .str = .filters_untagged }, c.untagged, f.tagged == .no)) {
+            f.tagged = if (f.tagged == .no) .any else .no;
+            if (f.tagged == .no) f.tags.clear(st.gpa);
+        }
+        ui.close();
+    }
 
     // The filters saved; Save and Clear.
     try row(ui);
@@ -371,12 +390,13 @@ fn starPicks(ui: *Ui, id: Id, f: *filter.Filter, c: *const filter.Counts) !void 
     try ui.leaf(.none, .{ .width = .px(2) });
 }
 
-/// Cameras or lenses: the most common first, the picked ones always, the rest in a menu.
-fn texts(ui: *Ui, id: Id, values: []const filter.Value, picks: *filter.Picks, gpa: Allocator) !void {
+/// Cameras, lenses or tags: the `most` most common first, the picked ones always, the rest in
+/// a menu.
+fn texts(ui: *Ui, id: Id, values: []const filter.Value, picks: *filter.Picks, gpa: Allocator, most: usize) !void {
     var shown: usize = 0;
     for (values, 0..) |v, k| {
         const on = picks.has(v.text);
-        if (shown >= max_texts and !on) continue;
+        if (shown >= most and !on) continue;
         shown += 1;
         const cid = Id.from(id, @src(), k);
         if (try chip(ui, cid, .{ .data = v.label }, v.count, on)) try picks.toggle(gpa, v.text);
@@ -385,7 +405,7 @@ fn texts(ui: *Ui, id: Id, values: []const filter.Value, picks: *filter.Picks, gp
     // Picked, and none of the photos now: still shown, to be let go.
     for (picks.items.items, 0..) |p, k| {
         const there = for (values) |v| {
-            if (std.ascii.eqlIgnoreCase(v.text, p)) break true;
+            if (tags.eql(v.text, p)) break true;
         } else false;
         if (there) continue;
         if (try chip(ui, Id.from(id, @src(), k), .{ .data = p }, 0, true)) {

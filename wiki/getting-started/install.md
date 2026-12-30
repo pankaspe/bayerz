@@ -76,11 +76,11 @@ You can always build Bayerz from its source code. All it needs is the Zig compil
 exactly, from `ziglang.org/download`; there are no libraries or other compilers to install.
 
 ```console
-git clone --branch v0.15.5 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.15.6 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast       # about 3 minutes the first time
 ./zig-out/bin/bayerz version
-bayerz 0.15.5
+bayerz 0.15.6
 ```
 
 > [!NOTE]

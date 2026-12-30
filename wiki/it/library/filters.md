@@ -1,7 +1,7 @@
 # Filtrare e cercare
 
-Come restringere la griglia per stelle, modalità, fotocamera, obiettivo, giorno, ISO e focale, o
-scrivendo quello che cerchi.
+Come restringere la griglia per stelle, modalità, fotocamera, obiettivo, giorno, ISO, focale e
+tag, o scrivendo quello che cerchi.
 
 La **barra dei filtri**, sotto la riga in alto, restringe quello che vedi nella griglia. In una
 cartella filtra le foto e lascia al loro posto le cartelle. Nella vista per data filtra le foto di
@@ -22,18 +22,19 @@ si leggono lo stesso: il testo ha un contrasto di almeno 4,5:1 in tutti i temi, 
 | **Giorno** | Prima i giorni più recenti; gli altri sono dietro **+N**. |
 | **ISO** | Tutte le sensibilità usate, dalla più bassa; se ne scegli più di una, vedi le foto di ciascuna. Le dieci più comuni sono in vista, le altre dietro **+N**. Un intervallo scritto a mano, o preso da un vecchio filtro salvato, compare come una scelta in più: con un clic lo togli. |
 | **Focale** | Un istogramma con una barra per ogni lunghezza focale (se sono più di 16, alcune barre ne raccolgono più di una), alta in base alle foto che mostrerebbe. Le due maniglie sotto si agganciano ai bordi delle barre: trascina la più vicina, oppure usa `←` `→` per quella bassa e aggiungi `Maiusc` per quella alta. Con un doppio clic le riprendi tutte. Con un clic su una barra scegli solo quella, con un altro clic di nuovo tutte. Accanto trovi le focali scelte e quante foto mostrano. |
+| **Tag** | I [tag](ratings.md#tags) delle foto, dal più usato; gli altri sono dietro **+N**. Se ne scegli più di uno, vedi le foto che ne hanno almeno uno. **Senza tag** mostra quelle che non ne hanno. La riga compare solo quando almeno una foto ha un tag. |
 
 I gruppi si combinano: tre stelle con **e più** insieme a **Live ND** mostra le foto Live ND con
 almeno tre stelle. Appena scegli un ISO o una focale, le foto di cui quel valore non è noto restano
 fuori.
 
 **Cercare.** Il campo in alto (`Ctrl+F`) cerca quello che scrivi nel nome della foto, nella
-fotocamera e nell'obiettivo. Puoi anche scrivere le scelte della barra a parole, e chiedere qualcosa
+fotocamera, nell'obiettivo e nei tag. Puoi anche scrivere le scelte della barra a parole, e chiedere qualcosa
 in più:
 
 | Scrivi | Mostra |
 |---|---|
-| `alpi` | Le foto con *alpi* nel nome, nella fotocamera o nell'obiettivo. |
+| `alpi` | Le foto con *alpi* nel nome, nella fotocamera, nell'obiettivo o in un tag. |
 | `camera:om` `lens:"12-40"` | Le foto la cui fotocamera, o il cui obiettivo, contiene quelle lettere (`camera="OM-1"`: proprio quel nome). |
 | `iso>=3200` `focal<=50` `f<=4` | Confronti (`>=`, `<=`, `>`, `<`, `=`); `focal` è in millimetri, `f` è il diaframma. |
 | `iso=200..800` `focal=12..` | Un intervallo; puoi lasciare fuori uno dei due estremi. |
@@ -42,6 +43,8 @@ in più:
 | `stars=3` `stars>=3` `stars=0` | Esattamente tre stelle; almeno tre; nessuna. |
 | `day=2025-04-23` | Le foto scattate quel giorno. |
 | `mode=high_res` | Quella modalità (`single`, `high_res`, `live_nd`, `hdr`, `focus_stack`, `bracket`, `burst`, `other`). |
+| `tag:rosa` `tag="Monte Rosa"` | Le foto con un tag che contiene quelle lettere; proprio con quel tag. |
+| `tagged` `-tagged` | Quelle con almeno un tag; quelle senza. |
 | `edited` `rejected` | Le modificate, le scartate; con `-edited` e `-rejected` tutte le altre (un `-` davanti a una parola ne inverte il senso). |
 
 `Invio` ti riporta alle foto. `Esc`, o la **×**, svuota il campo, e un secondo `Esc` ne esce.

@@ -11,7 +11,7 @@ strumenti è uno dei comandi di questa sezione. Accetta gli argomenti di quel co
 quello che il comando scrive con `--json`. `preview` restituisce anche l'immagine, così l'agente può
 vederla.
 
-Strumenti: `info`, `modules`, `get`, `edit_set`, `edit_remove`, `edit_reset`, `edit_paste`, `edit_mask`, `edit_named_mask`, `edit_rename_mask`, `edit_delete_mask`, `edit_detach_mask`, `edit_retouch_add`, `edit_retouch_remove`, `edit_pick_white`, `edit_auto_range`, `edit_undo`, `edit_redo`, `edit_off`, `edit_on`, `variants`, `snapshots`, `rate`, `preset_list`, `preset_show`, `preset_save`, `preset_apply`, `analyze`, `compare`, `render`, `preview`.
+Strumenti: `info`, `modules`, `get`, `edit_set`, `edit_remove`, `edit_reset`, `edit_paste`, `edit_mask`, `edit_named_mask`, `edit_rename_mask`, `edit_delete_mask`, `edit_detach_mask`, `edit_retouch_add`, `edit_retouch_remove`, `edit_pick_white`, `edit_auto_range`, `edit_undo`, `edit_redo`, `edit_off`, `edit_on`, `variants`, `snapshots`, `rate`, `tag`, `preset_list`, `preset_show`, `preset_save`, `preset_apply`, `analyze`, `compare`, `render`, `preview`.
 
 ## Collegare un agente
 

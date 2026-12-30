@@ -6,6 +6,30 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.15.6] - 2026-12-30
+
+Tags in the Library.
+
+### Added
+- **Tags**: words of your own given to photos, kept in their sidecars beside the rating (at most 32 characters each, spaces allowed; capitals make no difference).
+- The chosen photo's tags in the sidebar, each with a × and a line to add more. **`T`**, or **Tags…** in the menu, opens a box over the selected photos, or the one viewed large: a tick for the tags all of
+  them have, a dash and "2 of 4" for those only some have; typing finds a tag or makes a new one.
+- **A row of tags in the filters**: the eight most used, the others behind +N, and Untagged. Typed: `tag:rosa`, `tag="Monte Rosa"`, `tagged`, `-tagged`; plain words look in the tags too.
+- Tags in Info; `bayerz tag FILE [add TAG... | remove TAG... | clear]`, with `--json`, and the MCP tool `tag`.
+
+### Changed
+- Sidecar format 17 and index version 4. An older index is read as it is, and the sidecars are read again once for their tags; the photos are not.
+- A photo with only tags does not count as edited, as with a rating alone; its sidecar goes with its last tag.
+- `--png-menu`, `--png-rename` and the new `--png-tags` work with `--place` alone.
+
+### Checked
+- In drawings of the window on copies of 28 real photos tagged from the command line, dark and light, in Italian; the box by its keys in a test.
+
+### Known limits
+- Tags are not written in exported pictures, nor read from other programs' files. A tag cannot be renamed everywhere at once.
+- An older Bayerz does not write over a sidecar of format 17.
+- Not tried live in the window. For the minor's close: a long fuzz of `edit` and `library`, the Windows tests.
+
 ## [0.15.5] - 2026-12-30
 
 A RAW and its JPEG are one photo.

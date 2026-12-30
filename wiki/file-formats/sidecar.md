@@ -13,9 +13,10 @@ file.
 
 ```zig
 .{
-    .schema = 16,
-    .written_by = "Bayerz 0.12.10",
+    .schema = 17,
+    .written_by = "Bayerz 0.15.6",
     .rating = 4,
+    .tags = .{ "glacier", "Monte Rosa" },
     .current = "punchy",
     .variants = .{
         .{
@@ -47,6 +48,9 @@ file.
   It belongs to the photo and not to a variant. You set it in the
   [Library](../library/ratings.md#rating-photos) or with [`bayerz rate`](../command-line/rate.md). A
   sidecar with only a rating doesn't count as an edit, and is deleted when you take the rating away.
+- `tags` are the photo's tags, in alphabetical order, and are missing if there are none. Like the
+  rating they belong to the photo, and tags alone don't count as an edit. You give them in the
+  [Library](../library/ratings.md#tags) or with [`bayerz tag`](../command-line/tag.md).
 - `current` is the [variant](../editing/variants.md) that commands use.
 - `edit` holds the instances, in the order they run, and the named masks.
 - `history` holds every change with its time. Undo and redo move along it.

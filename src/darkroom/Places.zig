@@ -141,12 +141,16 @@ pub const Task = struct {
         switch (t.work) {
             .list => |*l| if (l.*) |*x| x.deinit(),
             .read => |r| {
-                for (r.results) |*x| if (x.facts) |*f| f.deinit();
+                for (r.results) |*x| {
+                    if (x.facts) |*f| f.deinit();
+                    t.gpa.free(x.marks.tags);
+                }
                 t.gpa.free(r.results);
                 t.gpa.free(r.files);
                 t.gpa.free(r.block);
             },
             .marks => |r| {
+                for (r.results) |m| t.gpa.free(m.tags);
                 t.gpa.free(r.results);
                 t.gpa.free(r.files);
                 t.gpa.free(r.block);
@@ -156,7 +160,8 @@ pub const Task = struct {
     }
 };
 
-/// What the sidecar of `root/found` says: its rating, and whether it holds an edit. A sidecar
+/// What the sidecar of `root/found` says: its rating, its tags (owned by the caller), and
+/// whether it holds an edit. A sidecar
 /// that cannot be read says nothing (its photo shows no rating, as in the grid).
 pub fn marksOf(gpa: Allocator, io: std.Io, root: []const u8, found: scan.Found) Index.Marks {
     if (found.sidecar == Index.no_sidecar) return .{};
@@ -165,7 +170,9 @@ pub fn marksOf(gpa: Allocator, io: std.Io, root: []const u8, found: scan.Found) 
     defer gpa.free(path);
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(bz_edit.Sidecar.max_bytes)) catch return m;
     defer gpa.free(bytes);
-    m.rating = @backingInt(bz_edit.Sidecar.ratingOf(gpa, bytes) catch .none);
+    const said = bz_edit.Sidecar.saidOf(gpa, bytes) catch return m;
+    m.rating = @backingInt(said.rating);
+    m.tags = said.tags;
     m.edited = bz_edit.Sidecar.editPart(bytes) != null;
     return m;
 }
@@ -443,7 +450,7 @@ fn landed(ps: *Places, t: *Task) !bool {
         .marks => |r| {
             const c = &(ps.current orelse return false);
             const was = ps.index.generation;
-            scan.recordMarks(&ps.index, c.place, r.files, r.results);
+            try scan.recordMarks(&ps.index, c.place, r.files, r.results);
             if (ps.index.generation == was) return false;
             ps.unsaved = true;
             return true;

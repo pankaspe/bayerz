@@ -2,7 +2,7 @@
 //! user added) and, for every RAW file under them, its size and modification time (to tell a
 //! changed file), a fingerprint (to recognise a moved one) and the facts the helper read
 //! (date, camera, lens, ISO, focal length, mode, series), with what its sidecar says (rating,
-//! edited). Files are never copied or moved: the index only points at them.
+//! edited, tags). Files are never copied or moved: the index only points at them.
 //!
 //! Kept in one file of its own format (`encode`, `decode`): little-endian, a string table for
 //! the texts many photos share (camera, lens), every count and length bounded, a CRC-32 at
@@ -11,6 +11,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Writer = std.Io.Writer;
+const core = @import("bz_core");
 const raw = @import("bz_raw");
 const modes = raw.modes;
 const pairs = @import("pairs.zig");
@@ -35,9 +36,10 @@ followers: usize = 0,
 paired_of: u64 = 0,
 
 pub const magic = "BZIX";
-pub const version: u32 = 3;
+pub const version: u32 = 4;
 /// The oldest version read: version 1 had no sidecar marks nor models, version 2 did not know
-/// files of several frames (their photos read again by the next scan).
+/// files of several frames (their photos read again by the next scan), version 3
+/// no tags (its sidecars read again).
 pub const oldest_version: u32 = 1;
 /// `Photo.mtime` of a photo to read again whatever its file's time.
 pub const stale_mtime: i64 = std.math.minInt(i64);
@@ -101,6 +103,8 @@ pub const Photo = struct {
     edited: bool = false,
     /// The camera's model alone (`camera` has the maker too); a shared text, 0: not known.
     model: u32 = 0,
+    /// Its sidecar's tags (`core.tags`), a shared text; 0: none.
+    tags: u32 = 0,
 
     pub fn stars(p: Photo) u8 {
         return if (p.rating <= 5) p.rating else 0;
@@ -121,6 +125,8 @@ pub const Photo = struct {
 pub const no_sidecar: i64 = 0;
 /// `Photo.sidecar` of a photo whose sidecar was never looked at.
 pub const sidecar_unread: i64 = std.math.minInt(i64);
+/// `Photo.sidecar` of a sidecar to read again whatever its time.
+pub const sidecar_stale: i64 = std.math.minInt(i64) + 1;
 /// `Photo.rating` of a rejected photo.
 pub const rating_rejected: u8 = 6;
 
@@ -331,18 +337,20 @@ pub fn removeMarked(x: *Index, gone: []const bool) void {
 }
 
 /// What photo `i`'s sidecar says now (`sidecar` its time, `Photo.sidecar`).
-pub fn setMarks(x: *Index, i: u32, m: Marks) void {
+pub fn setMarks(x: *Index, i: u32, m: Marks) Allocator.Error!void {
     if (i >= x.photos.items.len) return;
     const p = &x.photos.items[i];
-    if (p.sidecar == m.sidecar and p.rating == m.rating and p.edited == m.edited) return;
+    const tags = try x.intern(m.tags);
+    if (p.sidecar == m.sidecar and p.rating == m.rating and p.edited == m.edited and p.tags == tags) return;
     p.sidecar = m.sidecar;
     p.rating = @min(m.rating, rating_rejected);
     p.edited = m.edited;
+    p.tags = tags;
     x.generation +%= 1;
 }
 
 /// What a photo's sidecar says.
-pub const Marks = struct { sidecar: i64 = no_sidecar, rating: u8 = 0, edited: bool = false };
+pub const Marks = struct { sidecar: i64 = no_sidecar, rating: u8 = 0, edited: bool = false, tags: []const u8 = "" };
 
 fn rehash(x: *Index) Allocator.Error!void {
     x.by_path.clearRetainingCapacity();
@@ -425,6 +433,8 @@ pub fn encodeAs(x: *const Index, w: *Writer, v: u32) Writer.Error!void {
         try c.int(u8, p.rating);
         try c.int(u8, @intFromBool(p.edited));
         try c.int(u32, p.model);
+        if (v < 4) continue;
+        try c.int(u32, p.tags);
     }
     const sum = c.hash.final();
     try w.writeInt(u32, sum, .little);
@@ -528,7 +538,7 @@ pub fn decode(gpa: Allocator, bytes: []const u8) DecodeError!Index {
 
     const n_photos = try r.count(max_photos);
     // Each photo takes at least `photo_min` bytes: a count beyond what is left is a lie.
-    const photo_min: usize = 2 + 2 + 8 + 8 + 8 + 1 + 8 + 4 * 5 + 2 + 4 + mode_bytes + @as(usize, if (v >= 2) marks_bytes else 0);
+    const photo_min: usize = 2 + 2 + 8 + 8 + 8 + 1 + 8 + 4 * 5 + 2 + 4 + mode_bytes + @as(usize, if (v >= 2) marks_bytes else 0) + @as(usize, if (v >= 4) 4 else 0);
     if (n_photos > r.left() / photo_min) return error.InvalidIndex;
     try x.photos.ensureTotalCapacity(gpa, n_photos);
     try x.by_path.ensureTotalCapacity(gpa, @intCast(n_photos));
@@ -568,7 +578,12 @@ pub fn decode(gpa: Allocator, bytes: []const u8) DecodeError!Index {
             if (p.sidecar == sidecar_unread and (p.rating != 0 or p.edited)) return error.InvalidIndex;
             p.model = try r.stringId(&x);
         }
-        if (v < version) p.mtime = stale_mtime;
+        if (v >= 4) {
+            p.tags = try r.stringId(&x);
+            if (!core.tags.validSet(x.string(p.tags))) return error.InvalidIndex;
+            if (p.sidecar == sidecar_unread and p.tags != 0) return error.InvalidIndex;
+        } else if (p.sidecar != sidecar_unread and p.sidecar != no_sidecar) p.sidecar = sidecar_stale;
+        if (v < 3) p.mtime = stale_mtime;
         const got = x.by_path.getOrPutAssumeCapacity(.{ .place = p.place, .path = p.path });
         if (got.found_existing) return error.InvalidIndex;
         got.value_ptr.* = @intCast(x.photos.items.len);

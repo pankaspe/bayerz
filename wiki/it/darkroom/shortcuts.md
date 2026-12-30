@@ -94,6 +94,7 @@ Tutti i tasti di Bayerz, come li mostra `?` nella finestra.
 | `1 … 5` | Valuta la selezione, da 1 a 5 stelle |
 | `0` | Togli la valutazione |
 | `X` | Scarta, o annulla lo scarto |
+| `T` | Metti i tag alla selezione |
 | `S` | Apri o chiudi la serie della foto scelta (bracketing, raffica) |
 | `M` | Segna la selezione, o togli il segno |
 | `B` | Metti la selezione nell'ultima galleria usata |

@@ -84,6 +84,8 @@ pub const Entry = struct {
     rating: Rating = .none,
     /// A rating being written: shown in place of `rating` until the sidecar is read again.
     wanted: ?Rating = null,
+    /// Its sidecar's tags, as last read or as given since (`core.tags`; owned).
+    tags: []u8 = &.{},
     /// The file could not be read: what the cache had stays.
     offline: bool = false,
     /// Its file key is not known (unreadable, and not in the index).
@@ -250,6 +252,8 @@ pub const Task = struct {
         key: u64,
         edit: u64 = thumbs.none,
         rating: Rating = .none,
+        /// Owned until its entry takes them.
+        tags: []u8 = &.{},
         offline: bool = false,
         unknown: bool = false,
         failed: bool = false,
@@ -323,6 +327,7 @@ pub const Task = struct {
 
     fn deinit(t: *Task) void {
         for (t.items) |*it| {
+            t.gpa.free(it.tags);
             if (it.picture) |p| t.gpa.free(p.words);
             if (it.decoded) |*d| d.deinit(t.gpa);
         }
@@ -340,7 +345,9 @@ pub const Task = struct {
             const bytes = try sidecarOf(t.gpa, t.io, it.path);
             defer if (bytes) |b| t.gpa.free(b);
             it.edit = editKeyOf(bytes);
-            it.rating = if (bytes) |b| try bz_edit.Sidecar.ratingOf(t.gpa, b) else .none;
+            const said: bz_edit.Sidecar.Said = if (bytes) |b| try bz_edit.Sidecar.saidOf(t.gpa, b) else .{};
+            it.rating = said.rating;
+            it.tags = said.tags;
         } else |_| {
             const h = it.hint orelse {
                 it.unknown = true;
@@ -470,8 +477,8 @@ fn decodeOne(t: *Task, it: *Task.Item) void {
     };
 }
 
-/// The edit key of a photo whose sidecar has these bytes (null: none): its rating left out, and
-/// `thumbs.none` when it holds nothing but a rating.
+/// The edit key of a photo whose sidecar has these bytes (null: none): its rating and tags left out, and
+/// `thumbs.none` when it holds nothing but them.
 pub fn editKeyOf(sidecar: ?[]const u8) u64 {
     const bytes = sidecar orelse return thumbs.none;
     return thumbs.editKey(bz_edit.Sidecar.editPart(bytes));
@@ -592,6 +599,7 @@ pub fn deinit(th: *Thumbnails) void {
 fn free(th: *Thumbnails, e: *Entry) void {
     e.letGo(th.gpa);
     th.gpa.free(e.path);
+    th.gpa.free(e.tags);
     th.gpa.destroy(e);
 }
 
@@ -817,6 +825,7 @@ fn apply(th: *Thumbnails, t: Task) Allocator.Error!void {
                 if (!it.offline) {
                     e.edit = it.edit;
                     e.rating = it.rating;
+                    std.mem.swap([]u8, &e.tags, &it.tags);
                 }
                 if (it.picture) |p| {
                     e.take(th.gpa, p);

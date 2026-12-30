@@ -33,7 +33,7 @@ passa a [Come funziona Bayerz](how-it-works/sensor-to-picture.md).
   - [La griglia](library/grid.md)
   - [Filtrare e cercare](library/filters.md)
 - Ordinare le foto
-  - [Stelle, segni e serie](library/ratings.md)
+  - [Stelle, tag, segni e serie](library/ratings.md)
   - [Gallerie](library/galleries.md)
   - [Info](library/info.md)
   - [Lavorare con i file](library/files.md)
@@ -115,6 +115,7 @@ passa a [Come funziona Bayerz](how-it-works/sensor-to-picture.md).
   - [variant](command-line/variant.md)
   - [snapshot](command-line/snapshot.md)
   - [rate](command-line/rate.md)
+  - [tag](command-line/tag.md)
   - [preset](command-line/preset.md)
 - Esaminare
   - [info](command-line/info.md)

@@ -1,7 +1,7 @@
-# Stars, marks and series
+# Stars, tags, marks and series
 
-Ways to sort a day's worth of photos: stars, rejects, marks for the ones to come back to, and series
-that keep a bracket or a burst together.
+Ways to sort a day's worth of photos: stars, rejects, tags that say what is in them, marks for the
+ones to come back to, and series that keep a bracket or a burst together.
 
 ## Rating photos
 
@@ -28,6 +28,34 @@ you never edited, it gets a sidecar with only the rating, and it still doesn't c
 remove the rating and that file is deleted. Ratings are written in the background, so you can rate
 hundreds of photos at once without waiting for the disk. If Bayerz can't read a sidecar, or it was
 saved by a newer version, it leaves the file alone and tells you why in the bar.
+
+## Tags
+
+A tag is a word or two of your own, such as `glacier` or `Monte Rosa`, that lets you find a photo
+again by what is in it.
+
+The chosen photo's tags are at the bottom of the sidebar, under its shooting data. Click the **×**
+on one to take it away, or write in the line below and press `Enter` to add one; with commas between
+them you can add several at once.
+
+To tag several photos together, select them and press **`T`**, or choose **Tags…** in the menu. A
+box opens with all the tags in your Library, those of the selected photos first. A tick means that
+every photo has the tag, a dash that only some do, and beside it you read how many ("2 of 4"). Click
+a tag to give it to all the photos, or to take it away when they all have it already. As you type,
+the list narrows to the tags that match, and `Enter` adds what you wrote, whether it is new or not.
+You can also move through the list with `↑` `↓` and press `Enter`. `Esc` closes the box. `T` works
+while you are viewing a photo large too.
+
+A tag has at most 32 characters. It can contain spaces, but not commas, double quotes or
+backslashes. Capitals make no difference: if you already use `Alba` and type `alba`, the photo gets
+`Alba`. The tags of one photo can take up to 1024 bytes in all, which is several dozen.
+
+To find photos by tag, use the **Tags** row of the [filter bar](filters.md) or type the tag in the
+search field. Like the rating, tags belong to the photo and are stored in its
+[sidecar](../file-formats/sidecar.md), so they follow it when you rename, copy or move it, and
+[`bayerz tag`](../command-line/tag.md) can read and change them. A photo with only tags doesn't
+count as edited. Bayerz doesn't write tags into exported pictures yet, and doesn't read those of
+other programs.
 
 ## Marked photos
 

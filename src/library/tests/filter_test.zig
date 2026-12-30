@@ -379,3 +379,67 @@ test "a file only its name is known of passes by its name alone" {
         try testing.expect(!try filter.passesByName(a, &f, "_DSF2161.RAF"));
     }
 }
+
+const tagged_photos = [_]Facts{
+    .{ .name = "a.ORF", .tags = "alba\nMonte Rosa", .rating = 3 },
+    .{ .name = "b.ORF", .tags = "Alba" },
+    .{ .name = "c.ORF", .tags = "città" },
+    .{ .name = "d.ORF" },
+};
+
+fn passed(line: []const u8) ![4]bool {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var f = try filter.read(gpa, line);
+    defer f.deinit(gpa);
+    var keep: [4]bool = undefined;
+    _ = try filter.apply(arena.allocator(), &f, &tagged_photos, &keep);
+    return keep;
+}
+
+test "tags: any of those picked, with the other groups; typed; none at all" {
+    try testing.expectEqual([4]bool{ true, true, false, false }, try passed("tag=\"ALBA\""));
+    try testing.expectEqual([4]bool{ true, false, true, false }, try passed("tag=\"monte rosa\" tag=\"CITTÀ\""));
+    try testing.expectEqual([4]bool{ true, false, false, false }, try passed("tag=\"alba\" stars>=1"));
+    try testing.expectEqual([4]bool{ false, false, false, true }, try passed("-tagged"));
+    try testing.expectEqual([4]bool{ true, true, true, false }, try passed("tagged"));
+    try testing.expectEqual([4]bool{ true, false, false, false }, try passed("rosa"));
+    try testing.expectEqual([4]bool{ true, false, false, false }, try passed("tag:alba tag:rosa"));
+    try testing.expectEqual([4]bool{ false, false, true, true }, try passed("-tag:alba"));
+    try testing.expectEqual([4]bool{ false, false, false, false }, try passed("tag:\xff"));
+}
+
+test "tags counted whatever their capitals, most photos first" {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    var f: filter.Filter = .{};
+    defer f.deinit(gpa);
+    var keep: [4]bool = undefined;
+    const c = try filter.apply(arena.allocator(), &f, &tagged_photos, &keep);
+    try testing.expect(c.given_tags);
+    try testing.expectEqual(@as(usize, 3), c.tags.len);
+    try testing.expectEqualStrings("alba", c.tags[0].text);
+    try testing.expectEqual(@as(u32, 2), c.tags[0].count);
+    try testing.expectEqual(@as(u32, 1), c.untagged);
+    // Its own choice does not lower the others' counts.
+    try f.tags.toggle(gpa, "Alba");
+    const d = try filter.apply(arena.allocator(), &f, &tagged_photos, &keep);
+    try testing.expectEqual(@as(u32, 2), d.shown);
+    try testing.expectEqual(@as(usize, 3), d.tags.len);
+}
+
+test "a filter of tags as a line and back" {
+    for ([_][]const u8{ "tag=\"Monte Rosa\" tag=\"città\"", "-tagged", "stars>=3 tag=\"alba\" rosa" }) |line| {
+        var f = try filter.read(gpa, line);
+        defer f.deinit(gpa);
+        var out: std.Io.Writer.Allocating = .init(gpa);
+        defer out.deinit();
+        try filter.write(&f, &out.writer);
+        try testing.expectEqualStrings(line, out.written());
+        var g = try f.clone(gpa);
+        defer g.deinit(gpa);
+        try testing.expect(f.eql(&g));
+        g.clear(gpa);
+        try testing.expect(g.empty());
+    }
+}

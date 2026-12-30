@@ -35,6 +35,8 @@ pub const Shown = struct {
     folder: []const u8,
     rating: Rating = .none,
     edited: bool = false,
+    /// `core.tags`.
+    tags: []const u8 = "",
     shot: shot.Shot = .{},
     /// Seconds by the camera's clock.
     taken: ?i64 = null,
@@ -50,6 +52,7 @@ const names = [_]Str{
     .info_taken,   .info_camera,    .info_serial, .info_lens,   .info_focal,   .info_aperture,
     .info_shutter, .info_iso,       .info_mode,   .info_series, .info_name,    .info_jpeg,
     .info_folder,  .info_file_size, .info_place,  .info_disk,   .info_disk_id, .info_edit,
+    .info_tags,
 };
 
 fn nameWidth(ui: *const Ui) f32 {
@@ -125,6 +128,10 @@ pub fn tab(ui: *Ui, id: Id, s: ?Shown, kind: *scopes.Kind, data: ?*const scopes.
         try info.row(ui, nw, Id.from(id, @src(), 0), .info_file_size, try ui.format(.export_bytes_mb, &.{try ui.number("{d:.1}", .{mb})}));
     }
     try info.row(ui, nw, Id.from(id, @src(), 0), .info_edit, .{ .str = if (p.edited) .info_edited else .info_not_edited });
+    if (p.tags.len > 0) {
+        const line = try std.mem.replaceOwned(u8, a, p.tags, "\n", ", ");
+        try info.row(ui, nw, Id.from(id, @src(), 0), .info_tags, .{ .data = line });
+    }
     try info.row(ui, nw, Id.from(id, @src(), 0), .info_place, if (p.where.place) |n| .{ .data = n } else .{ .str = .info_no_place });
     if (p.where.place != null) {
         try info.row(ui, nw, Id.from(id, @src(), 0), .info_disk, .{ .str = if (p.where.connected) .info_disk_connected else .places_not_connected });

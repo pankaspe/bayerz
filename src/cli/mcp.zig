@@ -205,6 +205,11 @@ pub const tools = [_]Tool{
         file_param,
         .{ .name = "rating", .kind = .{ .choice = &.{ "0", "1", "2", "3", "4", "5", "reject", "none" } }, .doc = "The rating to set (shown, not changed, when absent).", .to = .positional },
     } },
+    .{ .name = "tag", .title = "Show a photo's tags, add some or take them away", .command = "tag", .read_only = false, .params = &.{
+        file_param,
+        .{ .name = "action", .kind = .{ .choice = &.{ "add", "remove", "clear" } }, .doc = "What to do (the tags are shown when absent).", .to = .positional },
+        .{ .name = "tags", .kind = .strings, .doc = "With add and remove: the tags.", .to = .positional },
+    } },
     .{ .name = "analyze", .title = "Measure clipping and tones of a developed picture", .command = "analyze", .read_only = true, .params = &.{
         file_param,
         variant_param,

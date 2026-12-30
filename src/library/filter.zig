@@ -1,6 +1,6 @@
 //! Narrowing the Library's photos by what the index knows of them: the rating, rejected or not,
-//! edited or not, the camera's mode, camera, lens, day, ISO and focal length ranges, and words
-//! typed. Each group of choices counts its photos among those the other groups let through, so a
+//! edited or not, the camera's mode, camera, lens, day, ISO and focal length ranges, tags, and
+//! words typed. Each group of choices counts its photos among those the other groups let through, so a
 //! count says what a click would show.
 //!
 //! A filter is also a line of text (`write`, `read`): what is saved under a name, and what can
@@ -9,19 +9,21 @@
 //!   `-edited`, `type=raw,jpg,other` (what the file is), `mode=high_res,live_nd` (`modeName`), `camera="OM-1"` and `lens="…"` (exactly,
 //!   any case; `camera:om` holds the letters), `day=2025-04-23`, `iso=200,400` (any of these
 //!   speeds), `iso=200..6400` (an end may be left out), `iso>=3200`, `focal<=50`
-//!   (millimetres), `f<=4` (aperture), `name:_C09`;
-//!   any other word is looked for in the name, camera and lens.
+//!   (millimetres), `f<=4` (aperture), `name:_C09`, `tag="Monte Rosa"` (exactly, any case;
+//!   `tag:rosa` holds the letters), `tagged` / `-tagged` (with tags or without);
+//!   any other word is looked for in the name, camera, lens and tags.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const Writer = std.Io.Writer;
+const tags = @import("bz_core").tags;
 const modes = @import("bz_raw").modes;
 const Index = @import("Index.zig");
 const timeline = @import("timeline.zig");
 const scan = @import("scan.zig");
 
 /// The groups of choices, in the bar's order.
-pub const Group = enum { kind, stars, rejected, edited, mode, camera, lens, day, iso, focal, text };
+pub const Group = enum { kind, stars, rejected, edited, mode, camera, lens, day, iso, focal, tag, text };
 
 /// The camera's modes as the bar offers them.
 pub const Mode = enum {
@@ -117,6 +119,8 @@ pub const Facts = struct {
     focal: u32 = 0,
     /// Tenths of an f-number.
     aperture: u16 = 0,
+    /// Its tags (`core.tags`).
+    tags: []const u8 = "",
 
     pub fn kinds(f: Facts) std.EnumSet(Kind) {
         var k: std.EnumSet(Kind) = .initOne(.of(f.name));
@@ -146,6 +150,7 @@ pub const Facts = struct {
             .iso = p.iso,
             .focal = p.focal,
             .aperture = p.aperture,
+            .tags = x.string(p.tags),
         };
     }
 };
@@ -161,13 +166,13 @@ pub const Picks = struct {
     }
 
     pub fn has(p: *const Picks, s: []const u8) bool {
-        for (p.items.items) |x| if (std.ascii.eqlIgnoreCase(x, s)) return true;
+        for (p.items.items) |x| if (tags.eql(x, s)) return true;
         return false;
     }
 
     /// `s` picked, or let go when it was.
     pub fn toggle(p: *Picks, gpa: Allocator, s: []const u8) Allocator.Error!void {
-        for (p.items.items, 0..) |x, i| if (std.ascii.eqlIgnoreCase(x, s)) {
+        for (p.items.items, 0..) |x, i| if (tags.eql(x, s)) {
             gpa.free(p.items.orderedRemove(i));
             return;
         };
@@ -175,7 +180,7 @@ pub const Picks = struct {
     }
 
     pub fn add(p: *Picks, gpa: Allocator, s: []const u8) Allocator.Error!void {
-        if (s.len == 0 or s.len > max_pick or p.items.items.len >= max_picks or p.has(s)) return;
+        if (s.len == 0 or s.len > max_pick or !std.unicode.utf8ValidateSlice(s) or p.items.items.len >= max_picks or p.has(s)) return;
         try p.items.ensureUnusedCapacity(gpa, 1);
         p.items.appendAssumeCapacity(try gpa.dupe(u8, s));
     }
@@ -212,12 +217,17 @@ pub const Filter = struct {
     iso: Range = .{},
     /// Tenths of a millimetre.
     focal: Range = .{},
+    /// Photos with any of these tags.
+    tags: Picks = .{},
+    /// Yes: only photos with tags; no: only those without.
+    tagged: Flag = .any,
     /// What was typed (owned).
     text: std.ArrayList(u8) = .empty,
 
     pub fn deinit(f: *Filter, gpa: Allocator) void {
         f.cameras.deinit(gpa);
         f.lenses.deinit(gpa);
+        f.tags.deinit(gpa);
         f.days.deinit(gpa);
         f.isos.deinit(gpa);
         f.text.deinit(gpa);
@@ -248,6 +258,7 @@ pub const Filter = struct {
             .day => f.days.items.len > 0,
             .iso => !f.iso.open() or f.isos.items.len > 0,
             .focal => !f.focal.open(),
+            .tag => f.tags.items.items.len > 0 or f.tagged != .any,
             .text => std.mem.trim(u8, f.text.items, " ").len > 0,
         };
     }
@@ -262,6 +273,8 @@ pub const Filter = struct {
         f.modes = .empty;
         f.cameras.clear(gpa);
         f.lenses.clear(gpa);
+        f.tags.clear(gpa);
+        f.tagged = .any;
         f.days.clearRetainingCapacity();
         f.isos.clearRetainingCapacity();
         f.iso = .{};
@@ -312,17 +325,18 @@ pub const Filter = struct {
 
     pub fn eql(a: *const Filter, b: *const Filter) bool {
         return a.kinds.eql(b.kinds) and a.stars == b.stars and (a.stars == 0 or a.stars_more == b.stars_more) and a.rejected == b.rejected and a.edited == b.edited and
-            a.modes.eql(b.modes) and a.cameras.eql(&b.cameras) and a.lenses.eql(&b.lenses) and
+            a.modes.eql(b.modes) and a.cameras.eql(&b.cameras) and a.lenses.eql(&b.lenses) and a.tags.eql(&b.tags) and a.tagged == b.tagged and
             std.mem.eql(i64, a.days.items, b.days.items) and std.mem.eql(u32, a.isos.items, b.isos.items) and std.meta.eql(a.iso, b.iso) and
             std.meta.eql(a.focal, b.focal) and std.mem.eql(u8, a.text.items, b.text.items);
     }
 
     /// A copy, owning its own texts.
     pub fn clone(f: *const Filter, gpa: Allocator) Allocator.Error!Filter {
-        var c: Filter = .{ .kinds = f.kinds, .stars = f.stars, .stars_more = f.stars_more, .rejected = f.rejected, .edited = f.edited, .modes = f.modes, .iso = f.iso, .focal = f.focal };
+        var c: Filter = .{ .kinds = f.kinds, .stars = f.stars, .stars_more = f.stars_more, .rejected = f.rejected, .edited = f.edited, .modes = f.modes, .iso = f.iso, .focal = f.focal, .tagged = f.tagged };
         errdefer c.deinit(gpa);
         for (f.cameras.items.items) |s| try c.cameras.add(gpa, s);
         for (f.lenses.items.items) |s| try c.lenses.add(gpa, s);
+        for (f.tags.items.items) |s| try c.tags.add(gpa, s);
         try c.days.appendSlice(gpa, f.days.items);
         try c.isos.appendSlice(gpa, f.isos.items);
         try c.text.appendSlice(gpa, f.text.items);
@@ -339,7 +353,7 @@ fn cutUtf8(s: []const u8, max: usize) []const u8 {
 
 // --- Words typed.
 
-pub const Field = enum { any, name, camera, lens, stars, iso, focal, f, mode, day, rejected, edited };
+pub const Field = enum { any, name, camera, lens, stars, iso, focal, f, mode, day, rejected, edited, tag, tagged };
 pub const Op = enum { has, eq, ge, le, gt, lt, range };
 
 pub const Term = struct {
@@ -410,6 +424,7 @@ fn termOf(word: []const u8) Term {
     const plain: Term = .{ .field = .any, .op = .has, .negated = negated, .text = unquote(w) };
     if (std.ascii.eqlIgnoreCase(w, "rejected")) return .{ .field = .rejected, .op = .eq, .negated = negated };
     if (std.ascii.eqlIgnoreCase(w, "edited")) return .{ .field = .edited, .op = .eq, .negated = negated };
+    if (std.ascii.eqlIgnoreCase(w, "tagged")) return .{ .field = .tagged, .op = .eq, .negated = negated };
     // The field's name, then its operator.
     var n: usize = 0;
     while (n < w.len and (std.ascii.isAlphabetic(w[n]) or w[n] == '_')) n += 1;
@@ -420,8 +435,8 @@ fn termOf(word: []const u8) Term {
     const v = unquote(value);
     var t: Term = .{ .field = field, .op = op, .negated = negated, .text = v };
     switch (field) {
-        .any, .rejected, .edited => return plain,
-        .name, .camera, .lens => {
+        .any, .rejected, .edited, .tagged => return plain,
+        .name, .camera, .lens, .tag => {
             if (op != .has and op != .eq) return plain;
         },
         .mode => {
@@ -461,7 +476,7 @@ fn fieldOf(s: []const u8) ?Field {
     const names = [_]struct { []const u8, Field }{
         .{ "name", .name }, .{ "camera", .camera }, .{ "lens", .lens }, .{ "stars", .stars },
         .{ "iso", .iso },   .{ "focal", .focal },   .{ "mm", .focal },  .{ "f", .f },
-        .{ "mode", .mode }, .{ "day", .day },
+        .{ "mode", .mode }, .{ "day", .day },       .{ "tag", .tag },
     };
     for (names) |x| if (std.ascii.eqlIgnoreCase(s, x[0])) return x[1];
     return null;
@@ -495,12 +510,14 @@ pub fn dayOfText(s: []const u8) ?i64 {
 /// Whether `facts` answers `t`.
 pub fn matches(t: Term, facts: Facts) bool {
     const yes = switch (t.field) {
-        .any => contains(facts.name, t.text) or contains(facts.camera, t.text) or contains(facts.lens, t.text),
+        .any => contains(facts.name, t.text) or contains(facts.camera, t.text) or contains(facts.lens, t.text) or tags.contains(facts.tags, typedText(t)),
         .name => text(facts.name, t),
         .camera => text(facts.camera, t),
         .lens => text(facts.lens, t),
         .rejected => facts.rejected(),
         .edited => facts.edited,
+        .tagged => facts.tags.len > 0,
+        .tag => if (t.op == .eq) tags.has(facts.tags, typedText(t)) else tags.contains(facts.tags, typedText(t)),
         .mode => facts.mode == t.mode,
         .day => facts.day != null and facts.day.? == t.day,
         .stars => compare(facts.stars(), t, true),
@@ -517,6 +534,11 @@ fn listed(v: u32, list: []const u8) bool {
     var vs = std.mem.splitScalar(u8, list, ',');
     while (vs.next()) |x| if ((std.fmt.parseInt(u32, x, 10) catch continue) == v) return true;
     return false;
+}
+
+/// The term's text, as text it is: nothing a tag holds when it is not UTF-8.
+fn typedText(t: Term) []const u8 {
+    return if (std.unicode.utf8ValidateSlice(t.text)) t.text else "\xef\xbf\xbf";
 }
 
 fn text(have: []const u8, t: Term) bool {
@@ -575,6 +597,10 @@ pub const Counts = struct {
     /// Most photos first (texts point into the facts given).
     cameras: []Value = &.{},
     lenses: []Value = &.{},
+    tags: []Value = &.{},
+    untagged: u32 = 0,
+    /// Some of the photos given have tags, whatever is let through.
+    given_tags: bool = false,
     /// Newest first.
     days: []DayCount = &.{},
     /// The lowest and highest of the photos given (0: none known); not narrowed, so the
@@ -607,6 +633,8 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
     var c: Counts = .{ .total = @intCast(facts.len) };
     var cameras: std.StringArrayHashMapUnmanaged(Tally) = .empty;
     var lenses: std.StringArrayHashMapUnmanaged(Tally) = .empty;
+    // By their small letters, shown as first met.
+    var tagged: std.StringArrayHashMapUnmanaged(Tally) = .empty;
     var days: std.AutoArrayHashMapUnmanaged(i64, u32) = .empty;
     var isos: std.AutoArrayHashMapUnmanaged(u32, u32) = .empty;
     var focals: std.AutoArrayHashMapUnmanaged(u32, u32) = .empty;
@@ -626,6 +654,7 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
         var fails: G = .empty;
         const kinds = p.kinds();
         c.given.setUnion(kinds);
+        c.given_tags = c.given_tags or p.tags.len > 0;
         if (f.kinds.count() > 0 and f.kinds.intersectWith(kinds).count() == 0) fails.insert(.kind);
         if (f.stars > 0 and (if (f.stars_more) p.stars() < f.stars else p.stars() != f.stars)) fails.insert(.stars);
         switch (f.rejected) {
@@ -644,6 +673,16 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
         if (f.days.items.len > 0 and (p.day == null or !f.hasDay(p.day.?))) fails.insert(.day);
         if (!f.holdsIso(p.iso)) fails.insert(.iso);
         if (!f.focal.holds(p.focal)) fails.insert(.focal);
+        switch (f.tagged) {
+            .any => {},
+            .yes => if (p.tags.len == 0) fails.insert(.tag),
+            .no => if (p.tags.len > 0) fails.insert(.tag),
+        }
+        if (f.tags.items.items.len > 0) {
+            for (f.tags.items.items) |x| {
+                if (tags.has(p.tags, x)) break;
+            } else fails.insert(.tag);
+        }
         for (typed) |t| if (!matches(t, p)) {
             fails.insert(.text);
             break;
@@ -679,6 +718,11 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
         if (counts.in(only, .mode)) c.modes.getPtr(p.mode).* += 1;
         if (counts.in(only, .camera) and p.camera.len > 0) (try cameras.getOrPutValue(a, p.camera, .{ .label = if (p.model.len > 0) p.model else p.camera })).value_ptr.count += 1;
         if (counts.in(only, .lens) and p.lens.len > 0) (try lenses.getOrPutValue(a, p.lens, .{ .label = p.lens })).value_ptr.count += 1;
+        if (counts.in(only, .tag)) {
+            if (p.tags.len == 0) c.untagged += 1;
+            var it = tags.iterate(p.tags);
+            while (it.next()) |x| (try tagged.getOrPutValue(a, try tags.fold(a, x), .{ .label = x })).value_ptr.count += 1;
+        }
         if (counts.in(only, .day)) if (p.day) |d| {
             (try days.getOrPutValue(a, d, 0)).value_ptr.* += 1;
         };
@@ -693,6 +737,9 @@ pub fn apply(a: Allocator, f: *const Filter, facts: []const Facts, keep: []bool)
     c.focals = try numbers(a, &focals);
     c.cameras = try values(a, &cameras);
     c.lenses = try values(a, &lenses);
+    c.tags = try values(a, &tagged);
+    // Picked as written, not by its small letters.
+    for (c.tags) |*v| v.text = v.label;
     c.days = try a.alloc(DayCount, days.count());
     for (days.keys(), days.values(), c.days) |d, n, *out| out.* = .{ .day = d, .count = n };
     std.mem.sort(DayCount, c.days, {}, struct {
@@ -808,6 +855,14 @@ pub fn write(f: *const Filter, w: *Writer) Writer.Error!void {
         try w.writeAll("..");
         if (f.focal.max > 0) try tenths(w, f.focal.max);
     }
+    for (f.tags.items.items) |s| {
+        try S.space(w, &sep);
+        try quoted(w, "tag=", s);
+    }
+    if (f.tagged != .any) {
+        try S.space(w, &sep);
+        try w.writeAll(if (f.tagged == .yes) "tagged" else "-tagged");
+    }
     const typed = std.mem.trim(u8, f.text.items, " ");
     if (typed.len > 0) {
         try S.space(w, &sep);
@@ -857,6 +912,10 @@ fn lift(gpa: Allocator, f: *Filter, word: []const u8) Allocator.Error!bool {
         f.edited = if (word[0] == '-') .no else .yes;
         return true;
     }
+    if (std.mem.eql(u8, word, "tagged") or std.mem.eql(u8, word, "-tagged")) {
+        f.tagged = if (word[0] == '-') .no else .yes;
+        return true;
+    }
     if (std.mem.startsWith(u8, word, "iso=") and std.mem.indexOf(u8, word, "..") == null) {
         // One speed or several, each a whole number.
         var list: std.ArrayList(u32) = .empty;
@@ -892,8 +951,12 @@ fn lift(gpa: Allocator, f: *Filter, word: []const u8) Allocator.Error!bool {
             f.stars_more = t.op == .ge;
             return true;
         },
-        .camera, .lens => if (t.op == .eq and t.text.len > 0 and word[word.len - 1] == '"') {
-            try (if (t.field == .camera) &f.cameras else &f.lenses).add(gpa, t.text);
+        .camera, .lens, .tag => if (t.op == .eq and t.text.len > 0 and word[word.len - 1] == '"') {
+            try (switch (t.field) {
+                .camera => &f.cameras,
+                .lens => &f.lenses,
+                else => &f.tags,
+            }).add(gpa, t.text);
             return true;
         },
         .day => if (t.op == .eq) {

@@ -1,6 +1,6 @@
 //! The Library sidebar's chosen photo, docked under the list: its name and an (i) for all of it,
 //! the histogram of its thumbnail, five big stars to click, its mark, its shooting data in two
-//! lines (camera and lens; the exposure), and the galleries it is in.
+//! lines (camera and lens; the exposure), the galleries it is in, and its tags (`tagging`).
 
 const std = @import("std");
 const bz_ui = @import("bz_ui");
@@ -10,6 +10,7 @@ const w = bz_ui.widgets;
 const scopes = bz_ui.scopes;
 const grid = @import("grid.zig");
 const sources = @import("sources.zig");
+const tagging = @import("tagging.zig");
 const Rating = @import("bz_edit").Sidecar.Rating;
 
 /// The stars' size, bigger than the grid's.
@@ -31,6 +32,8 @@ pub const Shown = struct {
     also: []const u8 = "",
     /// Its thumbnail's scopes; null: no thumbnail yet.
     scopes: ?*const scopes.Data = null,
+    /// Its tags; null: they cannot be given (not read yet).
+    tags: ?tagging.PanelOptions = null,
 };
 
 /// What was clicked.
@@ -40,11 +43,14 @@ pub const Given = union(enum) {
     mark,
     /// Its Info asked for.
     info,
+    /// Its tags changed, or why what was typed is none.
+    tags: tagging.Change,
+    problem: bz_ui.Str,
 };
 
 /// The panel, a line above it; what was clicked, if anything. `kind`: the scope shown, shared
 /// with the Info tab.
-pub fn panel(ui: *Ui, id: Id, s: Shown, kind: *scopes.Kind) Ui.Error!?Given {
+pub fn panel(ui: *Ui, id: Id, s: Shown, kind: *scopes.Kind, tag_state: *tagging.State) Ui.Error!?Given {
     const t = &ui.theme;
     try ui.leaf(.none, .{ .width = .fill, .height = .px(1), .fill = t.divider });
     try ui.open(id, .{ .width = .fill, .direction = .column, .gap = 8, .padding = .{ .left = 12, .right = 12, .top = 10, .bottom = 12 } });
@@ -82,5 +88,10 @@ pub fn panel(ui: *Ui, id: Id, s: Shown, kind: *scopes.Kind) Ui.Error!?Given {
     if (s.gear.len > 0) try w.paragraph(ui, Id.from(id, @src(), 0), .{ .data = s.gear }, line, .{});
     if (s.exposure.len > 0) try w.paragraph(ui, Id.from(id, @src(), 0), .{ .data = s.exposure }, line, .{});
     if (s.also.len > 0) try w.paragraph(ui, Id.from(id, @src(), 0), try ui.format(.chosen_also, &.{s.also}), line, .{});
+    if (s.tags) |o| {
+        const got = try tagging.panel(ui, Id.from(id, @src(), 0), tag_state, o);
+        if (got.change) |c| given = .{ .tags = c };
+        if (got.problem) |p| given = .{ .problem = p };
+    }
     return given;
 }

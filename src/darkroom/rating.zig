@@ -1,19 +1,23 @@
-//! Ratings written into the photos' sidecars on a lane of their own, so that a key pressed over
-//! many photos never waits on the disk. The window shows each new rating at once and reads the
+//! Ratings and tags written into the photos' sidecars on a lane of their own, so that a key pressed over
+//! many photos never waits on the disk. The window shows each change at once and reads the
 //! sidecar again once the lane gives it back.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const bz_edit = @import("bz_edit");
+const tags = @import("bz_core").tags;
 const Rating = bz_edit.Sidecar.Rating;
 const strings = @import("bz_ui").strings;
 const filing = @import("filing.zig");
 
-/// One photo to rate.
+/// One photo to rate, or whose tags change.
 pub const Item = struct {
     /// Absolute (owned).
     path: []u8,
-    rating: Rating,
+    rating: ?Rating = null,
+    /// Tags given and taken away (`core.tags`; owned).
+    add: []u8 = &.{},
+    remove: []u8 = &.{},
     /// Why it was not written, by the lane.
     failed: ?anyerror = null,
 };
@@ -25,8 +29,8 @@ pub const Task = struct {
     items: []Item,
 
     pub fn run(t: *Task) void {
-        for (t.items) |*it| bz_edit.rating.write(t.gpa, t.io, std.Io.Dir.cwd(), it.path, it.rating) catch |err| {
-            std.log.info("rating: {s}: not written ({t})", .{ it.path, err });
+        for (t.items) |*it| bz_edit.rating.change(t.gpa, t.io, std.Io.Dir.cwd(), it.path, .{ .rating = it.rating, .add = it.add, .remove = it.remove }) catch |err| {
+            std.log.info("rating or tags: {s}: not written ({t})", .{ it.path, err });
             it.failed = err;
         };
     }
@@ -37,16 +41,37 @@ pub const Task = struct {
     }
 };
 
+pub fn freeItem(gpa: Allocator, it: Item) void {
+    gpa.free(it.path);
+    gpa.free(it.add);
+    gpa.free(it.remove);
+}
+
 pub fn freeItems(gpa: Allocator, items: []Item) void {
-    for (items) |it| gpa.free(it.path);
+    for (items) |it| freeItem(gpa, it);
     gpa.free(items);
 }
 
-/// Why a rating was not written, in words.
+/// The tags `set` of the photo `path` once what `items` still ask of them is written (in `a`,
+/// or `set` itself).
+pub fn tagsAfter(a: Allocator, set: []const u8, path: []const u8, items: []const Item) Allocator.Error![]const u8 {
+    var now = set;
+    for (items) |it| {
+        if (it.add.len + it.remove.len == 0 or !std.mem.eql(u8, it.path, path)) continue;
+        now = tags.change(a, now, it.add, it.remove) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.TooManyTags => now,
+        };
+    }
+    return now;
+}
+
+/// Why a rating or a tag was not written, in words.
 pub fn why(l: strings.Language, err: anyerror) []const u8 {
     return switch (err) {
         error.NewerSchema => strings.get(l, .why_newer_sidecar),
         error.InvalidSidecar, error.TooLarge => strings.get(l, .why_bad_sidecar),
+        error.TooManyTags => strings.get(l, .why_too_many_tags),
         else => filing.why(l, err),
     };
 }

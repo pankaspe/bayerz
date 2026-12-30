@@ -14,9 +14,10 @@ file a metà.
 
 ```zig
 .{
-    .schema = 16,
-    .written_by = "Bayerz 0.12.10",
+    .schema = 17,
+    .written_by = "Bayerz 0.15.6",
     .rating = 4,
+    .tags = .{ "ghiacciaio", "Monte Rosa" },
     .current = "punchy",
     .variants = .{
         .{
@@ -48,6 +49,9 @@ file a metà.
   Appartiene alla foto, non a una variante. La dai nella
   [Libreria](../library/ratings.md#rating-photos) o con [`bayerz rate`](../command-line/rate.md). Un
   file con la sola valutazione non conta come modifica, e viene eliminato quando la togli.
+- `tags` sono i tag della foto, in ordine alfabetico, e mancano se non ce ne sono. Come la
+  valutazione appartengono alla foto, e da soli non contano come modifica. Li dai nella
+  [Libreria](../library/ratings.md#tags) o con [`bayerz tag`](../command-line/tag.md).
 - `current` è la [variante](../editing/variants.md) usata dai comandi.
 - `edit` contiene le istanze, nell'ordine in cui lavorano, e le maschere con nome.
 - `history` contiene ogni modifica con la sua ora. Annulla e ripeti si muovono lungo questo elenco.

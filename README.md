@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.15.5" src="https://img.shields.io/badge/version-0.15.5-8250df?style=flat-square">
+  <img alt="Current version 0.15.6" src="https://img.shields.io/badge/version-0.15.6-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -47,8 +47,8 @@ web, Instagram, full size or print, and the command line uses the same presets.
 The Library keeps an index of the folders you add, on the internal disk or an external one,
 and never copies or moves a file by itself. It shows the photos as Bayerz develops them, by
 folder or by date in outings, with JPEGs, PNGs, TIFFs and WebPs beside the RAWs to look at (a RAW and the JPEG of its shot are one photo), and it handles them as a file manager does. You rate with the
-keys 1 to 5, mark photos to come back to, gather them in galleries and narrow them with filters
-by stars, camera mode, camera, lens, day, ISO and focal length. Space shows a photo large over
+keys 1 to 5, tag photos with words of your own, mark the ones to come back to, gather them in galleries and narrow them with filters
+by stars, camera mode, camera, lens, day, ISO, focal length and tag. Space shows a photo large over
 the grid, and with several selected it compares them side by side with the values that differ
 in orange. Exports run in the background while you keep working.
 
@@ -132,7 +132,7 @@ Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and 
 For the graphics card, the Vulkan driver your system already has.
 
 ```sh
-git clone --branch v0.15.5 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.15.6 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz render photo.ORF -o photo.jpg
