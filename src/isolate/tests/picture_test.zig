@@ -252,3 +252,41 @@ test "an EXIF block is found among the pieces of a PNG and a WebP" {
         }
     }
 }
+
+test "a JPEG of a kind not read is not called damaged when described" {
+    const gpa = testing.allocator;
+    const bytes = try flat(gpa, .{ 1, 2, 3 }, &.{});
+    defer gpa.free(bytes);
+    bytes[std.mem.indexOf(u8, bytes, &.{ 0xff, 0xc0 }).? + 1] = 0xc9;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "a.jpg", .data = bytes });
+    const f = try tmp.dir.openFile(testing.io, "a.jpg", .{});
+    defer f.close(testing.io);
+    var iso: @import("../Isolation.zig") = .init(.in_process);
+    try testing.expectError(error.Unsupported, iso.describe(gpa, testing.io, f, .{}, null));
+}
+
+fn readSmall(gpa: Allocator, bytes: []const u8) !void {
+    // Sizes that take a while to fill are for the other tests.
+    if (picture.Kind.of(bytes) == .jpeg) {
+        const said = try @import("bz_raw").jpeg.info(bytes);
+        if (@as(u64, said.width) * said.height > 1 << 18) return error.Unsupported;
+    } else if (picture.Kind.of(bytes) != .png or bytes.len < 24 or
+        @as(u64, std.mem.readInt(u32, bytes[16..20], .big)) * std.mem.readInt(u32, bytes[20..24], .big) > 1 << 18) return error.Unsupported;
+    return readAny(gpa, bytes);
+}
+
+test "fuzz: a picture with its EXIF and profile" {
+    const gpa = testing.allocator;
+    const profile = try codec.icc.write(gpa, .ofBuiltin(.adobe_rgb));
+    defer gpa.free(profile);
+    const body = try std.mem.concat(gpa, u8, &.{ "ICC_PROFILE\x00\x01\x01", profile });
+    defer gpa.free(body);
+    const turned = exif(6, 0xffff);
+    const jpeg = try flat(gpa, .{ 1, 2, 3 }, &.{ .{ 0xe1, &turned }, .{ 0xe2, body } });
+    defer gpa.free(jpeg);
+    const png = try written(gpa, codec.png, u16, .{ 1, 2, 3 });
+    defer gpa.free(png);
+    try core.testing.fuzzParserUpTo(2048, readSmall, &.{ jpeg, png });
+}

@@ -161,5 +161,13 @@ test "allocation failures: PNG" {
 }
 
 test "fuzz: PNG" {
-    try core.testing.fuzzParser(decodeAny, &.{ samples[2].bytes, samples[3].bytes });
+    const gpa = testing.allocator;
+    // Two pixels of 16 bits a row, a row for each filter.
+    var rows: [5 * 13]u8 = undefined;
+    for (0..5) |y| for (0..13) |x| {
+        rows[y * 13 + x] = @intCast(if (x == 0) y else (x * 37 + y * 11) % 256);
+    };
+    const deep = try file(gpa, 2, 5, 16, 2, &.{}, &rows, 1);
+    defer gpa.free(deep);
+    try core.testing.fuzzParser(decodeAny, &.{ deep, samples[2].bytes, samples[3].bytes });
 }

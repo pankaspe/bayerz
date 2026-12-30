@@ -324,17 +324,21 @@ pub fn read(arena: Allocator, data: []const u8) Error!Picture {
     if (b.number(2) != 0) return error.Invalid;
     const segmented = b.number(1) == 1;
     var split: [3]u8 = @splat(255);
+    var smoothed = false;
     if (segmented) {
         if (b.number(3) != 7) return error.Invalid;
         for (&out.indices) |*q| q.* = if (b.number(1) == 1) @intCast(@max(0, b.signed(7))) else 0;
         for (0..4) |_| if (b.number(1) == 1) {
-            _ = b.signed(6);
+            if (b.signed(6) > 0) smoothed = true;
         };
         for (&split) |*p| if (b.number(1) == 1) {
             p.* = @intCast(b.number(8));
         };
     }
-    _ = b.number(1 + 6 + 3);
+    _ = b.number(1);
+    // At 0 readers smooth nothing, whatever the segments ask.
+    if (b.number(6) == 0 and smoothed) return error.Invalid;
+    _ = b.number(3);
     if (b.number(1) != 0) return error.Invalid;
     out.partitions = @as(usize, 1) << @intCast(b.number(2));
     const index = b.number(7);

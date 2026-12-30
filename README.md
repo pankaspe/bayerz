@@ -140,6 +140,16 @@ zig build -Doptimize=fast           # ~3 min the first time
 
 Keep `bayerz` and `bayerz-decode` side by side. `zig build test` runs the tests.
 
+## Trying it and reporting
+
+Bayerz has been tried on few computers so far, so every report helps, above all from other
+distributions, desktops and graphics cards (NVIDIA has never been tried). It needs Wayland.
+
+- **A camera is missing or looks wrong.** Look in [Supported cameras](wiki/file-formats/supported-cameras.md),
+  give a sample to [raw.pixls.us](https://raw.pixls.us/) and [open an issue](https://github.com/pankaspe/bayerz/issues/new/choose).
+- **Something breaks.** Choose *Report a problem…* in the gear menu. It fills in the issue for you,
+  without the names of your photos, and nothing is sent until you send it.
+
 ## License
 
 [AGPL-3.0-or-later](LICENSE). The interface's font, IBM Plex Sans, is under the SIL Open Font

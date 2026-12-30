@@ -328,6 +328,8 @@ pub const Bits = struct {
     /// Bits in `acc`, from its top.
     n: u7 = 0,
     at_marker: bool = false,
+    /// Zeros put in `acc` past the last bits there were.
+    padded: u32 = 0,
 
     fn fill(b: *Bits) void {
         if (b.pos + 8 <= b.bytes.len and !b.at_marker) {
@@ -357,6 +359,7 @@ pub const Bits = struct {
                     b.pos += 2;
                 } else b.at_marker = true;
             }
+            if (b.at_marker) b.padded +|= 8;
             b.acc |= @as(u64, v) << @intCast(56 - b.n);
             b.n += 8;
         }
@@ -380,10 +383,45 @@ pub const Bits = struct {
         return v;
     }
 
+    /// Whether bits were read that the file does not have.
+    pub fn ended(b: *const Bits) bool {
+        return b.padded > b.n;
+    }
+
+    /// To the restart marker `m` in a file that may be damaged, whatever lies before it skipped;
+    /// false when it is lost: the next one is left for its own turn (as libjpeg does).
+    pub fn resync(b: *Bits, m: u3) bool {
+        b.acc = 0;
+        b.n = 0;
+        b.padded = 0;
+        b.at_marker = true;
+        while (b.pos + 1 < b.bytes.len) {
+            const code = b.bytes[b.pos + 1];
+            if (b.bytes[b.pos] != 0xff or code == 0 or code == 0xff) {
+                b.pos += 1;
+                continue;
+            }
+            if (code < 0xd0 or code > 0xd7) return false;
+            switch (@as(u3, @intCast(code - 0xd0)) -% m) {
+                // One of those to come.
+                1, 2 => return false,
+                // One already due.
+                6, 7 => b.pos += 2,
+                else => {
+                    b.pos += 2;
+                    b.at_marker = false;
+                    return true;
+                },
+            }
+        }
+        return false;
+    }
+
     /// Past restart marker `m`, the bits before it dropped.
     pub fn restart(b: *Bits, m: u3) Error!void {
         b.acc = 0;
         b.n = 0;
+        b.padded = 0;
         // Fill bytes before a marker are allowed.
         while (b.pos + 1 < b.bytes.len and b.bytes[b.pos] == 0xff and b.bytes[b.pos + 1] == 0xff) b.pos += 1;
         if (b.pos + 1 >= b.bytes.len or b.bytes[b.pos] != 0xff or b.bytes[b.pos + 1] != 0xd0 + @as(u8, m)) return error.InvalidData;

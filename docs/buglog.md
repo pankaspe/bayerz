@@ -10,6 +10,10 @@ what to do if it shows again.
 
 ## Open
 
+### A RAW and a JPEG of one name pair by name alone in a folder never scanned (2026-12-30, 0.15.6, library)
+From the review before 0.16.0, by reading. In a folder that is not among the Library's own, the times the two were taken are not known, so an unrelated `1.dng` and `1.jpg` show
+as one photo, and the JPEG is moved, trashed or deleted with the RAW. The +JPG tag is the only sign. To do: the times read with the thumbnails.
+
 ### X-Trans: a burnt green in the very corner stays at its clip (2026-12-28, 0.14.17, kernels)
 From the review before 0.15.0, by reading. Where the pattern puts four greens in the corner of the picture, a clipped one there finds no other colour beside it
 (`highlights.siteIn`) and is not rebuilt. One site, the same on card and processor. Not fixed: the cure is in the inner loop of every highlight.

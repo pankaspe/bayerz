@@ -1,0 +1,54 @@
+name: A problem on my system
+description: It does not install or start, the window misbehaves, the graphics card is not used, it is slow.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If Bayerz starts, the gear menu's **Report a problem…** gathers the version, the system, the graphics card and the last lines of the log, without the names of your photos. Paste it under "The report" below.
+        Bayerz needs Wayland. There is no X11 window.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected and what you got.
+    validations:
+      required: true
+  - type: input
+    id: distribution
+    attributes:
+      label: Distribution
+      placeholder: Fedora 45, Arch, Ubuntu 26.04
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop
+      placeholder: GNOME, KDE Plasma, COSMIC, Sway, Hyprland
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card and driver
+      placeholder: NVIDIA RTX 4060, driver 580; AMD RX 6600, Mesa 26.2
+    validations:
+      required: true
+  - type: input
+    id: screen
+    attributes:
+      label: Screens
+      description: Only for problems with the window. Size, and the scale set in the desktop.
+      placeholder: 2560x1440 at 125 %
+  - type: input
+    id: version
+    attributes:
+      label: Bayerz version and how you installed it
+      placeholder: 0.16.0, install.sh
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The report, or what the terminal says
+      render: text

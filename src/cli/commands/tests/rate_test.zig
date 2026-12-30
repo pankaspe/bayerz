@@ -52,6 +52,11 @@ test "rate shows, sets and takes away a rating" {
         defer r.deinit();
         try testing.expectEqual(.failure, r.code);
     }
+    {
+        var r = try cli_testing.runCli(&.{ "rate", "no-such.orf" });
+        defer r.deinit();
+        try testing.expectEqual(.failure, r.code);
+    }
     try f.tmp.dir.writeFile(testing.io, .{ .sub_path = "p.orf.bz", .data = ".{ .schema = 99 }" });
     {
         var r = try cli_testing.runCli(&.{ "rate", f.path, "3" });

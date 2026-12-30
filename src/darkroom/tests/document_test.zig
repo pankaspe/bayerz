@@ -115,6 +115,34 @@ test "a change made meanwhile by another program is kept, this one on top" {
     try testing.expectEqual(3, back.active().history.items.len);
 }
 
+test "a rating and tags taken away in the Library do not come back with the next change" {
+    const gpa = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "shot.orf", .data = "raw" });
+    try edit.rating.change(gpa, testing.io, tmp.dir, "shot.orf", .{ .rating = .three, .add = "alba" });
+    var d = try Document.open(gpa, testing.io, tmp.dir, "shot.orf");
+    defer d.deinit();
+    // The sidecar holds nothing more: deleted.
+    try edit.rating.change(gpa, testing.io, tmp.dir, "shot.orf", .{ .rating = .none, .remove = "alba" });
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "shot.orf.bz", .{}));
+    try d.change("exposure.ev", "1");
+    {
+        const now = try edit.rating.said(gpa, testing.io, tmp.dir, "shot.orf");
+        defer gpa.free(now.tags);
+        try testing.expectEqual(.none, now.rating);
+        try testing.expectEqualStrings("", now.tags);
+    }
+    // One with an edit, deleted by hand: all of it saved again.
+    try edit.rating.change(gpa, testing.io, tmp.dir, "shot.orf", .{ .add = "neve" });
+    try d.change("exposure.ev", "2");
+    try tmp.dir.deleteFile(testing.io, "shot.orf.bz");
+    try d.change("exposure.ev", "1.5");
+    const now = try edit.rating.said(gpa, testing.io, tmp.dir, "shot.orf");
+    defer gpa.free(now.tags);
+    try testing.expectEqualStrings("neve", now.tags);
+}
+
 test "a sidecar that cannot be read is never written over" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

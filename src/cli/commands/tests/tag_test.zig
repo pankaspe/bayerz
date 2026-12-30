@@ -18,6 +18,7 @@ test "tag shows, adds and takes away tags" {
         .{ .args = &.{"tag"}, .code = .usage },
         .{ .args = &.{ "tag", f.path, "clear" }, .out = ": no tags\n" },
         .{ .args = &.{ "tag", "no-such.orf", "add", "x" }, .code = .failure },
+        .{ .args = &.{ "tag", "no-such.orf" }, .code = .failure },
     }) |c| {
         var r = try cli_testing.runCli(c.args);
         defer r.deinit();

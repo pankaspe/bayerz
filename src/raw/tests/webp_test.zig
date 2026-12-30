@@ -102,5 +102,12 @@ test "allocation failures: WebP" {
 }
 
 test "fuzz: WebP" {
-    try core.testing.fuzzParser(decodeAny, &.{ samples[0].bytes, samples[1].bytes, samples[2].bytes, samples[3].bytes, samples[7].bytes });
+    const gpa = testing.allocator;
+    // A small lossless one with every kind of colour in it.
+    var px: [12 * 9 * 3]u8 = undefined;
+    for (&px, 0..) |*v, i| v.* = @truncate(i * 7 + i / 36 * 13);
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try codec.webp.encode(gpa, testing.io, &out.writer, .{ .width = 12, .height = 9, .channels = .rgb, .samples = .{ .@"8" = &px } }, .{});
+    try core.testing.fuzzParser(decodeAny, &.{ out.written(), samples[0].bytes, samples[1].bytes, samples[2].bytes, samples[3].bytes, samples[7].bytes });
 }

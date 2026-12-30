@@ -40,6 +40,9 @@ pub const Scale = enum(u4) {
 pub const max_pixels: u64 = 1 << 27;
 /// Most scans of a file: a progressive one has some ten.
 const max_scans = 128;
+/// Most coefficients gone over in a progressive file's scans, all together: some four times what
+/// the largest picture's usual ten do.
+const max_work: u64 = 1 << 33;
 const max_components = 3;
 /// Most bytes of a colour profile.
 const max_profile = 1 << 22;
@@ -198,6 +201,10 @@ const Reader = struct {
     vmax: u8 = 1,
     mcux: usize = 0,
     mcuy: usize = 0,
+    /// Coefficients gone over (`max_work`).
+    work: u64 = 0,
+    /// Whether anything of the picture was read.
+    decoded: bool = false,
 
     fn deinit(r: *Reader, gpa: Allocator) void {
         for (r.components[0..r.count]) |c| {
@@ -289,7 +296,7 @@ const Reader = struct {
                 else => try r.pass(m),
             }
         }
-        if (!r.complete()) return error.InvalidData;
+        if (!r.complete() or !r.decoded) return error.InvalidData;
         if (r.progressive) r.transform();
     }
 
@@ -440,10 +447,16 @@ const Reader = struct {
         const alone = n == 1;
         const across = if (alone) order[0].blocks_x else r.mcux;
         const down = if (alone) order[0].blocks_y else r.mcuy;
-        for (0..down) |my| for (0..across) |mx| {
+        if (r.progressive) {
+            for (order[0..n]) |c| r.work += @as(u64, if (alone) across * down else c.across * c.down) * (part.last - part.first + 1);
+            if (r.work > max_work) return error.Unsupported;
+        }
+        // The bits damaged, or over: what is left up to the next restart marker stays as it was.
+        var lost = false;
+        rows: for (0..down) |my| for (0..across) |mx| {
             if (r.restart != 0) {
                 if (left == 0) {
-                    try bits.restart(next_restart);
+                    lost = !bits.resync(next_restart);
                     next_restart +%= 1;
                     for (order[0..n]) |c| c.pred = 0;
                     skip = 0;
@@ -451,22 +464,39 @@ const Reader = struct {
                 }
                 left -= 1;
             }
-            for (order[0..n]) |c| {
-                const h: usize = if (alone) 1 else c.h;
-                const v: usize = if (alone) 1 else c.v;
-                for (0..v) |by| for (0..h) |bx| {
-                    const x = mx * h + bx;
-                    const y = my * v + by;
-                    if (r.progressive) {
-                        try r.refine(&bits, c, &c.coefficients[y * c.across + x], part, &skip);
-                    } else {
-                        var b: Block = @splat(0);
-                        const last = try sequential(&bits, &r.dc[c.dc_table].?, &r.ac[c.ac_table].?, &c.pred, &b);
-                        put(c, x, y, &b, last);
-                    }
-                };
+            if (lost) {
+                if (r.restart == 0) break :rows;
+                continue;
             }
+            r.mcu(&bits, order[0..n], mx, my, part, &skip) catch |err| switch (err) {
+                error.InvalidData => {
+                    lost = true;
+                    continue;
+                },
+                else => return err,
+            };
+            if (bits.ended()) lost = true else r.decoded = true;
         };
+    }
+
+    /// The blocks of the components of a scan at (`mx`, `my`).
+    fn mcu(r: *Reader, bits: *Bits, order: []const *Component, mx: usize, my: usize, part: Pass, skip: *u32) Error!void {
+        const alone = order.len == 1;
+        for (order) |c| {
+            const h: usize = if (alone) 1 else c.h;
+            const v: usize = if (alone) 1 else c.v;
+            for (0..v) |by| for (0..h) |bx| {
+                const x = mx * h + bx;
+                const y = my * v + by;
+                if (r.progressive) {
+                    try r.refine(bits, c, &c.coefficients[y * c.across + x], part, skip);
+                } else {
+                    var b: Block = @splat(0);
+                    const last = try sequential(bits, &r.dc[c.dc_table].?, &r.ac[c.ac_table].?, &c.pred, &b);
+                    put(c, x, y, &b, last);
+                }
+            };
+        }
     }
 
     const Pass = struct { first: u8, last: u8, high: u4, low: u4 };

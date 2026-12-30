@@ -42,6 +42,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         const change: edit.rating.Change = if (what == .add) .{ .add = set } else .{ .remove = set };
         edit.rating.change(ctx.gpa, ctx.io, dir, file, change) catch |err| return refuse(ctx, file, err);
     }
+    _ = dir.statFile(ctx.io, file, .{}) catch |err| return refuse(ctx, file, err);
     const now = edit.rating.said(ctx.gpa, ctx.io, dir, file) catch |err| return refuse(ctx, file, err);
     defer ctx.gpa.free(now.tags);
     var it = core.tags.iterate(now.tags);

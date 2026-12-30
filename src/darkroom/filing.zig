@@ -51,6 +51,9 @@ pub const Task = struct {
     results: []Result,
     /// The first failure's reason.
     first_error: ?anyerror = null,
+    /// JPEGs left behind by a RAW already in the trash or deleted, and why the first was.
+    jpegs_left: u32 = 0,
+    jpeg_error: ?anyerror = null,
 
     /// A task for `paths` and the JPEGs that go with them (`jpegs`: one each, or empty for none;
     /// copied).
@@ -128,7 +131,16 @@ pub const Task = struct {
         if (jpeg) |j| {
             const with = try std.fs.path.join(t.gpa, &.{ std.fs.path.dirname(path) orelse "/", j });
             defer t.gpa.free(with);
-            _ = try t.away(with);
+            _ = t.away(with) catch |err| switch (err) {
+                // Taken away meanwhile: what was asked.
+                error.FileNotFound => {},
+                // The RAW is gone all the same: done, and the JPEG told.
+                else => {
+                    if (!@import("builtin").is_test) std.log.warn("{s}: {t} failed ({t})", .{ with, t.kind, err });
+                    t.jpegs_left += 1;
+                    if (t.jpeg_error == null) t.jpeg_error = err;
+                },
+            };
         }
         return r;
     }
@@ -160,7 +172,7 @@ pub const Task = struct {
 
     /// The results counted, once the lane gave the task back.
     pub fn report(t: *const Task) Report {
-        var out: Report = .{ .first_error = t.first_error };
+        var out: Report = .{ .first_error = t.first_error, .jpegs_left = t.jpegs_left, .jpeg_error = t.jpeg_error };
         for (t.results) |r| switch (r) {
             .left => out.left += 1,
             .done => out.done += 1,
@@ -177,6 +189,9 @@ pub const Report = struct {
     failed: u32 = 0,
     left: u32 = 0,
     first_error: ?anyerror = null,
+    /// Of the photos done, those whose JPEG stayed.
+    jpegs_left: u32 = 0,
+    jpeg_error: ?anyerror = null,
 };
 
 /// What the user is told once a task is done: what was done (to `folder`, its name), what was
@@ -192,6 +207,7 @@ pub fn reportText(arena: Allocator, l: Language, kind: Kind, r: Report, folder: 
         };
         try parts.append(arena, try say(arena, l, s, &.{ try photos(arena, l, r.done), folder }));
     }
+    if (r.jpegs_left > 0) try parts.append(arena, try say(arena, l, .filing_jpegs_left, &.{ try std.fmt.allocPrint(arena, "{d}", .{r.jpegs_left}), why(l, r.jpeg_error) }));
     if (r.exists > 0) try parts.append(arena, try say(arena, l, .filing_exists, &.{try photos(arena, l, r.exists)}));
     if (r.failed > 0) try parts.append(arena, try say(arena, l, .filing_failed, &.{ try photos(arena, l, r.failed), why(l, r.first_error) }));
     if (r.left > 0) try parts.append(arena, try say(arena, l, .filing_left, &.{try photos(arena, l, r.left)}));

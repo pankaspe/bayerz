@@ -36,6 +36,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
         const r = parse(positional[1]) orelse return ctx.fail(.usage, "rate: '{f}' is not 0 to 5, reject or none", .{cli.text(positional[1])});
         edit.rating.write(ctx.gpa, ctx.io, dir, file, r) catch |err| return refuse(ctx, file, err);
     }
+    _ = dir.statFile(ctx.io, file, .{}) catch |err| return refuse(ctx, file, err);
     const r = edit.rating.read(ctx.gpa, ctx.io, dir, file) catch |err| return refuse(ctx, file, err);
     if (ctx.json) {
         try std.json.Stringify.value(.{ .file = cli.text(file), .stars = r.stars(), .rejected = r == .rejected }, .{}, ctx.out);

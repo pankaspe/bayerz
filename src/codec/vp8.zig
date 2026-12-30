@@ -415,6 +415,12 @@ const Segments = struct {
         const step: f32 = @floatFromInt(tables.ac_step[s.index[k]]);
         return @intFromFloat(std.math.clamp(step * filter_share - filter_from, 0, 63));
     }
+
+    fn strongest(s: *const Segments) u6 {
+        var most: u6 = 0;
+        for (0..4) |k| most = @max(most, s.filter(k));
+        return most;
+    }
 };
 
 // Fitted on photographs, day and night, against the error left at the same size and by eye.
@@ -1094,7 +1100,8 @@ const Head = struct {
             }
         }
         w.number(1, 0); // the normal loop filter
-        w.number(6, job.segments.filter(0));
+        // Not the first segment's: at 0 a reader filters nothing, whatever the segments say.
+        w.number(6, job.segments.strongest());
         w.number(3, 0); // sharpness
         w.flag(false); // the filter the same for every mode
         w.number(2, std.math.log2_int(usize, job.parts.len));

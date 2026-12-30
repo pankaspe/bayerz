@@ -840,8 +840,19 @@ fn reload(d: *Document) Allocator.Error!void {
 /// Takes what another program wrote to the sidecar since it was last read or written.
 fn refresh(d: *Document) Allocator.Error!void {
     switch (try d.read()) {
-        // Gone: what is here is saved again.
-        .none => {},
+        // Gone: what is here is saved again, but for the rating and tags of one that held only
+        // them: they were taken away (`bz_edit.rating`).
+        .none => if (d.known != null) {
+            const s = &d.sidecar;
+            const rating, const tags = .{ s.rating, s.tags };
+            s.rating = .none;
+            s.tags = &.{};
+            const nothing_else = s.bare(d.gpa) catch |err| {
+                s.rating, s.tags = .{ rating, tags };
+                return err;
+            };
+            if (nothing_else) d.gpa.free(tags) else s.rating, s.tags = .{ rating, tags };
+        },
         // Unreadable (too large, no permission): never written over.
         .failed => |reason| d.locked = reason,
         .bytes => |bytes| {

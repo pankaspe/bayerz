@@ -1,0 +1,54 @@
+name: A RAW file is not read, or looks wrong
+description: A camera that is missing, a file that does not open, wrong colours or a wrong crop.
+title: "Camera: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the photo opens in a tab that says it cannot be developed, **Report on GitHub** in that tab fills most of this in for you.
+  - type: input
+    id: camera
+    attributes:
+      label: Camera
+      placeholder: Sony ILCE-7M4
+    validations:
+      required: true
+  - type: input
+    id: format
+    attributes:
+      label: File format and settings
+      description: The file's extension and, if you know it, how the camera was set (compressed, lossless, 12 or 14 bits, crop mode, High Res).
+      placeholder: ARW, lossless compressed L
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What happens
+      options:
+        - The file is not read
+        - It opens, but the colours are wrong
+        - It opens, but the brightness or the highlights are wrong
+        - It opens, but the borders or the lens correction are wrong
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: sample
+    attributes:
+      label: Link to a sample
+      description: >-
+        A sample helps most. Upload one to https://raw.pixls.us and write its link here. Everything there is public under CC0,
+        so choose a photo with nothing private in it.
+  - type: input
+    id: version
+    attributes:
+      label: Bayerz version
+      description: What `bayerz version` prints.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Anything else
+      description: What Bayerz says, a screenshot, the camera's own JPEG beside ours. `bayerz info` prints serial numbers, so remove them first.

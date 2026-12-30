@@ -449,15 +449,25 @@ fn argvOf(a: Allocator, tool: *const Tool, arguments: std.json.ObjectMap, why: *
     var rest: std.ArrayList([]const u8) = .empty;
     var flags: std.ArrayList([]const u8) = .empty;
     try first.appendSlice(a, &.{ "--json", tool.command });
+    // The word left out that says what to do: the ones after it would be read in its place.
+    var unsaid: ?[]const u8 = null;
     for (tool.params) |p| {
         const v = arguments.get(p.name) orelse {
+            if (p.to == .positional and p.kind == .choice) unsaid = p.name;
             if (p.required) {
                 why.* = try std.fmt.allocPrint(a, "{s} needs the argument '{s}'", .{ tool.name, p.name });
                 return error.Invalid;
             }
             continue;
         };
-        if (v == .null and !p.required) continue;
+        if (v == .null and !p.required) {
+            if (p.to == .positional and p.kind == .choice) unsaid = p.name;
+            continue;
+        }
+        if (p.to == .positional) if (unsaid) |name| {
+            why.* = try std.fmt.allocPrint(a, "argument '{s}' of {s} needs the argument '{s}'", .{ p.name, tool.name, name });
+            return error.Invalid;
+        };
         var items: std.ArrayList([]const u8) = .empty;
         valuesOf(a, p, v, &items) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -849,6 +859,9 @@ test "arguments become the command line, checked against the tool" {
         .{ .tool = "edit_pick_white", .json = "{\"file\":\"a.orf\",\"instance\":\"white_balance:lamp\",\"x\":0.5,\"y\":0.5}", .want = "--json edit a.orf pick-white white_balance:lamp 0.5 0.5" },
         .{ .tool = "edit_auto_range", .json = "{\"file\":\"a.orf\",\"variant\":\"warm\"}", .want = "--json edit a.orf auto-range --variant warm" },
         .{ .tool = "modules", .json = "{}", .want = "--json modules" },
+        .{ .tool = "tag", .json = "{\"file\":\"a.orf\",\"action\":\"add\",\"tags\":[\"clear\"]}", .want = "--json tag a.orf add clear" },
+        .{ .tool = "tag", .json = "{\"file\":\"a.orf\",\"tags\":[\"clear\"]}", .want = "argument 'tags' of tag needs the argument 'action'" },
+        .{ .tool = "variants", .json = "{\"file\":\"a.orf\",\"action\":null,\"name\":\"delete\"}", .want = "argument 'name' of variants needs the argument 'action'" },
         .{ .tool = "info", .json = "{}", .want = "info needs the argument 'file'" },
         .{ .tool = "info", .json = "{\"file\":\"a\",\"verbose\":true}", .want = "unknown argument 'verbose' for info" },
         .{ .tool = "render", .json = "{\"files\":\"a.orf\",\"output\":\"x\"}", .want = "argument 'files' of render: expected a list of strings" },

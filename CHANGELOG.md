@@ -6,6 +6,27 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Review of the code since 0.15.0.
+
+### Added
+- Forms for GitHub issues (a camera, a system, anything else) and a section of the README on trying Bayerz and reporting.
+
+### Fixed
+- **A rating or tags taken away in the Library came back** with the next change in the darkroom, when the photo was open in a tab and its sidecar held nothing else.
+- A RAW deleted or put in the trash whose JPEG could not follow was told as not done, although it was gone: now it is told done, and the JPEG left behind is told apart with the reason. A JPEG already gone is no failure.
+- A rating or tags that could not be written stayed in the filters until the next scan: the sidecar is read again at once.
+- WebP with a quality near 100: parts of a picture asked for smoothing between blocks that no reader did, when its smoothest part needed none.
+- MCP: tags, or a variant's or snapshot's name, given without saying the action could be read as the action (`tags: ["clear"]` cleared them all). Refused now.
+- `bayerz tag` and `bayerz rate` on a photo that does not exist say so.
+- **A JPEG cut short or damaged keeps what it holds**: past the cut the rest is grey, where it was made-up stripes, and between restart markers only the damaged part is lost, where the whole picture was refused.
+  On a 20 MP photo cut, with restart markers, and with damage between them: the same pixels as libjpeg's.
+- Made-up files that kept the isolated helper busy for minutes (a JPEG of empty scans, a TIFF of hundreds of millions of tiles) are refused; a WebP that made it stop with an error is read.
+- A TIFF that packs nothing but still names a predictor opens with its own values.
+- Info calls a JPEG of a kind not read by its reason, not damaged.
+
+### Tests
+- New fuzz seeds (PNG of 16 bits with every filter, TIFF in tiles and in floating point, small lossless WebP) and a target over a whole picture with its EXIF and profile.
+
 ## [0.15.6] - 2026-12-30
 
 Tags in the Library.

@@ -72,7 +72,7 @@ re-measured three times. Baseline saved at 0.1.7.
 
 #### Corpus (from 0.1.2)
 
-`zig build corpus -Dcorpus=/run/media/pankaspe/DATA/fotografia`, debug build, leak-checked.
+`zig build corpus -Dcorpus=FOLDER`, debug build, leak-checked.
 
 | Version | Files | TIFF-like | IFDs walked | Failures | Leaks | Time |
 |---|---|---|---|---|---|---|

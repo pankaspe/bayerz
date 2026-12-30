@@ -130,7 +130,9 @@ test "files not read are refused" {
 }
 
 fn decodeAny(gpa: Allocator, bytes: []const u8) !void {
-    _ = jpeg.info(bytes) catch {};
+    // Sizes that take a while to fill are for the other tests.
+    const said = jpeg.info(bytes) catch return error.InvalidData;
+    if (@as(u64, said.width) * said.height > 1 << 18) return error.Unsupported;
     if (try jpeg.profile(gpa, bytes)) |p| gpa.free(p);
     for ([_]jpeg.Scale{ .full, .half, .quarter, .eighth }) |s| {
         var p = try jpeg.decode(gpa, bytes, s);
@@ -163,6 +165,71 @@ test "a file cut in its picture keeps what it holds" {
     var cut = try jpeg.decode(gpa, file[0 .. file.len - 40], .full);
     defer cut.deinit(gpa);
     try testing.expectEqualSlices(u8, whole.pixels[0 .. 37 * 3 * 4], cut.pixels[0 .. 37 * 3 * 4]);
+}
+
+/// Where the bits of the first scan of `file` start.
+fn scanOf(file: []const u8) usize {
+    const at = std.mem.indexOf(u8, file, &.{ 0xff, 0xda }).?;
+    return at + 2 + std.mem.readInt(u16, file[at + 2 ..][0..2], .big);
+}
+
+test "a file cut short is flat after what it holds, nothing made up" {
+    const gpa = testing.allocator;
+    const file = @embedFile("jpeg/smooth_both.jpg");
+    const from = scanOf(file);
+    var cut = try jpeg.decode(gpa, file[0 .. from + (file.len - from) / 2], .full);
+    defer cut.deinit(gpa);
+    // Its last rows of blocks: grey.
+    const row = @as(usize, cut.width) * 3;
+    for (cut.pixels[(cut.height - 8) * row ..]) |v| try testing.expectEqual(128, v);
+    // Nothing of the picture at all: damaged.
+    try testing.expectError(error.InvalidData, jpeg.decode(gpa, file[0..from], .full));
+}
+
+test "a progressive file cut in its last scan stays near the whole one" {
+    const gpa = testing.allocator;
+    const file = named("progressive");
+    var whole = try jpeg.decode(gpa, file, .full);
+    defer whole.deinit(gpa);
+    const last = std.mem.lastIndexOf(u8, file, &.{ 0xff, 0xda }).?;
+    // Before the last scan, then in it.
+    var before = try jpeg.decode(gpa, file[0..last], .full);
+    defer before.deinit(gpa);
+    var cut = try jpeg.decode(gpa, file[0 .. last + (file.len - last) / 2], .full);
+    defer cut.deinit(gpa);
+    try testing.expect(off(whole.pixels, cut.pixels) <= off(whole.pixels, before.pixels));
+}
+
+/// The sum of the squares of what `a` and `b` differ by.
+fn off(a: []const u8, b: []const u8) u64 {
+    var sum: u64 = 0;
+    for (a, b) |x, y| {
+        const d: u64 = @max(x, y) - @min(x, y);
+        sum += d * d;
+    }
+    return sum;
+}
+
+test "restart markers: what is damaged between two is lost, the rest kept" {
+    const gpa = testing.allocator;
+    const file = named("half_both");
+    try testing.expect(std.mem.indexOf(u8, file, &.{ 0xff, 0xdd }) != null);
+    const from = scanOf(file);
+    var whole = try jpeg.decode(gpa, file, .full);
+    defer whole.deinit(gpa);
+    // Cut after the first marker.
+    const first = std.mem.indexOfPos(u8, file, from, &.{ 0xff, 0xd0 }).?;
+    var cut = try jpeg.decode(gpa, file[0 .. first + 3], .full);
+    defer cut.deinit(gpa);
+    try testing.expectEqualSlices(u8, whole.pixels[0 .. 3 * 8], cut.pixels[0 .. 3 * 8]);
+    // That marker spoilt: the end of the picture is still there.
+    const copy = try gpa.dupe(u8, file);
+    defer gpa.free(copy);
+    copy[first + 1] = 0;
+    var spoilt = try jpeg.decode(gpa, copy, .full);
+    defer spoilt.deinit(gpa);
+    try testing.expectEqualSlices(u8, whole.pixels[0 .. 3 * 8], spoilt.pixels[0 .. 3 * 8]);
+    try testing.expectEqualSlices(u8, whole.pixels[whole.pixels.len - 3 * 4 ..], spoilt.pixels[whole.pixels.len - 3 * 4 ..]);
 }
 
 test "allocation failures: JPEG" {

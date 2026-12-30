@@ -113,6 +113,16 @@ test "smooth parts are quantized finer than busy ones" {
     try testing.expect(got.picture.indices[least] + 5 < got.picture.indices[most]);
 }
 
+test "the frame's smoothing is on when any part asks for it, however fine the finest" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const px = try picture(a, 256, 256, .grey, .noise, 2);
+    for (px[0 .. 256 * 128], 0..) |*v, i| v.* = @intCast(i % 256 / 4 + i / 256 / 2);
+    // The reader refuses a frame that says none while its segments ask for some.
+    for (85..101) |q| _ = try check(a, .{ .width = 256, .height = 256, .channels = .grey, .samples = .{ .@"8" = px } }, .{ .quality = @intCast(q) });
+}
+
 test "modes and coefficients kept in the room the format has" {
     const free = try checkKind(480, 640, .rgb, .stripes, .{ .threads = 2 });
     try testing.expect(free.picture.by_blocks > 0);

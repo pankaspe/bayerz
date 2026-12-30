@@ -121,6 +121,50 @@ test "a RAW built as a TIFF is not a finished picture" {
     try testing.expect(!picture.isPicture(try Metadata.read(.init(small), null)));
 }
 
+test "a predictor left in a file that packs nothing is not used" {
+    const gpa = testing.allocator;
+    const f = try plain(gpa, 1, 1, 8, &.{ 10, 20 }, &.{.{ .tag = tag.predictor, .value = .{ .shorts = &.{2} } }});
+    defer gpa.free(f);
+    var p = try picture.decode(gpa, f, 0);
+    defer p.deinit(gpa);
+    try testing.expectEqualSlices(u8, &.{ 10, 10, 10, 20, 20, 20 }, p.samples.bytes);
+}
+
+/// A TIFF of tiles, all of them `data`.
+fn tiled(gpa: Allocator, width: u32, height: u32, side: u16, compression: u16, data: []const u8, count: usize) ![]u8 {
+    var b: builders.TiffBuilder = try .init(gpa, .little, false);
+    defer b.deinit();
+    const at = try b.blob(data);
+    const offsets = try gpa.alloc(u32, count);
+    defer gpa.free(offsets);
+    @memset(offsets, @intCast(at));
+    b.setFirstIfd(try b.ifd(&.{
+        .{ .tag = tag.image_width, .value = .{ .longs = &.{width} } },
+        .{ .tag = tag.image_length, .value = .{ .longs = &.{height} } },
+        .{ .tag = tag.bits_per_sample, .value = .{ .shorts = &.{8} } },
+        .{ .tag = tag.compression, .value = .{ .shorts = &.{compression} } },
+        .{ .tag = tag.photometric, .value = .{ .shorts = &.{1} } },
+        .{ .tag = tag.samples_per_pixel, .value = .{ .shorts = &.{1} } },
+        .{ .tag = tag.tile_width, .value = .{ .shorts = &.{side} } },
+        .{ .tag = tag.tile_length, .value = .{ .shorts = &.{side} } },
+        .{ .tag = tag.tile_offsets, .value = .{ .longs = offsets } },
+    }));
+    return b.finish();
+}
+
+test "tiles, and more of them than any writer makes" {
+    const gpa = testing.allocator;
+    const px: [16 * 16]u8 = @splat(9);
+    const f = try tiled(gpa, 20, 16, 16, 1, &px, 2);
+    defer gpa.free(f);
+    var p = try picture.decode(gpa, f, 0);
+    defer p.deinit(gpa);
+    try testing.expectEqualSlices(u8, &@as([20 * 16 * 3]u8, @splat(9)), p.samples.bytes);
+    const many = try tiled(gpa, 16384, 8192, 1, 5, &px, 1);
+    defer gpa.free(many);
+    try testing.expectError(error.Unsupported, picture.decode(testing.failing_allocator, many, 0));
+}
+
 fn decodeAny(gpa: Allocator, bytes: []const u8) !void {
     _ = picture.profile(bytes) catch null;
     // Sizes that take a while to fill are for the other tests.
@@ -156,6 +200,18 @@ test "allocation failures: TIFF picture" {
 }
 
 test "fuzz: TIFF picture" {
+    const gpa = testing.allocator;
+    const px: [16 * 16]u8 = @splat(9);
+    const tiles = try tiled(gpa, 20, 16, 16, 1, &px, 2);
+    defer gpa.free(tiles);
+    const packed_ = try codec.deflate.zlibCompress(gpa, .default, &.{ 0, 0, 0, 0, 0, 0, 63, 63 });
+    defer gpa.free(packed_);
+    const float = try plain(gpa, 1, 1, 32, packed_, &.{
+        .{ .tag = tag.compression, .value = .{ .shorts = &.{8} } },
+        .{ .tag = tag.sample_format, .value = .{ .shorts = &.{3} } },
+        .{ .tag = tag.predictor, .value = .{ .shorts = &.{3} } },
+    });
+    defer gpa.free(float);
     // The longest of them is a JPEG in strips.
-    try core.testing.fuzzParserUpTo(5500, decodeAny, &.{ samples[0].bytes, samples[1].bytes, samples[3].bytes, samples[4].bytes, samples[7].bytes, samples[8].bytes });
+    try core.testing.fuzzParserUpTo(5500, decodeAny, &.{ tiles, float, samples[0].bytes, samples[1].bytes, samples[3].bytes, samples[4].bytes, samples[7].bytes, samples[8].bytes });
 }

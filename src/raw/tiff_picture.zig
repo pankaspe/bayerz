@@ -162,7 +162,7 @@ const Layout = struct {
         };
         if (compression == .jpeg) {
             if (bits != 8 or l.apart or l.palette != null or samples != colours) return error.Unsupported;
-        } else if (compression != .packbits) switch (i.int(tag.predictor) orelse 1) {
+        } else if (compression == .lzw or compression == .deflate) switch (i.int(tag.predictor) orelse 1) {
             1 => {},
             2 => if (bits < 8 or bits == 24) return error.Unsupported else {
                 l.predictor = 2;
@@ -183,6 +183,11 @@ const Layout = struct {
             if (n == 0) return error.InvalidData;
             l.part_h = @intCast(@min(n, height));
         }
+        const across: u64 = (l.width - 1) / l.part_w + 1;
+        const down: u64 = (l.height - 1) / l.part_h + 1;
+        // More parts, or more of them out of the picture, than any writer makes.
+        if (across * down * (if (l.apart) samples else 1) > max_parts) return error.Unsupported;
+        if (across * l.part_w * down * l.part_h * samples > 8 * shrink.max_pixels) return error.Unsupported;
         l.offsets = i.ints(if (l.tiled) tag.tile_offsets else tag.strip_offsets, max_parts) orelse return error.InvalidData;
         l.lengths = i.ints(if (l.tiled) tag.tile_byte_counts else tag.strip_byte_counts, max_parts);
         return l;
@@ -221,7 +226,8 @@ const Layout = struct {
         const left = src.len() - at;
         const said: ?u64 = if (l.lengths) |n| if (k < n.len()) n.get(k) else null else null;
         const plain = @as(u64, l.rowBytes()) * l.part_h;
-        const n = if (l.compression == .none) plain else said orelse left;
+        // Nothing sound takes twice its room packed, but for what is said before it.
+        const n = if (l.compression == .none) plain else @min(said orelse left, 2 * plain + 4096);
         return src.slice(at, @min(n, left)) catch null;
     }
 };
@@ -284,7 +290,7 @@ fn tiles(comptime T: type, gpa: Allocator, l: *const Layout, out: *shrink.Shrink
         const height = @min(l.part_h, l.height - ty * l.part_h);
         @memset(block, 0);
         for (0..planes) |p| for (0..across) |tx| {
-            try stream.start(gpa, l.part((p * down + ty) * across + tx) orelse &.{});
+            try stream.start(gpa, l.part((p * down + ty) * across + tx) orelse continue);
             const x = tx * l.part_w;
             const w = @min(l.part_w, l.width - x);
             for (0..height) |y| {

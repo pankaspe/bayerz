@@ -166,3 +166,30 @@ test "a RAW's JPEG goes with it: moved, then to the trash, then deleted; one pho
     try d.access(io, "Trash/files/b.ORF", .{});
     try d.access(io, "Trash/files/b.JPG", .{});
 }
+
+test "a JPEG that stays when its RAW is deleted: the RAW told done, the JPEG told apart" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const d = tmp.dir;
+    try write(d, "a.ORF", "a");
+    try write(d, "b.ORF", "b");
+    // Not to be deleted as a file.
+    try d.createDirPath(io, "b.JPG/in");
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const root = try d.realPathFileAlloc(io, ".", a);
+    const paths = [_][]const u8{ try std.fs.path.join(a, &.{ root, "a.ORF" }), try std.fs.path.join(a, &.{ root, "b.ORF" }) };
+    var t = try filing.Task.init(gpa, io, .delete, &paths, &.{ "gone.JPG", "b.JPG" }, null, null, date);
+    defer t.deinit();
+    t.run();
+    const r = t.report();
+    try testing.expectEqual(@as(u32, 2), r.done);
+    try testing.expectEqual(@as(u32, 0), r.failed);
+    try testing.expectEqual(@as(u32, 1), r.jpegs_left);
+    try testing.expectError(error.FileNotFound, d.access(io, "b.ORF", .{}));
+    try testing.expectEqualStrings(
+        "2 photos deleted; JPEGs of those photos left behind: 1 (not allowed)",
+        try filing.reportText(a, .english, .delete, .{ .done = 2, .jpegs_left = 1, .jpeg_error = error.AccessDenied }, ""),
+    );
+}

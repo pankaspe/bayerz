@@ -1,0 +1,9 @@
+# Bayerz opens issues it has filled in itself: blank ones must stay enabled.
+blank_issues_enabled: true
+contact_links:
+  - name: Supported cameras
+    url: https://github.com/pankaspe/bayerz/blob/main/wiki/file-formats/supported-cameras.md
+    about: Every camera tried and how it went. Look here before reporting a missing one.
+  - name: Troubleshooting
+    url: https://github.com/pankaspe/bayerz/blob/main/wiki/troubleshooting.md
+    about: Common problems and their answers.

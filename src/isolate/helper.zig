@@ -135,10 +135,17 @@ fn describe(gpa: Allocator, io: std.Io, id: u32, options: protocol.Describe, fil
     (if (other) |i| describe_.writeIdentity(&doc.writer, options.json, len, i) else if (kind != null and kind != .tiff) blk: {
         const exif = if (kind == .jpeg) jpeg: {
             // What it says of itself is at its start; the whole file only when that was not enough.
+            var why: raw.jpeg.Error = error.InvalidData;
             const said = for ([_]usize{ @min(len, 256 << 10), len }) |n| {
                 paged.load(0, n) catch return failAs(M, id, .read_failed, .{ .reason = "read error" });
-                break raw.jpeg.info(paged.region[0..n]) catch continue;
-            } else return failAs(M, id, .invalid_data, .{ .reason = "damaged JPEG" });
+                break raw.jpeg.info(paged.region[0..n]) catch |err| {
+                    why = err;
+                    continue;
+                };
+            } else return if (why == error.Unsupported)
+                failAs(M, id, .unsupported, .{ .reason = unread_jpeg })
+            else
+                failAs(M, id, .invalid_data, .{ .reason = "damaged JPEG" });
             break :jpeg said.exif;
         } else picture_.exifIn(paged.source(), kind.?);
         // Its EXIF is a TIFF of its own: read as a RAW's. A picture without it says its kind.
@@ -246,6 +253,8 @@ fn payloadOf(gpa: Allocator, bytes: []const u8, memory: Memory) error{ SharedMem
     }
 }
 
+const unread_jpeg = "JPEG of a kind not read (CMYK, 12-bit, arithmetic-coded, too large)";
+
 fn picture(gpa: Allocator, io: std.Io, id: u32, box: u32, file: std.Io.File, memory: Memory) Answer {
     const M = protocol.PictureReply;
     var paged = switch (openPaged(M, gpa, io, id, file)) {
@@ -263,7 +272,7 @@ fn picture(gpa: Allocator, io: std.Io, id: u32, box: u32, file: std.Io.File, mem
             inline else => |k| "damaged " ++ comptime k.name(),
         } }),
         error.Unsupported => failAs(M, id, .unsupported, .{ .reason = switch (kind) {
-            .jpeg => "JPEG of a kind not read (CMYK, 12-bit, arithmetic-coded, too large)",
+            .jpeg => unread_jpeg,
             .png => "PNG too large",
             .webp => "WebP of a kind not read",
             .tiff => "TIFF of a kind not read (CMYK, Lab, a sensor's data, a rare compression, too large)",

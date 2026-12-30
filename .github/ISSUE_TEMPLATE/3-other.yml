@@ -1,0 +1,21 @@
+name: Another bug, or an idea
+description: Everything else.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, or what you would like
+      description: For a bug, the steps to see it again. For an idea, what you are trying to do with your photos.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Bayerz version
+      description: What `bayerz version` prints.
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: For a bug, from the gear menu's **Report a problem…**.
+      render: text

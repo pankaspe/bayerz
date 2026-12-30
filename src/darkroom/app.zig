@@ -3773,12 +3773,14 @@ const App = struct {
         }
     }
 
-    /// What the index says of the photo `path`'s sidecar is not so: read again at the next scan.
+    /// What the index says of the photo `path`'s sidecar is not so: read again now.
     fn forget(app: *App, path: []const u8) void {
         const n = (app.indexOf(app.gpa, path) catch return) orelse return;
         const ph = &app.places.index.photos.items[n];
         if (ph.sidecar != bz_library.Index.sidecar_unread) ph.sidecar = bz_library.Index.sidecar_stale;
         app.places.unsaved = true;
+        // Out of memory: the next scan does it.
+        app.places.rescan(ph.place) catch {};
     }
 
     /// Goes to `folder` (copied) in the Library, between frames.
@@ -4994,7 +4996,7 @@ const App = struct {
                 why = err;
                 tagged = it.rating == null;
                 // The index took them at once: its sidecar read again.
-                if (tagged) app.forget(it.path);
+                app.forget(it.path);
             }
             const e = app.thumbnails.entries.get(it.path) orelse continue;
             // A later rating of it still to write keeps showing.

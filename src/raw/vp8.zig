@@ -147,12 +147,13 @@ inline fn clip(v: i32) u8 {
     return @intCast(std.math.clamp(v, 0, 255));
 }
 
+// Sound files stay far from 32 bits; a damaged one may give anything.
 inline fn mul1(v: i32) i32 {
-    return ((v * 20091) >> 16) + v;
+    return ((v *% 20091) >> 16) + v;
 }
 
 inline fn mul2(v: i32) i32 {
-    return (v * 35468) >> 16;
+    return (v *% 35468) >> 16;
 }
 
 fn inverseMeans(c: *const [16]i16) [16]i16 {
@@ -722,4 +723,20 @@ inline fn limitTo(v: anytype, comptime most: i16) @TypeOf(v) {
 inline fn pixel(v: anytype) @TypeOf(v) {
     const W = @TypeOf(v);
     return @min(@max(v, @as(W, @splat(0))), @as(W, @splat(255)));
+}
+
+test "coefficients no writer makes are added without a panic" {
+    var px: [16]u8 = @splat(128);
+    const p: Plane = .{ .px = &px, .stride = 4 };
+    var c: [16]i16 = undefined;
+    for ([_][2]i16{ .{ 32767, 32767 }, .{ -32768, -32768 }, .{ 32767, -32768 }, .{ -32768, 32767 } }) |v| {
+        for (0..4) |every| {
+            for (&c, 0..) |*o, i| o.* = v[(i >> @intCast(every)) % 2];
+            p.add(0, 0, &c);
+        }
+    }
+    // The one that went over: the second column alone.
+    c = @splat(0);
+    for ([_]usize{ 1, 5, 9, 13 }) |i| c[i] = 32660;
+    p.add(0, 0, &c);
 }
