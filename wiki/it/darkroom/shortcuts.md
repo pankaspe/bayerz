@@ -6,7 +6,7 @@ Tutti i tasti di Bayerz, come li mostra `?` nella finestra.
 
 ## Finestra e schede
 
-| Tasto | Che cosa fa |
+| Tasto | Cosa fa |
 | --- | --- |
 | `Ctrl+O` | Apri foto |
 | `Ctrl+T` | Apri una nuova scheda |
@@ -23,7 +23,7 @@ Tutti i tasti di Bayerz, come li mostra `?` nella finestra.
 
 ## Vista e controlli
 
-| Tasto | Che cosa fa |
+| Tasto | Cosa fa |
 | --- | --- |
 | `Tab` | Nascondi o mostra tutte le barre e i pannelli |
 | `Ctrl+B` | Nascondi o mostra la barra laterale |
@@ -37,7 +37,7 @@ Tutti i tasti di Bayerz, come li mostra `?` nella finestra.
 
 ## Foto
 
-| Tasto | Che cosa fa |
+| Tasto | Cosa fa |
 | --- | --- |
 | `Z` | Adatta o 100 % (o doppio clic) |
 | `Ctrl+0` | Adatta |
@@ -73,7 +73,7 @@ Tutti i tasti di Bayerz, come li mostra `?` nella finestra.
 
 ## Libreria
 
-| Tasto | Che cosa fa |
+| Tasto | Cosa fa |
 | --- | --- |
 | `← → ↑ ↓` | Scegli una foto o una cartella |
 | `Inizio Fine` | La prima o l'ultima |

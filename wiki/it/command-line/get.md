@@ -1,13 +1,19 @@
 # get
 
-Mostra i valori delle modifiche di una foto.
+Scrive i valori delle modifiche di una foto.
 
 ```console
 bayerz get FILE [KEY...] [--variant NAME]
 ```
 
-Scrive ogni parametro delle modifiche, compresi quelli predefiniti, una riga `key = value` ciascuno nell'ordine della pipeline: ciò che `bayerz edit FILE set` accetta di nuovo. Mostra anche ciò che lavora senza che le modifiche lo nominino: le alte luci, il bilanciamento del bianco e l'esposizione propri della foto (quelli della fotocamera, letti dal RAW finché non li tocchi), la nitidezza di acquisizione e
-AgX. Un bilanciamento del bianco che segue un preset non mostra temperatura e tinta (la luce del preset è sua). Le maschere sono righe `mask INSTANCE = …` e `named-mask NAME = …`, nelle parole che usa `edit`.
+`get` scrive tutti i parametri delle modifiche, compresi quelli predefiniti, una riga `key = value`
+ciascuno, nell'ordine della pipeline. Puoi ridare queste righe a `bayerz edit FILE set`.
+
+Vedi anche i moduli che lavorano senza essere citati nelle modifiche: le alte luci, il bilanciamento
+del bianco e l'esposizione della foto (con i valori della fotocamera, letti dal RAW, finché non li
+cambi), la nitidezza di acquisizione e AgX. Quando il bilanciamento del bianco segue un preset,
+temperatura e tinta non sono elencate, perché la luce la stabilisce il preset. Le maschere sono
+scritte come `mask INSTANCE = …` e `named-mask NAME = …`, con le parole che accetta `edit`.
 
 ```console
 bayerz get photo.ORF
@@ -25,4 +31,5 @@ agx.white = 6.5
 …
 ```
 
-Una KEY restringe l'elenco: un parametro (`exposure:sky.ev`), un'istanza (`exposure:sky`) o una maschera con nome (`named-mask:sky`). Con `--json`, i valori hanno il loro tipo.
+Aggiungi una KEY per vedere solo un parametro (`exposure:sky.ev`), un'istanza (`exposure:sky`) o una
+maschera con nome (`named-mask:sky`). Con `--json`, ogni valore ha il suo tipo.

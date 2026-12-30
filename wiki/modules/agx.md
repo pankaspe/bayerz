@@ -1,40 +1,40 @@
 # AgX
 
-Forms the picture from the light of the scene and fits it to your screen: the range of light
-it keeps, its curve, and a look on top.
+Turns the light of the scene into a picture for your screen: how much of the light to keep, how
+tones run from black to white, and the final look.
 
 **In the darkroom:** DEVELOP (Base) · **Key** `agx` · runs once · always on · no mask
 
 ## What it does
 
-Up to AgX, Bayerz works on the light of the scene, which has no upper limit. A screen does: it
-has a black and a brightest white. AgX decides how the scene's light is laid between them:
+Up to this point Bayerz works on the light of the scene, which has no upper limit. A screen, on the
+other hand, goes from a black to a brightest white and no further. AgX decides how to fit one into
+the other:
 
 - which light becomes **white** and which **black** (the input range);
-- how the tones roll softly into black and white, and how much contrast the mid tones get
-  (the curve);
+- how gradually the tones reach black and white, and how much contrast the mid tones have (the
+  curve);
 - how colourful and bright the result is (the look).
 
-Very bright, saturated colours turn towards white as they brighten, as on film, instead of
-becoming flat patches. AgX's own result is deliberately soft and natural: a starting point to
-shape, not a finished look. With every control at its default, AgX's own curve is used,
-exactly. Why this is done at the end is explained in
-[Scene-referred](../how-it-works/scene-referred.md).
+Very bright, saturated colours drift towards white as they get brighter, as they do on film, instead
+of turning into flat patches. AgX on its own gives a soft, natural picture on purpose, so that you
+have a good starting point to shape. With every control at its default, you get exactly AgX's own
+curve. [Scene-referred](../how-it-works/scene-referred.md) explains why this step comes last.
 
 ## When to use it
 
-- **Highlights look grey or dull, or shadows too lifted**: narrow the range with
-  **Auto range**, or by hand with White exposure and Black exposure.
-- **A bright sky clips**: raise White exposure, so more light fits under white.
+- **The highlights look grey or dull, or the shadows too light**: narrow the range with **Auto
+  range**, or by hand with White exposure and Black exposure.
+- **A bright sky clips**: raise White exposure, so that more light fits below white.
 - **The photo looks flat**: raise Contrast.
-- **Colours too strong or too weak**: Saturation. At −100 the photo is black and white.
-- **Brighter or darker overall without touching the ends**: Brightness. For the subject's
-  brightness, use [exposure](exposure.md) first.
+- **The colours are too strong or too weak**: use Saturation. At −100 the photo is black and white.
+- **You want everything brighter or darker without moving the ends**: use Brightness. If it is the
+  subject that is too dark or too bright, start with [exposure](exposure.md).
 
 ## Input range
 
-Which light of the scene becomes white and which black, in stops from a mid grey. Narrowing
-the range moves the ends, not the mid tones: a mid grey keeps its brightness.
+The input range sets which light of the scene becomes white and which becomes black, in stops from a
+mid grey. Narrowing it moves the two ends and leaves mid grey as bright as it was.
 
 | Control | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -42,19 +42,24 @@ the range moves the ends, not the mid tones: a mid grey keeps its brightness.
 | Black exposure (`black`) | −20 to −0.5 EV | −10 | The light shown as black, in stops below a mid grey. Higher deepens the shadows. |
 | Range scaling (`range_scaling`), advanced | −50 to +100 % | 0 | Widens (or narrows) white and black together. |
 
-**Auto range** (the button under the range) reads the photo, developed at half size with your
-edit so far, and sets white and black so that its brightest light lands near white and its
-darkest near black. It ignores the brightest 0.05 % and the darkest 0.1 % of the pixels, so a
-few specular glints or dead-black pixels do not decide the range. Shadows too deep for the
-curve to lift keep black at −20; a photo whose brightest light is below a mid grey keeps white
-at 0.5 (brighten it with exposure instead). It runs on the graphics card beside the photo's views (about 0.2 s
-for 20 megapixels); "Reading the photo…" shows under the button until it is done. With the
-mask view on, it still reads the whole edit, not the yellow picture.
+**Auto range**, the button under the range, reads the photo with your edit so far, developed at half
+size, and sets white and black so that the brightest light lands near white and the darkest near
+black. It leaves out the brightest 0.05 % and the darkest 0.1 % of the pixels, so a few reflections
+or dead-black pixels don't decide the range.
+
+There are two special cases. If the shadows are too deep for the curve to lift, black stays at −20.
+If the brightest light in the photo is below a mid grey, white stays at 0.5, and it is better to
+brighten the photo with exposure.
+
+It runs on the graphics card alongside the photo's views and takes about 0.2 s for 20 megapixels;
+meanwhile "Reading the photo…" appears under the button. If you are viewing a mask, it still reads
+the edited photo and not the yellow overlay.
 
 ## Curve
 
-The curve is an S: a straight middle part around a **pivot** tone, a **toe** that bends the
-shadows into black, a **shoulder** that bends the highlights into white.
+The curve is shaped like an S. The middle part is straight and passes through a tone called the
+**pivot**; below it, the **toe** bends the shadows into black, and above it the **shoulder** bends
+the highlights into white.
 
 | Control | Range | Default | What it does |
 | --- | --- | --- | --- |
@@ -76,16 +81,15 @@ shadows into black, a **shoulder** that bends the highlights into white.
 | Brightness (`brightness`) | −100 to +100 | 0 | The formed picture brighter or darker, black and white kept. |
 | Preserve hue (`preserve_hue`) | 0 to 100 % | 0 | How much of the scene's own hue is kept where the curve shifts it: bright skies drifting to cyan, fire to yellow. |
 
-AgX's panel also shows the method [Highlights](highlights.md) rebuilds clipped light with,
-and a click on it opens that module.
+AgX's panel also shows which method [Highlights](highlights.md) uses to rebuild clipped light. Click
+it to open that module.
 
 ## How it works
 
-AgX reads the light on a logarithmic scale, in stops, from Black exposure to White exposure.
-Before the curve, the most saturated colours are drawn slightly inwards; this is what lets a
-bright, saturated light turn towards white instead of clipping into one flat colour. Then the
-curve, then the colours are pushed back out, and the result is turned into sRGB for the
-screen.
+AgX reads the light on a logarithmic scale, in stops, from Black exposure to White exposure. Before
+the curve, it draws the most saturated colours slightly inwards, which is what lets a bright,
+saturated light fade towards white instead of getting stuck on one flat colour. After the curve the
+colours are pushed back out, and the result is converted to sRGB for the screen.
 
 AgX is Troy Sobotka's work, best known from Blender. Bayerz uses the numbers of its published
 analytic form (see the project's `THIRD_PARTY.md`) and a parametric curve of its own for the

@@ -1,14 +1,17 @@
 # preview
 
-Develop a small picture of a RAW file, quickly.
+Quickly develop a small picture from a RAW file.
 
 ```console
 bayerz preview FILE... -o OUT [OPTIONS]
 ```
 
-`render` with a longest side of 1568 pixels by default (`--size N` for another) and JPEG quality 85. At half the photo’s size or less, each 2 × 2 cell of the sensor becomes one pixel instead of going through the full demosaic: far quicker, and as sharp as the size can show.
+`preview` works like `render`, but the longest side is 1568 pixels by default (use `--size N` to
+change it) and the JPEG quality is 85. When the picture is half the photo’s size or smaller, each 2
+× 2 cell of the sensor becomes one pixel, without the full demosaic. This is much faster, and just
+as sharp at that size.
 
-Every option of `render` works the same way.
+All the options of `render` work here too.
 
 ```console
 bayerz preview photo.ORF -o look.jpg

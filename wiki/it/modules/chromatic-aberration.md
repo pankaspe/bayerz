@@ -1,57 +1,87 @@
 # Aberrazione cromatica
 
-Toglie le frange di colore che lascia un obiettivo: i bordi rossi e blu verso gli angoli, e i contorni viola sui bordi scuri contro una luce forte.
+Elimina i bordi colorati lasciati dall'obiettivo: quelli rossi e blu verso gli angoli, e quelli
+viola sui contorni scuri in controluce.
 
 **Nella camera oscura:** SVILUPPO, dentro **Sensore** (Raw) · **Chiave** `chromatic_aberration` · una volta sola · attiva dall'inizio · senza maschera
 
-## Che cosa fa
+## Cosa fa
 
-Un obiettivo piega ogni colore della luce in modo un po' diverso. Ne nascono due tipi di frange:
+Un obiettivo piega ogni colore della luce in modo un po' diverso, e questo provoca due tipi di
+difetti:
 
-- L'aberrazione cromatica **laterale**: l'obiettivo disegna l'immagine rossa e quella blu un po' più grandi o più piccole di quella verde. Al centro non si vede niente; verso gli angoli ogni bordo prende un contorno colorato da un lato
-  (rosso, ciano) e il suo opposto dall'altro (blu, giallo). Bayerz legge di quanto sono spostati il rosso e il blu **dalla foto stessa** e li riporta sopra il verde, prima che i colori vengano completati. Non c'è niente da regolare: è
-  attiva, e una foto senza spostamento resta com'è.
-- Le **frange viola** (aberrazione cromatica longitudinale): il blu e il rosso vanno a fuoco un po' prima o dopo il verde, quindi i bordi scuri contro una luce forte (rami contro il cielo, il telaio di una finestra) prendono un contorno
-  viola o magenta, anche al centro dell'inquadratura e soprattutto a tutta apertura. Non è uno spostamento, quindi non si può riportare indietro: Bayerz rende grigio il contorno dov'è.
+- L'aberrazione cromatica **laterale** compare perché l'obiettivo disegna le immagini rossa e blu un
+  po' più grandi o più piccole di quella verde. Al centro non si nota, ma verso gli angoli ogni
+  contorno ha un bordo colorato da un lato (rosso, ciano) e del colore opposto dall'altro (blu,
+  giallo). Bayerz misura **sulla foto stessa** di quanto si sono spostati il rosso e il blu, e li
+  riallinea al verde prima che i colori vengano completati. Non c'è nulla da regolare, e una foto
+  senza spostamento resta com'è.
+- Le **frange viola** (aberrazione cromatica longitudinale) compaiono perché il blu e il rosso vanno
+  a fuoco un po' prima o un po' dopo il verde. I contorni scuri contro una luce forte, come i rami
+  contro il cielo o il telaio di una finestra, prendono un bordo viola o magenta, anche al centro
+  dell'inquadratura e soprattutto a tutta apertura. In questo caso nulla si è spostato, quindi non
+  c'è nulla da riallineare, e Bayerz rende grigio il bordo.
 
 ## Quando usarla
 
-Lasciale attive entrambe. **Aberrazione cromatica** non costa quasi niente e non fa niente quando l'obiettivo non ne ha bisogno. Porta **Frange viola** su **Alto** quando al 100 % si vedono ancora contorni sui rami o sui bordi in
-controluce; mettila su **Spento** per una foto in cui il viola sta di proposito proprio accanto a bordi forti (un fiore viola su uno sfondo scuro, illuminato da dietro).
+Lasciale attive entrambe. **Aberrazione cromatica** richiede pochissimo tempo, e se l'obiettivo non
+ne ha bisogno non fa nulla. Imposta **Frange viola** su **Alto** se al 100 % vedi ancora dei bordi
+sui rami o sui contorni in controluce. Mettila su **Spento** quando il viola sta bene proprio
+accanto a un contorno netto, come in un fiore viola illuminato da dietro su uno sfondo scuro.
 
 ## Controlli
 
 Nella camera oscura sono linee della riga **Sensore** in SVILUPPO.
 
-| Controllo | Chiave | Intervallo | Predefinito | Che cosa fa |
+| Controllo | Chiave | Intervallo | Predefinito | Cosa fa |
 | --- | --- | --- | --- | --- |
-| Aberrazione cromatica | `lateral` | attiva, spenta | attiva | Il rosso e il blu riallineati al verde, con lo spostamento letto dalla foto |
-| Frange viola | `fringe` | Spento, Basso, Alto | Basso | Basso rende grigi i contorni viola e magenta sui bordi forti; Alto prende anche i bordi più deboli e una gamma di tonalità più ampia |
+| Aberrazione cromatica | `lateral` | attiva, spenta | attiva | Riallinea il rosso e il blu al verde, con lo spostamento misurato sulla foto |
+| Frange viola | `fringe` | Spento, Basso, Alto | Basso | Basso rende grigi i contorni viola e magenta sui bordi forti; Alto agisce anche sui bordi più deboli e su una gamma di tonalità più ampia |
 
-Sui DNG lineari e sugli small raw delle fotocamere, già demosaicizzati, **Aberrazione cromatica** non viene usata: non ci sono più fotositi rossi e blu separati da spostare. **Frange viola** funziona come sempre. Su un sensore
-monocromatico nessuna delle due ha niente da fare. Le righe lo dicono.
+I DNG lineari e gli small raw delle fotocamere sono già demosaicizzati, quindi non hanno fotositi
+rossi e blu separati da spostare e **Aberrazione cromatica** non viene usata. **Frange viola**
+funziona come sempre. Su un sensore monocromatico nessuna delle due serve. In questi casi lo leggi
+nelle righe del pannello.
 
 ## Come funziona
 
-**Leggere lo spostamento.** Sui dati grezzi del sensore vengono letti 140 riquadri distribuiti su tutta la foto, da un bordo all'altro. In ogni riquadro con abbastanza dettaglio i pixel rossi vengono confrontati con il verde che hanno
-intorno: quale piccolo spostamento del verde lo fa coincidere meglio con il rosso (lasciando che il rosso del riquadro sia più chiaro o più scuro del suo verde, così funziona anche con le cose colorate)? Lo stesso per il blu. Poi a tutti i
-riquadri viene adattata una sola descrizione continua dell'intera inquadratura: una piccola traslazione più un ingrandimento che cambia dal centro agli angoli, che è ciò che fa un obiettivo. I riquadri in disaccordo con gli altri (un bordo
-colorato, qualcosa che si è mosso) contano meno a ognuno dei sei passaggi. Con meno di dieci riquadri d'accordo, o uno spostamento ovunque sotto un decimo di pixel, non viene corretto niente. A uno spostamento tra 6 e 8 pixel si crede solo
-quando è d'accordo un terzo dei riquadri; a uno più grande mai. Su una foto da 20 MP la lettura richiede circa 20 ms, una volta per foto.
+**Come viene misurato lo spostamento.** Bayerz esamina 140 riquadri dei dati del sensore,
+distribuiti su tutta la foto. In ogni riquadro con abbastanza dettaglio confronta i pixel rossi con
+il verde circostante e cerca il piccolo spostamento che li fa coincidere meglio (il rosso del
+riquadro può essere più chiaro o più scuro del verde, quindi funziona anche con i soggetti
+colorati). Poi ripete tutto per il blu.
 
-**Riportare indietro rosso e blu.** Ogni pixel rosso e blu del sensore prende poi il valore che il suo colore ha nel punto in cui l'obiettivo ha spostato la sua luce: il verde di quel punto (completato lungo i bordi) più la differenza del
-colore dal verde, che cambia lentamente e viene completata tra i pixel di quel colore. Il verde, che porta il dettaglio, non viene mai toccato. Tutto questo avviene prima della demosaicizzazione, che così lavora su colori allineati.
+A quel punto cerca un'unica descrizione dell'inquadratura che vada bene per tutti i riquadri: una
+piccola traslazione, più un ingrandimento che cambia dal centro agli angoli, che è il modo in cui si
+comporta un obiettivo. Lo fa in sei passaggi, e in ognuno dà meno peso ai riquadri che non
+concordano con gli altri (un bordo colorato, qualcosa che si è mosso). Se i riquadri concordi sono
+meno di dieci, o se lo spostamento è ovunque inferiore a un decimo di pixel, non corregge nulla. Uno
+spostamento tra 6 e 8 pixel viene accettato solo se concorda un terzo dei riquadri, uno più grande
+mai. Su una foto da 20 MP ci vogliono circa 20 ms, una volta per foto.
 
-**Frange viola.** Dopo la demosaicizzazione, ogni pixel la cui tonalità sta tra il viola e il magenta viene reso grigio (mantenendo la sua luminosità) in base a quanto è viola e al contrasto che ha intorno: la differenza tra il pixel più
-chiaro e il più scuro entro pochi pixel, in stop. Un oggetto viola in una luce uniforme non ha quel contrasto intorno e tiene il suo colore; il blu di un cielo è fuori dalle tonalità delle frange. Basso conta il contrasto da 2 stop, del tutto
-da 3,5; Alto da 1,2 a 2,5, su una gamma di tonalità un po' più ampia.
+**Come vengono riallineati rosso e blu.** Ogni pixel rosso e blu prende il valore che il suo colore
+ha nel punto in cui l'obiettivo ha spostato la sua luce. Quel valore è il verde di quel punto
+(completato lungo i contorni) più la differenza tra il colore e il verde, che varia lentamente e si
+può quindi completare tra i pixel dello stesso colore. Il verde porta il dettaglio e non viene mai
+toccato. Tutto questo avviene prima della demosaicizzazione, che così lavora su colori già
+allineati.
 
-Sulla scheda grafica le due insieme costano circa 7 ms su una foto da 20 MP (più 20 ms per leggere lo spostamento, una volta per foto); senza, circa 0,17 s.
+**Frange viola.** Dopo la demosaicizzazione, i pixel con una tonalità tra il viola e il magenta
+vengono resi grigi, conservandone la luminosità. L'intensità dipende da quanto sono viola e dal
+contrasto che hanno intorno, cioè dalla differenza in stop tra il pixel più chiaro e il più scuro
+nelle immediate vicinanze. Un oggetto viola in una luce uniforme non ha quel contrasto, quindi
+conserva il suo colore, e il blu di un cielo non rientra tra le tonalità interessate. Basso comincia
+ad agire da 2 stop di contrasto e arriva al massimo a 3,5; Alto va da 1,2 a 2,5, su una gamma di
+tonalità un po' più ampia.
+
+Sulla scheda grafica le due correzioni insieme richiedono circa 7 ms su una foto da 20 MP (più 20 ms
+per misurare lo spostamento, una volta per foto). Senza scheda grafica, circa 0,17 s.
 
 ## Il suo posto nella pipeline
 
-La correzione laterale lavora sui dati grezzi dopo le [alte luci](highlights.md), prima della [riduzione rumore raw](denoise.md) e della [demosaicizzazione](demosaic.md); le frange viola subito dopo i falsi colori della demosaicizzazione.
-Vedi [La pipeline](../how-it-works/pipeline.md).
+La correzione laterale lavora sui dati del sensore, dopo le [alte luci](highlights.md) e prima della
+[riduzione rumore raw](denoise.md) e della [demosaicizzazione](demosaic.md). Le frange viola vengono
+corrette subito dopo i falsi colori. Vedi [La pipeline](../how-it-works/pipeline.md).
 
 ## Dalla riga di comando
 

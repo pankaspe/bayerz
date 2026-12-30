@@ -13,11 +13,13 @@ bayerz rate FILE [1-5 | reject | none]
 | `reject` | Rejects it (its stars, if any, go). |
 | `none` or `0` | Takes the rating away. |
 
-The rating is kept in the photo's [sidecar](../file-formats/sidecar.md), beside its edit and
-whatever its variants, the same one the [Library](../library/ratings.md#rating-photos) sets
-with the keys `1` to `5`, `0` and `X`. The photo must exist; a sidecar is made when needed and
-deleted when it would hold nothing. A sidecar Bayerz cannot read, or one saved by a newer
-Bayerz, is left as it is (exit codes 3 and 4).
+The rating is kept in the photo's [sidecar](../file-formats/sidecar.md), next to the edit, and is
+the same for all its variants. It is the rating you give in the
+[Library](../library/ratings.md#rating-photos) with the keys `1` to `5`, `0` and `X`.
+
+The photo must exist. Bayerz creates the sidecar when it is needed, and deletes it when there is
+nothing left in it. If it can't read a sidecar, or if a newer Bayerz saved it, it leaves the file as
+it is (exit codes 3 and 4).
 
 With `--json`: `{"file":"P1.ORF","stars":3,"rejected":false}`.
 

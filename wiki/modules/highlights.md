@@ -1,28 +1,28 @@
 # Highlights
 
-Gives clipped highlights a likely colour, instead of a pink cast.
+Gives blown highlights a believable colour instead of a pink cast.
 
 **In the darkroom:** DEVELOP, inside **Sensor** (Raw) · **Key** `highlights` · runs once · on until you choose Off · no mask
 
 ## What it does
 
-When part of the sensor is full (**clipped**), it stops counting. Often only one or two of
-the three colours clip, and the others go on. A white sky or the centre of a lamp then comes
-out **pink or magenta**, because white balance raises red and blue above the green that
-clipped first.
+When a pixel of the sensor is full (**clipped**), it can't record any more light. Often this happens
+to only one or two of the three colours, while the others go on. A white sky or the centre of a lamp
+then turns **pink or magenta**, because green usually clips first and white balance raises red and
+blue above it.
 
-Highlights finds those points and rebuilds each from the colours around it that did not clip.
-A burnt sky becomes a soft, creamy white, the sun against the light a warm white, and backlit
-hair loses its pink fringes.
+Highlights finds these points and rebuilds each one from the surrounding colours that didn't clip. A
+blown sky becomes a soft, creamy white, the sun a warm white, and backlit hair loses its pink
+fringes.
 
 ## When to use it
 
-You rarely need to touch it: it is on for every photo. Look at it when:
+It is on for every photo, and you will rarely have to touch it. Have a look here if:
 
-- a bright area has an odd colour: pink, magenta, or a hard edge of colour around a white;
-- you prefer clean, flat white in clipped areas to a rebuilt guess: choose **Clip**;
-- you want to see what the sensor clipped, as it is: switch it **off**. Nothing is done to
-  the clipped light, which keeps the colour the white balance gives it (often pink).
+- a bright area has an odd colour, such as pink, magenta, or a hard coloured edge around a white;
+- you prefer clipped areas in a clean, flat white rather than rebuilt: choose **Clip**;
+- you want to see exactly what the sensor clipped: switch it **off**. The clipped light then keeps
+  the colour that white balance gives it, which is often pink.
 
 ## Controls
 
@@ -30,19 +30,19 @@ You rarely need to touch it: it is on for every photo. Look at it when:
 | --- | --- | --- | --- |
 | Method (`method`) | Reconstruct, Clip | Reconstruct | **Reconstruct**: each clipped point is rebuilt from the colours that did not clip. **Clip**: a plain neutral white, no detail. |
 
-The darkroom also shows the method in AgX's panel (**Highlight reconstruction**, or **off**),
-with a link back here. On the command line: `bayerz edit photo.ORF off highlights`.
+AgX's panel shows the method too (**Highlight reconstruction**, or **off**), with a link that brings
+you here. On the command line: `bayerz edit photo.ORF off highlights`.
 
 ## How it works
 
-Highlights works on the sensor's own mosaic, before the demosaic. A clipped point takes the
-average of its neighbours of the two other colours, plus how much its own colour usually
-stands apart from theirs. That difference is measured once, on the whole photo, just outside
-the clipped areas. So a part of the photo developed alone gets the same result as in the
-whole photo. A point is never made darker than what the sensor recorded.
+Highlights works on the sensor's mosaic, before the demosaic. A clipped point takes the average of
+its neighbours in the other two colours, plus the usual difference between its own colour and
+theirs. That difference is measured once, over the whole photo, just outside the clipped areas, so a
+part of the photo developed on its own looks the same as it does in the whole. No point ever ends up
+darker than what the sensor recorded.
 
-Detail that the sensor never recorded cannot come back: where all three colours clipped over a
-large area, the result is a smooth, plausible white.
+Detail the sensor never recorded can't be recovered. Where all three colours clipped over a large
+area, you get a smooth, believable white.
 
 ## Where it sits in the pipeline
 

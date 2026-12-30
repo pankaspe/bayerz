@@ -1,35 +1,44 @@
 # Pixel caldi
 
-Corregge i pixel caldi del sensore: i puntini isolati rossi, verdi o blu che lasciano le lunghe esposizioni e gli ISO alti.
+Elimina i puntini isolati rossi, verdi o blu che compaiono nelle lunghe esposizioni e agli ISO alti.
 
 **Nella camera oscura:** SVILUPPO, dentro **Sensore** (Raw) · **Chiave** `hot_pixels` · una volta sola · attivo finché non lo spegni · senza maschera
 
-## Che cosa fa
+## Cosa fa
 
-Alcuni dei milioni di fotositi del sensore «perdono»: leggono molta più luce di quella che hanno visto, tanto più quando il sensore è caldo, l'esposizione lunga o l'ISO alto. Dopo la demosaicizzazione ognuno diventa un puntino rosso,
-verde o blu. Pixel caldi li trova e dà a ognuno la luce dei suoi vicini.
+Tra i milioni di fotositi di un sensore ce n'è qualcuno che segnala molta più luce di quella
+ricevuta, soprattutto quando il sensore è caldo, l'esposizione è lunga o l'ISO è alto. Dopo la
+demosaicizzazione ognuno diventa un puntino rosso, verde o blu. Questo modulo li trova e assegna
+loro la luce dei pixel vicini.
 
-Un pixel conta come caldo solo quando sta molto sopra **ognuno** dei suoi otto vicini più prossimi dello stesso colore, ed è **isolato**: un vero punto di luce, una stella o un riflesso, viene sempre allargato dall'obiettivo sui pixel
-intorno, un pixel caldo mai. Così stelle, riflessi e dettagli fini restano. Su una foto OM-1 a ISO 200 corregge qualche decina di pixel su 20 milioni; a ISO 12 800 qualche migliaio.
+Per essere considerato caldo, un pixel deve essere molto più luminoso di **ciascuno** dei suoi otto
+vicini dello stesso colore, e deve essere **isolato**. Un vero punto di luce, come una stella o un
+riflesso, viene sempre allargato dall'obiettivo sui pixel intorno, quindi stelle, riflessi e
+dettagli fini non vengono toccati. In una foto della OM-1 a ISO 200 il modulo corregge qualche
+decina di pixel su 20 milioni; a ISO 12 800, qualche migliaio.
 
 ## Quando usarlo
 
-- **Lascialo attivo.** Costa circa 3 ms sulla scheda grafica e non cambia nient'altro.
-- **Spegnilo** solo per vedere i dati grezzi del sensore così come sono.
-- **Avanzate:** abbassa **Soglia** se resta qualche puntino; alzala se un minuscolo dettaglio reale viene preso per un pixel caldo.
+- **Lascialo attivo.** Richiede circa 3 ms sulla scheda grafica e non cambia nient'altro.
+- **Spegnilo** se vuoi vedere i dati del sensore così come sono.
+- Sotto **Avanzate**, abbassa **Soglia** se resta qualche puntino, o alzala se un minuscolo
+  dettaglio reale viene scambiato per un pixel caldo.
 
-Sui file senza mosaico (DNG lineari, small raw, sensori monocromatici) non viene usato, e la sua riga lo dice.
+Sui file senza mosaico (DNG lineari, small raw, sensori monocromatici) non viene usato, e la sua
+riga lo segnala.
 
 ## Controlli
 
-| Controllo | Intervallo | Predefinito | Che cosa fa |
+| Controllo | Intervallo | Predefinito | Cosa fa |
 | --- | --- | --- | --- |
-| Soglia (`threshold`), avanzato | da 0,5 a 4 | 2 | Quanto sopra tutti i suoi vicini deve stare un pixel per contare come caldo, in unità di quanto i vicini differiscono tra loro. Più bassa ne trova di più; 1 prende già i picchi più alti del rumore stesso. |
+| Soglia (`threshold`), avanzato | da 0,5 a 4 | 2 | Quanto un pixel deve superare tutti i suoi vicini per essere considerato caldo, rispetto a quanto i vicini differiscono tra loro. Se la abbassi ne trova di più; a 1 comincia già a prendere i picchi più alti del rumore. |
 
 ## Il suo posto nella pipeline
 
-Prima di tutto, subito dopo il bilanciamento del bianco dei dati del sensore, prima delle [alte luci](highlights.md) e della [riduzione del rumore](denoise.md). Fa parte della prima parte della catena, quella che viene conservata. Vedi
-[La pipeline](../how-it-works/pipeline.md).
+È il primo di tutti, subito dopo il bilanciamento del bianco dei dati del sensore e prima delle
+[alte luci](highlights.md) e della [riduzione del rumore](denoise.md). Appartiene alla parte
+iniziale della catena, quella che resta pronta mentre modifichi. Vedi [La
+pipeline](../how-it-works/pipeline.md).
 
 ## Dalla riga di comando
 

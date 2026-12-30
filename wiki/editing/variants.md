@@ -1,16 +1,16 @@
 # Variants
 
-Several versions of the same photo in one sidecar.
+Keep several versions of the same photo in one sidecar.
 
-A sidecar holds one or more variants: a natural version and a punchy one, a colour one and a
-black and white one. Each has its own edit, its own history and its own snapshots. One is
-current: the one the darkroom shows and every command uses unless told otherwise.
+A photo can have more than one variant, for example a natural version and a punchy one, or one in
+colour and one in black and white. Each has its own edit, history and snapshots. One of them is the
+current variant, which is what the darkroom shows and what every command uses unless you name
+another.
 
 ## In the darkroom
 
-The variants are at the top of the History tab: a click switches to one; right click to
-rename or delete it. **New variant from this**, on a change or a snapshot, starts one from
-that point.
+The variants are at the top of the History tab. Click one to switch to it, or right click to rename
+or delete it. To start a new one from a change or a snapshot, choose **New variant from this**.
 
 ## On the command line
 
@@ -23,12 +23,12 @@ bayerz variant photo.ORF
 * punchy   2 instances, 3 changes
 ```
 
-`create` copies the current variant (or `--from` another), history included, and makes the
-copy current. `switch` changes the current one, `rename` gives one another name, `delete`
-removes one (not the last). A photo without a sidecar has one empty variant, `default`. Names
-are 1 to 32 of `a-z 0-9 _ -`, starting with a letter.
+`create` copies the current variant, history included (or another, with `--from`), and makes the
+copy current. `switch` makes another variant current, `rename` changes a name, and `delete` removes
+a variant, except the last one. A photo without a sidecar has one empty variant called `default`.
+Names have 1 to 32 characters from `a-z 0-9 _ -` and start with a letter.
 
-Every command that reads an edit takes `--variant NAME`:
+Every command that reads an edit accepts `--variant NAME`:
 
 ```console
 bayerz edit photo.ORF --variant default set exposure.ev=0.3

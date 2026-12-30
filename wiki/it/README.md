@@ -1,10 +1,11 @@
 # Wiki di Bayerz
 
-Come si usa Bayerz, scritto per i fotografi. Le stesse pagine sono sul sito; qui sono semplice
-Markdown, aggiornate insieme al codice a ogni versione. [In inglese](../README.md).
+Questo è il manuale di Bayerz, scritto per chi fotografa. Le stesse pagine si leggono anche sul
+sito; qui sono in semplice Markdown e vengono aggiornate insieme al codice, a ogni versione. [In
+inglese](../README.md).
 
-Non hai mai sviluppato un RAW? Comincia da [Per iniziare](getting-started/introduction.md), poi leggi
-[Come funziona Bayerz](how-it-works/sensor-to-picture.md).
+Se non hai mai sviluppato un RAW, comincia da [Per iniziare](getting-started/introduction.md) e poi
+passa a [Come funziona Bayerz](how-it-works/sensor-to-picture.md).
 
 ## Per iniziare
 
@@ -86,7 +87,7 @@ Non hai mai sviluppato un RAW? Comincia da [Per iniziare](getting-started/introd
 ## Diario di studio
 
 - [Il progetto](notes/project.md)
-- [Che cosa è noto, che cosa è nostro](notes/known-and-ours.md)
+- [Cosa è noto, cosa è nostro](notes/known-and-ours.md)
 - [Una demosaicizzazione per X-Trans](notes/x-trans.md)
 - [Cose che abbiamo imparato](notes/learned.md)
 

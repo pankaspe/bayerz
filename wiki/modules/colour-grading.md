@@ -1,118 +1,122 @@
 # Colour grading
 
-Gives shadows, midtones and highlights their own colour and intensity: teal shadows and warm
-highlights, a cool film, a toned black and white, livelier colours, with three wheels.
+Gives shadows, midtones and highlights their own colour and intensity, using three wheels. You can
+get teal shadows with warm highlights, the look of a cool film, a toned black and white, or simply
+livelier colours.
 
 **In the darkroom:** an adjustment (Colour) · **Key** `colour_grading` · repeatable · added
 with "+ Add an adjustment mask"
 
 ## What it does
 
-The photo is split by brightness into three **zones**: shadows, midtones and highlights. Each
-zone has:
+The photo is divided by brightness into three **zones**: shadows, midtones and highlights. For each
+zone you can set:
 
-- a **tint**: a hue and a **strength**, the point on its wheel. The tint colours the zone's
-  greys and leans its colours that way; at the same strength a dark grey and a light grey
-  take the same tint.
-- **Saturation**: its colours stronger or weaker, −100 % grey.
-- **Brilliance**: its light, +100 % one stop brighter, −100 % one stop darker, the colours
-  kept.
+- a **tint**, made of a hue and a **strength**, which is the point on its wheel. It colours the
+  greys of the zone and pulls the other colours in the same direction. At the same strength, a dark
+  grey and a light grey take the same tint.
+- **Saturation**, which makes its colours stronger or weaker. At −100 % they turn grey.
+- **Brilliance**, which changes its light: +100 % is one stop brighter and −100 % one stop darker,
+  with the same colours.
 
-Over the whole photo, **Vibrance** brings up dull colours much and vivid ones little, and
-spares skin tones.
+**Vibrance** works on the whole photo. It lifts dull colours a lot and vivid ones only a little, and
+it goes easy on skin tones.
 
-The zones fade into each other: a pixel halfway between shadows and midtones takes half of
-each. They always add up to the whole photo.
+The zones fade into one another, so a pixel halfway between shadows and midtones takes half of each,
+and together they always cover the whole photo.
 
 ## When to use it
 
-- A **look**: teal and orange, warm shadows, a cool or faded film.
-- **Toning**: midtones at −100 % saturation and a tint in the shadows makes a toned black and
+- To give the photo a **look**: teal and orange, warm shadows, a cool or faded film.
+- For **toning**: midtones at −100 % saturation and a tint in the shadows give a toned black and
   white.
-- **Livelier colours without overdoing them**: vibrance, rather than saturation.
-- On part of the photo, with a mask: a warmer foreground, a cooler sky.
+- To get **livelier colours without overdoing it**: use vibrance rather than saturation.
+- On a part of the photo, with a mask: a warmer foreground, or a cooler sky.
 
-To change one colour (the sky's blue, the greens) use the
-[Colour equalizer](colour-equalizer.md) instead; to change contrast, [AgX](agx.md).
+If you want to change a single colour, such as the blue of the sky or the greens, use the [Colour
+equalizer](colour-equalizer.md). For contrast, use [AgX](agx.md).
 
 ## The wheels
 
-Three wheels side by side: **Shadows**, **Midtones**, **Highlights**. The chosen one is ringed
-in the accent; a dot by a zone's name means it changes something.
+There are three wheels side by side: **Shadows**, **Midtones** and **Highlights**. The chosen one
+has a ring in the accent colour, and a dot next to a zone's name means that the zone changes
+something.
 
-- **Drag the point** of the chosen wheel, or press anywhere on it: the angle is the tint's
-  hue, the distance from the centre its strength. A press on another wheel chooses it (and
-  drags its point if you press right on it).
-- **Shift while dragging**: the opposite zone (shadows ↔ highlights) takes the
-  complementary hue at the same strength. Drag the shadows towards teal with Shift, and the
-  highlights go orange.
-- **Double click** a wheel: its tint goes away.
+- **Drag the point** of the chosen wheel, or press anywhere on it. The angle sets the hue of the
+  tint and the distance from the centre its strength. Pressing on another wheel chooses it (and if
+  you press right on its point, you can drag it at once).
+- **Hold Shift while dragging** to give the opposite zone (shadows ↔ highlights) the complementary
+  hue at the same strength. If you drag the shadows towards teal with Shift, the highlights go
+  orange.
+- **Double click** a wheel to remove its tint.
 
-Under the wheels, the chosen zone's **Hue**, **Strength**, **Saturation** and **Brilliance**
-as sliders (wheel on a knob, double click for the default), then **Vibrance**.
+Below the wheels you find the **Hue**, **Strength**, **Saturation** and **Brilliance** of the chosen
+zone as sliders (turn the wheel over a knob to adjust it, double click for the default), followed by
+**Vibrance**.
 
-One history entry per drag ("Tint").
+Each drag is one entry in the history ("Tint").
 
 ## Grade on the photo
 
-**Grade on the photo** lets you work on the picture itself. Press on a spot: the zone of that
-brightness is chosen (its wheel rings). Then, still pressing:
+With **Grade on the photo** you work directly on the picture. Press on a spot, and the zone with
+that brightness is chosen (its wheel gets the ring). Then, keeping the button down:
 
-- drag **up or down** for its saturation;
-- drag **left or right** for its brilliance.
+- drag **up or down** to change its saturation;
+- drag **left or right** to change its brilliance.
 
-A line under the button says the zone and both values while you drag. One history entry per
-drag ("Grade on the photo"). Esc or the button again stops it.
+While you drag, a line under the button shows the zone and both values. Each drag is one entry in
+the history ("Grade on the photo"). To stop, press Esc or click the button again.
 
 ## Looks
 
-The **Look** menu at the top: **Teal & orange**, **Warm shadows**, **Cool film**, **Bleach
-bypass**, **Vivid landscape**, or **None**. A look sets the zones and vibrance (your zone
-edges are kept); any change afterwards makes it Custom. The layer's row names the look, else
-how many zones change.
+The **Look** menu at the top has **Teal & orange**, **Warm shadows**, **Cool film**, **Bleach
+bypass**, **Vivid landscape** and **None**. A look sets the zones and vibrance and keeps your zone
+edges. If you change anything afterwards, it becomes Custom. The layer's row shows the name of the
+look, or otherwise how many zones have changed.
 
 ## Match
 
-**Match ▾**, beside the Look menu, measures the colours of another picture and sets this
-grading to come close to them:
+**Match ▾**, next to the Look menu, measures the colours of another picture and sets this grading to
+get close to them. You can choose:
 
-- **Like the camera**: the camera's own JPEG, when one with the same name sits beside the RAW
-  (`P1010001.ORF` and `P1010001.JPG`), else the preview the camera stored inside the RAW. The
-  camera's colours (an Olympus' or OM System's picture modes, for one) as a starting point.
-  Greyed, with a tooltip saying why, when there is neither, or the preview is too small to
-  measure. A camera set to Adobe RGB makes its JPEG and preview in Adobe RGB: Match reads the
-  setting from the RAW and measures them in that space.
-- **Another photo** open in a tab: its colours as you edited them (a photo shows up in the
-  list once it has been shown).
+- **Like the camera**, to start from the camera's own colours, such as the picture modes of an
+  Olympus or OM System body. It uses the camera's JPEG if there is one with the same name next to
+  the RAW (`P1010001.ORF` and `P1010001.JPG`), otherwise the preview stored inside the RAW. If there
+  is neither, or the preview is too small to measure, the choice is greyed out and a tooltip tells
+  you why. When a camera is set to Adobe RGB, its JPEG and preview are in Adobe RGB too; Match reads
+  the setting from the RAW and measures them in that space.
+- **Another photo** open in a tab, to take its colours as you edited them. A photo appears in the
+  list after you have viewed it once.
 
-For each zone, the tint and the saturation of the other picture are measured in Oklab and
-filled into the zone's **Hue**, **Strength** and **Saturation**; **brilliance, vibrance and
-the zone edges are kept** (Match is about colour, not light). The photo is measured as it is
-before this grading, with everything else in the edit. The result is approximate and yours
-to change: the sliders hold it like any other values.
+Match measures the tint and saturation of each zone of the other picture in Oklab, and writes them
+into the zone's **Hue**, **Strength** and **Saturation**. Since it is about colour and not light,
+**brilliance, vibrance and the zone edges stay as they are**. Your photo is measured with all the
+rest of the edit but without this grading. The result is approximate, and you can adjust it with the
+sliders like any other values.
 
-After a match, a line under the look says where it came from (**Measured from the camera**,
-or **from another photo**), with an **Amount**: 100 % all of the match, less to take only part
-of it (it scales the zones' strengths and saturations together). One history entry
-("Match: the camera", "Match: another photo"). A look chosen afterwards replaces the match.
+After a match, a line under the look shows where it came from (**Measured from the camera**, or
+**from another photo**), with an **Amount**. At 100 % you get the full match; lower it to take only
+part (it scales the strengths and saturations of all the zones together). It is one entry in the
+history ("Match: the camera", "Match: another photo"). If you then choose a look, it replaces the
+match.
 
-**+ Add an adjustment mask → Colour grading · Like the camera** adds a grading over the whole
-photo already matched to the camera, in one step.
+To do it all in one step, use **+ Add an adjustment mask → Colour grading · Like the camera**, which
+adds a grading over the whole photo, already matched to the camera.
 
-What a grading cannot do, Match cannot either: it tints and saturates zones, it does not turn
-one colour into another. When the camera's sky is a different blue, the zones come close on
-average and the sky stays its own; the [Colour equalizer](colour-equalizer.md) moves a single
-colour.
+Match has the same limits as grading: it tints and saturates zones, but it can't turn one colour
+into another. If the camera's sky is a different blue, the zones get close on average while your sky
+stays its own blue. To move a single colour, use the [Colour equalizer](colour-equalizer.md).
 
 ## Zones
 
-In **Advanced**, the **ribbon** shows the brightness from black to white with two edges:
-where the shadows end and where the highlights start. Drag an edge: while you hold it, the
-zone it bounds is shown in yellow over the photo. Shift drags finely. **Softness** sets how
-gradually one zone gives way to the next (the light band under each edge).
+Under **Advanced**, the **ribbon** shows the brightness from black to white with two edges, one
+where the shadows end and one where the highlights start. While you drag an edge, the zone it marks
+is shown in yellow on the photo. Hold Shift to drag more precisely. **Softness** sets how gradually
+each zone gives way to the next (the light band under each edge).
 
-The brightness is the one masks read: 0 black, about 53 a middle grey, 100 white, as AgX
-will show it. By default shadows end at 35, highlights start at 70, softness 12.
+The brightness here is the same one that masks read: 0 is black, about 53 a middle grey and 100
+white, as AgX will show it. By default the shadows end at 35 and the highlights start at 70, with a
+softness of 12.
 
 ## Controls
 
@@ -132,39 +136,41 @@ Hues are Oklab's: 25 red, 95 yellow, 145 green, 200 cyan, 260 blue, 330 magenta.
 
 ## With a mask
 
-**+ Add an adjustment mask** → **Colour grading** → where its mask starts: **Whole photo**
-for all of it, or Shadows, Midtones, Highlights, Sky. The zones work inside the mask. See
-[Masks](../editing/masks.md).
+Choose **+ Add an adjustment mask** → **Colour grading**, then where the mask starts from: **Whole
+photo** to apply it everywhere, or Shadows, Midtones, Highlights, Sky. The zones work inside the
+mask. See [Masks](../editing/masks.md).
 
 ## How it works
 
-Each pixel's zone weights come from its brightness through the two fades (straight ramps, so
-they add up to one). In **Oklab** (Björn Ottosson's perceptual colour space) its chroma is
-scaled by the zones' saturation and by vibrance (fading out towards vivid colours, less
-around skin's hue), then the tint is added to its a and b in proportion to its lightness, so
-the tint keeps the same strength relative to the light from shadow to highlight. Its light is
-then multiplied by 2 to the power of the zones' brilliance. The mask and the opacity weigh the
-result.
+The brightness of each pixel gives its weight in each zone, through the two transitions (straight
+ramps, so that the weights add up to one). The colour is changed in **Oklab**, Björn Ottosson's
+perceptual colour space. First the chroma is scaled by the saturation of the zones and by vibrance,
+which fades out towards vivid colours and acts less around the hue of skin. Then the tint is added
+to a and b in proportion to the lightness, so it keeps the same strength relative to the light from
+shadows to highlights. Finally the light is multiplied by 2 to the power of the zones' brilliance,
+and the mask and the opacity are applied.
 
-It works on the light of the scene, before AgX, so AgX rolls off whatever it brightened. The
-same pixel code runs on the graphics card and on the processor. For a 20 MP photo it costs
-about 4 ms on the graphics card and about 0.27 s on the processor.
+All this happens on the light of the scene, before AgX, which rolls off gently whatever you brighten
+here. The same code runs for each pixel on the graphics card and on the processor. For a 20 MP photo
+it takes about 4 ms on the graphics card and about 0.27 s on the processor.
 
-**Match** develops the photo small (400 pixels on the long side) without this grading and
-measures each zone of it and of the other picture: the mean a and b per unit of lightness
-(the tint) and the mean distance from it (how colourful), near-black and near-white pixels
-left out. For the camera's JPEG, which shows the same scene with other tones, the zones are
-paired by rank (its darkest tenth with the photo's darkest tenth, and so on), not by brightness. A first
-guess follows from the two; then the photo is developed three times with the guess, measured
-again and corrected, and the closest is kept. The camera's JPEG is read by the sandboxed
-decoder, at an eighth of its size (each 8 × 8 block's mean, without decoding the rest). About
-0.15 s with the preview inside the RAW and 0.3 s with a 20 MP JPEG beside it (graphics card),
-half a second on the processor.
+To calculate a **Match**, Bayerz develops the photo small (400 pixels on the long side) without this
+grading. It then measures each zone in both pictures: the mean of a and b per unit of lightness (the
+tint) and the mean distance from it (how colourful the zone is), leaving out pixels that are almost
+black or almost white. The camera's JPEG shows the same scene with different tones, so in that case
+the zones are paired by rank and not by brightness: its darkest tenth with the photo's darkest
+tenth, and so on.
+
+The two measurements give a first guess. The photo is then developed three times with it, measured
+again and corrected each time, and the closest result is kept. The camera's JPEG is read by the
+sandboxed decoder at an eighth of its size (the mean of each 8 × 8 block, without decoding the
+rest). On the graphics card a match takes about 0.15 s with the preview inside the RAW and 0.3 s
+with a 20 MP JPEG next to it; on the processor, half a second.
 
 ## Where it sits in the pipeline
 
-After the [Colour equalizer](colour-equalizer.md) (so a grade goes over colours already
-corrected), just before [AgX](agx.md).
+After the [Colour equalizer](colour-equalizer.md), so that you grade colours you have already
+corrected, and just before [AgX](agx.md).
 
 ## From the command line
 
@@ -174,4 +180,4 @@ $ bayerz edit photo.ORF set colour_grading:look.highlights_hue=60 colour_grading
 $ bayerz render photo.ORF -o out.jpg --set colour_grading:a.midtones_saturation=-100 --set colour_grading:a.shadows_strength=20
 ```
 
-`bayerz modules --schema` lists every key with its range.
+`bayerz modules --schema` lists all the keys with their ranges.

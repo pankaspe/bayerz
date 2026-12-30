@@ -1,12 +1,18 @@
 # modules
 
-Elenca i moduli di sviluppo e i loro parametri.
+Elenca i moduli e i loro parametri.
 
 ```console
 bayerz modules [--schema]
 ```
 
-I moduli nell'ordine in cui lavorano nella pipeline: nome, sezione, se si può ripetere, se prende una maschera, e come è presente: *always on* (sempre attivo, la base di ogni foto), *first always* (la prima istanza è quella propria della foto, senza interruttore e senza maschera; le altre si possono spegnere), *on, switch* (attivo finché non lo spegni).
+I moduli sono elencati nell'ordine in cui lavorano. Di ognuno vedi il nome, la sezione, se si può
+ripetere, se può avere una maschera, e uno di questi tre stati:
+
+- *always on*: serve a ogni immagine;
+- *first always*: la prima istanza appartiene alla foto e non ha interruttore né maschera, mentre
+  quelle che aggiungi si possono spegnere;
+- *on, switch*: lavora finché non lo spegni.
 
 ```console
 highlights          base           once       no masks on, switch   Gives clipped highlights a likely colour instead of a pink cast
@@ -17,6 +23,6 @@ exposure            base           repeatable masks    first always Brightens or
 agx                 tone           once       no masks always on    Forms the picture from the scene's light and fits it to the display: …
 ```
 
-| Opzione | Che cosa fa |
+| Opzione | Cosa fa |
 | --- | --- |
 | `--schema` | Aggiunge ogni parametro: tipo, intervallo o scelte, unità, valore predefinito, e la chiave che accetta `edit set`. Con `--json` lo schema è sempre completo. |

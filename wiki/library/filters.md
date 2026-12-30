@@ -1,15 +1,15 @@
 # Filtering and searching
 
-Narrowing the grid by stars, mode, camera, lens, day, ISO and focal length, or by typing.
+Narrowing the grid down by stars, mode, camera, lens, day, ISO and focal length, or by typing.
 
-The **filter bar**, under the header on the sidebar's grey like a panel pulled down over the
-photos, narrows what the grid shows: in a folder, its photos (its
-folders always stay); on the timeline, the photos of all your Folders, an outing left out when none of
-its photos is. Each choice is a word on a small background with a small number above it: **how
-many photos a click would show**, the other choices as they are. A choice made has a tick, bold
-words and an orange line under it; choices with nothing to show are faint, in a dimmer grey on a fainter background. Click a
-choice again to let it go. Every word reads at a contrast of at least 4.5:1 in every theme
-(the faint ones 3:1).
+The **filter bar**, under the line at the top, narrows down what the grid shows. In a folder it
+filters the photos and leaves the folders in place. On the timeline it filters the photos of all
+your Folders, and outings with nothing left to show disappear.
+
+Each choice has a small number above it, which tells you **how many photos a click would show**,
+given the choices already made. The ones you pick get a tick, bold text and an orange line
+underneath; click them again to let them go. Choices that would show nothing are faded, but still
+readable: the text has a contrast of at least 4.5:1 in every theme, and the faded ones 3:1.
 
 | Group | Choices |
 |---|---|
@@ -21,12 +21,12 @@ choice again to let it go. Every word reads at a contrast of at least 4.5:1 in e
 | **ISO** | Every speed of the photos, lowest first; several at once show any of them. The ten most common show, the others behind **+N**. A range typed or from an older saved filter shows as one more choice: a click lets it go. |
 | **Focal** | A histogram: one bar for each focal length (lengths share a bar when there are more than 16), as tall as the photos it would show. Two handles under it stop at the bars' edges: drag the nearer one; `←` `→` move the low one, with `Shift` the high one; a double click takes them all. A click on a bar takes only it, a second click all again. Beside it, the lengths chosen and how many photos they show. |
 
-The groups add up: three stars with **and more** and **Live ND** shows the Live ND photos with
-three stars or more.
-Photos whose ISO or focal length is not known are left out once ISO or focal length is chosen.
+The groups add up, so three stars with **and more** plus **Live ND** shows the Live ND photos with
+three stars or more. As soon as you choose an ISO or a focal length, photos where that value isn't
+known are left out.
 
-**Search.** The field in the header (`Ctrl+F`) looks for the words typed in
-the photo's name, camera and lens. It also takes the bar's choices as words, and more:
+**Search.** The field at the top (`Ctrl+F`) looks for what you type in the photo's name, camera and
+lens. You can also type the choices of the bar as words, and a few things the bar doesn't have:
 
 | Typed | Shows |
 |---|---|
@@ -41,14 +41,16 @@ the photo's name, camera and lens. It also takes the bar's choices as words, and
 | `mode=high_res` | That mode (`single`, `high_res`, `live_nd`, `hdr`, `focus_stack`, `bracket`, `burst`, `other`). |
 | `edited` `rejected` | Edited, rejected; `-edited`, `-rejected` the others (a `-` before any word turns it round). |
 
-`Enter` goes back to the photos; `Esc`, or the **×**, empties the field, and `Esc` again leaves it.
+`Enter` takes you back to the photos. `Esc`, or the **×**, empties the field, and a second `Esc`
+leaves it.
 
-**Saved filters.** **Save…**, at the right of the **Saved** row, keeps the filter under a name
-you type; it then sits in that row, one click away (bold while it is the filter in use). A right click removes it.
-They are kept in `~/.local/share/bayerz/filters.txt`, one a line: the name, a tab, the filter
-in the words above. **Clear** lets every choice go.
+**Saved filters.** **Save…**, at the right of the **Saved** row, stores the filter under a name of
+your choice. You then find it in that row, one click away, in bold while it is in use; a right click
+removes it. Saved filters are kept in `~/.local/share/bayerz/filters.txt`, one per line: the name, a
+tab, and the filter in the words listed above. **Clear** takes all the choices off.
 
-The bar under the grid says how many photos the filter lets through ("12 of 118 photos"). **Filters**
-in the header hides the bar (remembered); the filter goes on working, and the header
-says how many choices narrow, with **Clear** beside them. A folder outside your Folders has no
-index to filter by: add it to Folders first. The filter is not kept when Bayerz closes.
+The bar under the grid says how many photos get through the filter ("12 of 118 photos").
+**Filters**, in the line at the top, hides the bar, and Bayerz remembers that. A filter goes on
+working while the bar is hidden, and the line at the top tells you how many choices are active, with
+**Clear** beside them. Folders outside your Folders have no index to filter by, so add them first.
+The filter isn't kept when you close Bayerz.

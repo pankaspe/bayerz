@@ -1,17 +1,19 @@
 # preset
 
-Salva una parte delle modifiche con un nome, e la applica ad altre foto.
+Salva una parte delle modifiche con un nome e la applica ad altre foto.
 
 ```console
 bayerz preset (list | save NAME FILE [--modules M,...] [--variant V] [--force] | apply PRESET FILE... [--variant V] | show PRESET | delete NAME)
 ```
 
-| Opzione | Che cosa fa |
+| Opzione | Cosa fa |
 | --- | --- |
-| `save NAME FILE` | Conserva le regolazioni della variante attuale di FILE (o di `--variant V`) come preset NAME: tutte, o quelle di `--modules exposure,...`, con le loro maschere e le maschere con nome che usano. Si rifiuta di sostituire un preset senza `--force`. |
-| `apply PRESET FILE...` | Dà il preset a ogni foto: una sola modifica nella cronologia di ognuna. PRESET è un nome, o il file di un preset (un percorso, o un nome che finisce in `.bzp`). |
-| `list` | I preset nella cartella. |
-| `show PRESET` | Che cosa contiene un preset, nelle parole di `bayerz get`. |
+| `save NAME FILE` | Conserva le regolazioni della variante attuale di FILE (o di `--variant V`) come preset NAME: tutte, o quelle di `--modules exposure,...`, con le loro maschere e le maschere con nome che usano. Per sostituire un preset che esiste già serve `--force`. |
+| `apply PRESET FILE...` | Applica il preset a ogni foto, con una sola voce nella cronologia di ognuna. PRESET è un nome, o il file di un preset (un percorso, o un nome che finisce in `.bzp`). |
+| `list` | Elenca i preset nella cartella. |
+| `show PRESET` | Mostra il contenuto di un preset, con le parole di `bayerz get`. |
 | `delete NAME` | Elimina un preset. |
 
-La cartella è `$XDG_CONFIG_HOME/bayerz/presets`, altrimenti `~/.config/bayerz/presets`. Una foto che non riesce non ferma le altre; il codice d'uscita è allora quello del primo errore.
+I preset stanno in `$XDG_CONFIG_HOME/bayerz/presets`, o in `~/.config/bayerz/presets` se quella
+variabile non è impostata. Se un preset non si può applicare a una foto, Bayerz prosegue con le
+altre, e il codice d'uscita è quello del primo errore.

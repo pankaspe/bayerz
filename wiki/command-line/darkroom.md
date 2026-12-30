@@ -1,15 +1,15 @@
 # darkroom
 
-Open photos in the darkroom, a window to develop them by eye.
+Open photos in the darkroom, a window where you develop them by eye.
 
 ```console
 bayerz darkroom [FILE...] [OPTIONS]
 ```
 
-Opens each FILE in a tab; a folder opens in the Library; with none, the Library of the current
-folder. A photo larger than the graphics card takes (more than 134 million pixels, or more than
-its memory holds) is developed on the processor instead. The window itself is described in
-[The darkroom](../darkroom/window.md).
+Each FILE opens in a tab, and a folder opens in the Library. If you don't name anything, you see the
+Library of the current folder. A photo that is too large for the graphics card (more than 134
+million pixels, or more than its memory can hold) is developed on the processor instead. The window
+is described in [The darkroom](../darkroom/window.md).
 
 | Option | What it does |
 | --- | --- |
@@ -40,13 +40,13 @@ its memory holds) is developed on the processor instead. The window itself is de
 | `--memory MIB` | The most memory the RAWs kept open may take together (1024 by default). |
 | `--timings` | Logs each develop and its phases. |
 
-Options given here last for this run only; what you change in Settings is kept (see
-[Settings](../darkroom/settings.md)).
+These options apply only this time. To change something for good, use
+[Settings](../darkroom/settings.md).
 
 ## Pictures of the window
 
-For tests and documentation, these write one frame to a PNG instead of opening a window, drawn
-on the processor:
+These options are for tests and documentation. Instead of opening a window, they write one frame to
+a PNG, drawn on the processor:
 
 | Option | The frame |
 | --- | --- |
@@ -68,10 +68,11 @@ on the processor:
 | `--png-exports OUT` | The Library with exports part way (12 of 40, 2 failed), the mark in the title bar and its panel open |
 | `--png-export-batch OUT` | The export window on the Library's first three photos |
 
-`--tour MS` shows each tab in turn, twice, MS milliseconds apart, then ends (to time a switch).
+`--tour MS` shows each tab in turn, twice, MS milliseconds apart, and then closes. It is there to
+time how long a switch takes.
 
-`--drag MS` zooms the first photo to 100 % and moves its exposure as a slider held, a step
-every MS milliseconds (40 steps), then lets go and ends; with `--timings` it logs how soon each
-step was shown and how soon the sharp view followed the let-go. `--drag-sweep KEY=FROM..TO`
-moves another value, for example `--drag-sweep agx.contrast=0..20`. Edits write the photo's
-sidecar: use a copy.
+`--drag MS` zooms the first photo to 100 % and changes its exposure as if you were holding the
+slider, with a step every MS milliseconds (40 steps), then lets go and closes. With `--timings`, it
+logs how soon each step was shown and how soon the sharp view came back after letting go.
+`--drag-sweep KEY=FROM..TO` changes another value, for example `--drag-sweep agx.contrast=0..20`.
+These changes are written to the photo's sidecar, so use a copy.

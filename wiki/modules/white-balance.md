@@ -1,29 +1,29 @@
 # White balance
 
-Makes neutral what was neutral under the light of the scene.
+Removes the colour cast of the light, so that whites and greys look neutral.
 
 **In the darkroom:** DEVELOP (Base) · **Key** `white_balance` · the first always there · more can
 be added as adjustments, each with its own mask (for mixed light)
 
 ## What it does
 
-Every light has a colour. Candlelight is orange, shade under a blue sky is blue, an office
-lamp may be green. Our eyes adapt and still see a white shirt as white; a sensor does not.
-White balance tells Bayerz what light the scene was under, so that what was neutral (white,
-grey) comes out neutral, and every other colour shifts with it.
+Every light has a colour. Candlelight is orange, shade under a blue sky is blue, and an office lamp
+may be greenish. Our eyes adapt and still see a white shirt as white, but a sensor doesn't. With
+white balance you tell Bayerz what light the scene was in, and it makes whites and greys neutral
+again, shifting all the other colours to match.
 
 ## When to use it
 
-- **The colours look too warm or too cold**: choose the light by name, or move Temperature.
-- **There is something grey or white in the photo**: use **Pick a neutral area** on it. This
-  is usually the most accurate way.
-- **Two lights in one photo** (a window lit by tungsten in a blue evening, the shade side of a
-  street): add a second white balance with a mask. See below.
-- **On purpose**: a slightly warmer light for a sunset, a cooler one for snow. White balance is
-  a creative choice too.
+- **The colours look too warm or too cold.** Choose the light by name, or move Temperature.
+- **There is something grey or white in the photo.** Use **Pick a neutral area** on it, which is
+  usually the most accurate way.
+- **There are two lights in the photo**, such as a window lit by tungsten on a blue evening, or a
+  street half in the shade. Add a second white balance with a mask, as explained below.
+- **You want a mood**: a little warmer for a sunset, cooler for snow. White balance can be a
+  creative choice too.
 
-On a **monochrome sensor** white balance is not used: it sees how much light there is, not its colour. To
-tone such a photo, add [Colour grading](colour-grading.md).
+Photos from a **monochrome sensor** have no white balance, because the sensor records how much light
+there is but not its colour. To tone them, add [Colour grading](colour-grading.md).
 
 ## Controls
 
@@ -34,28 +34,28 @@ tone such a photo, add [Colour grading](colour-grading.md).
 | Tint (`tint`) | −150 to +150 | 0 | Above 0, a greener light (the photo turns magenta to make up for it); below 0, a more magenta one. |
 | Adaptation (`adaptation`), advanced | 0 to 100 % | 100 % | How fully the eye adapts to the light. 100 % makes its white neutral; less keeps some of the light's colour, as the eye does in a warm room. |
 
-While a light is chosen by name, Temperature and Tint show that light. Moving either makes
-the light **Custom**, starting from there.
+When you choose a light by name, Temperature and Tint show its values. If you move either of them,
+the light becomes **Custom**, starting from there.
 
-**Pick a neutral area**: click on, or drag over, something in the photo that should be grey or
-white (not a clipped white: it has no colour left to read). The light is set so that it is
-neutral. `Esc` gives up.
+With **Pick a neutral area** you click, or drag over, something that should be grey or white, and
+Bayerz sets the light to make it neutral. Avoid clipped whites, which have no colour left to read.
+`Esc` gives up.
 
 ## With a mask: two lights
 
-**+ Add an adjustment mask** → White balance adds another white balance, a layer of
-ADJUSTMENTS, that acts only where its mask says: for example the shade side of a street, picked by its lightness.
-Set its light like the first one's. See [Masks](../editing/masks.md).
+**+ Add an adjustment mask** → White balance adds another white balance as a layer in ADJUSTMENTS.
+It acts only inside its mask, for example on the shaded side of a street selected by its lightness,
+and you set its light just as you do for the first one. See [Masks](../editing/masks.md).
 
 ## How it works
 
-Bayerz does not simply scale red and blue, as older developers do. It works out the light's
-white from the temperature and tint (or from the camera), then adapts the colours to it the
-way the eye adapts, with a model called **CAT16**. This is folded into the step that turns the
-camera's colours into Bayerz's working colour space, so it costs nothing extra.
+Older developers simply scale red and blue. Bayerz works out the white of the light from the
+temperature and tint (or from the camera), then adapts the colours to it in the way our eyes do,
+using a model called **CAT16**. This is part of the step that converts the camera's colours into
+Bayerz's working colour space, so it takes no extra time.
 
-A masked white balance re-adapts its part of the photo from the first one's light to its own,
-weighted by its mask.
+A masked white balance takes its part of the photo from the light of the first one to its own, in
+proportion to its mask.
 
 ## Where it sits in the pipeline
 

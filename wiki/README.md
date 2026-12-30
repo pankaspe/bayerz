@@ -1,15 +1,16 @@
 # Bayerz wiki
 
-How to use Bayerz, written for photographers. The same pages are on the website; here they
-are plain Markdown, kept in step with the code in every release.
+This is the Bayerz manual, written for photographers. You can read the same pages on the website;
+here they are plain Markdown, updated together with the code at every release.
 
-New to RAW developing? Start with [Getting started](getting-started/introduction.md), then
-read [How Bayerz works](how-it-works/sensor-to-picture.md).
+If you have never developed a RAW file, start with [Getting
+started](getting-started/introduction.md) and then read [How Bayerz
+works](how-it-works/sensor-to-picture.md).
 
-Bayerz does three things, and each has its part here: [the Library](library/overview.md) finds the
-photos, [the image viewer](viewer/viewing.md) looks at them, [the darkroom](darkroom/window.md)
-develops them. The [study diary](notes/project.md) tells how it is made. The command line comes
-last: you never need it to edit your photos.
+The rest follows the program itself, which has three parts: [the Library](library/overview.md),
+where you find your photos, [the image viewer](viewer/viewing.md), where you look at them, and [the
+darkroom](darkroom/window.md), where you develop them. The [study diary](notes/project.md) is about
+how Bayerz is made. The command line comes last, since you never need it to edit a photo.
 
 ## Getting started
 

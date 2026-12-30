@@ -1,56 +1,56 @@
 # Vignette
 
-Darkens (or lightens) the edges of the photo, eased from an oval around the subject, to draw
-the eye in.
+Darkens or lightens the edges of the photo, blending gradually from an oval around the subject, to
+draw the eye towards it.
 
 **In the darkroom:** an adjustment (Effects) · the **V** tool of the bar under the photo ·
 **Key** `vignette` · repeatable · also added with "+ Add an adjustment mask"
 
 ## What it does
 
-Old lenses gave darker corners; photographers have kept the look on purpose ever since: dark
-edges hold the eye in the middle of the frame. This module lowers the light outside an oval by
-a number of stops, leaves the light inside it as it is, and eases from one to the other.
+Old lenses used to leave the corners darker, and photographers have kept using the effect on
+purpose, because dark edges hold the eye in the middle of the frame. This module lowers the light
+outside an oval by a number of stops, leaves the inside as it is, and blends one into the other.
 
-It works on the light of the scene, before [AgX](agx.md) forms the picture. So the edges are
-darkened the way less light would darken them: bright clouds in a corner stay bright clouds,
-only less bright, and keep their colour. A positive amount lightens the edges instead (a white
-vignette, a high-key portrait).
+It works on the light of the scene, before [AgX](agx.md) forms the picture, so the edges darken as
+they would with less light. Bright clouds in a corner keep their colour and still look like bright
+clouds, only dimmer. With a positive amount the edges get lighter, for a white vignette or a
+high-key portrait.
 
-This is a creative vignette. The darker corners a lens leaves in the file are undone by
+This vignette is a creative effect. The dark corners left by the lens are corrected in
 [Lens](lens.md).
 
 ## On the photo
 
-Press **V**, or the vignette button in the bar under the photo (after the graduated density's).
-The first time on a photo, a new layer is added on the whole photo and opened; afterwards V goes
-back to the layer last added. **Shift+V** (or Shift and the button) adds another one. **G**
-while it is on goes to the graduated density's tool instead.
+Press **V**, or the vignette button in the bar under the photo (after the graduated density's). The
+first time you do this on a photo, a new layer covering the whole photo is added and opened. After
+that, V takes you back to the last layer you added, and **Shift+V** (or Shift and the button) adds
+another. If you press **G** while the tool is on, you switch to the graduated density.
 
-While the tool is on, the photo shows its guide:
+While the tool is on, you see its guide on the photo:
 
-- a filled **handle** at the centre: drag it to move the oval (off centre, towards the
-  subject);
-- the **oval**, solid: where the effect is half done. Drag it in or out to set the **size**;
-- two **dashed ovals**, inside and outside it: where the effect starts and where it is full.
-  Drag either to set the **feather**: further apart is gentler.
+- the filled **handle** at the centre moves the oval. Drag it towards the subject if it is off
+  centre;
+- the solid **oval** shows where the effect is half done. Drag it in or out to set the **size**;
+- the two **dashed ovals**, one inside and one outside, show where the effect starts and where it is
+  full. Drag either to set the **feather**: the further apart they are, the softer the transition.
 
-A **strip** floats over the bottom of the photo with the layer's name, its Amount and its
-Roundness, and **Done**. Done (or Enter, or Esc) puts the tool away: the layer stays, with
-everything set. Opening the layer in the sidebar shows the guide again.
+A **strip** at the bottom of the photo shows the layer's name, its Amount and Roundness, and
+**Done**. When you press Done (or Enter, or Esc) the tool goes away and the layer stays, with
+everything you set. To see the guide again, open the layer in the sidebar.
 
-Each drag is one entry in the history ("Oval moved"), taken back by one `Ctrl+Z`. Elsewhere on
-the photo a drag still pans, when zoomed in.
+Each drag is one entry in the history ("Oval moved"), and one `Ctrl+Z` takes it back. When you are
+zoomed in, you can still pan by dragging anywhere else on the photo.
 
 ## When to use it
 
-- **A subject in the middle**: −0.5 to −1 EV, the default size and feather; it should be felt
-  more than seen.
-- **A subject off centre**: move the centre onto it.
-- **A portrait**: roundness towards 100 for a circle around the face.
-- **A landscape that runs to the edges**: roundness below 0 keeps the long sides lit and darkens
-  the corners.
-- **High key**: a positive amount, white edges.
+- **The subject is in the middle**: use −0.5 to −1 EV with the default size and feather. A good
+  vignette is felt more than seen.
+- **The subject is off centre**: move the centre onto it.
+- **It's a portrait**: move roundness towards 100, for a circle around the face.
+- **It's a landscape that runs to the edges**: with roundness below 0 the long sides stay bright and
+  the corners darken.
+- **You want a high-key look**: use a positive amount, for white edges.
 
 ## Controls
 
@@ -63,35 +63,38 @@ the photo a drag still pans, when zoomed in.
 | Centre across (`x`), advanced | −50 to 150 % | 50 % | The centre, across the photo from its left edge. |
 | Centre down (`y`), advanced | −50 to 150 % | 50 % | The centre, down the photo from its top edge. |
 
-Distances are measured in units of the oval that touches the photo's four sides (1 on it, about
-1.41 in the corners). The size puts the solid oval from 0.2 (size 0) to 1.3 (size 100) of it,
-0.75 at 50 %; the feather spreads the ramp around it over up to 1.6 of it (0.8 at 50 %). The
-circle at roundness 100 has the same area as that oval.
+Distances are measured relative to the oval that touches the photo's four sides, which is 1 (the
+corners are at about 1.41). Size places the solid oval between 0.2 (size 0) and 1.3 (size 100), with
+0.75 at 50 %. Feather spreads the transition around it over up to 1.6 (0.8 at 50 %). The circle at
+roundness 100 has the same area as that oval.
 
 ## With a mask
 
-A vignette added by the tool or by **+ Add an adjustment mask** starts on the whole photo. Its
-Mask panel narrows it like any other layer's: a range on Lightness keeps it off the bright sky
-in the corners, for instance. See [Masks](../editing/masks.md).
+A vignette starts on the whole photo, whether you add it with the tool or with **+ Add an adjustment
+mask**. You can narrow it in its Mask panel, as with any other layer. For example, a range on
+Lightness can leave out a bright sky in the corners. See [Masks](../editing/masks.md).
 
 ## How it works
 
-For each pixel the module reads its distance from the centre, measured against the oval (a
-superellipse, |u|^p + |v|^p = 1: p = 2 an ellipse, up to 8 towards a rectangle as the roundness
-goes below 0), and eases from 0 at the inner oval to 1 at the outer one (a smoothstep). It
-multiplies red, green and blue alike by 2 to the power of amount × that share: the colour stays
-the same, only the light changes. The oval is placed on the cropped photo (the whole one without a
-[crop](crop.md)), so it follows the frame you chose, and a zoomed view or a smaller preview
-shows it at the same spot. The graphics card and the processor give the same
-picture; on a 20-megapixel photo it costs a few milliseconds on the graphics card (an RX
-6650 XT), within the run-to-run noise on the processor.
+For each pixel the module works out the distance from the centre, relative to the oval. The oval is
+a superellipse, |u|^p + |v|^p = 1, where p = 2 is an ellipse and values up to 8 approach a rectangle
+as roundness goes below 0. The effect goes from 0 at the inner oval to 1 at the outer one, with a
+soft start and end (a smoothstep). Red, green and blue are multiplied by 2 to the power of amount ×
+that value, so the light changes and the colour doesn't.
+
+The oval is placed on the cropped photo (or on the whole one, without a [crop](crop.md)), so it
+follows your framing, and you see it at the same spot in a zoomed view or a smaller preview.
+
+The graphics card and the processor give the same picture. On a 20-megapixel photo it takes a few
+milliseconds on the graphics card (an RX 6650 XT), while on the processor the time is smaller than
+the normal variation between two runs.
 
 ## Where it sits in the pipeline
 
-After the [exposures](exposure.md) and [graduated densities](graduated-density.md), before
-[Local contrast](local-contrast.md), the [Colour equalizer](colour-equalizer.md) and
-[Colour grading](colour-grading.md), which read the light it leaves. Before [AgX](agx.md), on
-the light of the scene. See [The pipeline](../how-it-works/pipeline.md).
+After the [exposures](exposure.md) and [graduated densities](graduated-density.md), and before
+[Local contrast](local-contrast.md), the [Colour equalizer](colour-equalizer.md) and [Colour
+grading](colour-grading.md), which read the light as this module leaves it. It works on the light of
+the scene, before [AgX](agx.md). See [The pipeline](../how-it-works/pipeline.md).
 
 ## From the command line
 

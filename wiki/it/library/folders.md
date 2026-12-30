@@ -1,75 +1,85 @@
 # Cartelle e dischi
 
-Le cartelle che la Libreria conosce, l'indice che ne tiene, e i dischi che vanno e vengono.
+Come dire alla Libreria dove cercare le foto, a cosa serve il suo indice e cosa succede quando
+scolleghi un disco.
 
 ## Cartelle
 
-Le cartelle che aggiungi a **Cartelle** sono quelle che la Libreria conosce, con tutte le cartelle al loro
-interno: la cartella delle foto sul disco interno, il disco esterno dove tieni l'archivio. La scheda
-**Cartelle** le mostra una per una, con una puntina dopo il nome e quante foto contengono.
+La Libreria conosce le cartelle che aggiungi a **Cartelle**, con tutto quello che contengono.
+Possono essere ovunque: per esempio la cartella delle foto sul disco interno, o il disco esterno con
+l'archivio. La scheda **Cartelle** le elenca una per una, con una puntina dopo il nome e il numero
+delle foto.
 
-La scheda è un **albero**: una freccetta davanti a una cartella la apre su quelle al suo interno, ognuna con
-il conto delle sue foto (comprese quelle nelle cartelle più in basso; nessun numero quando non ce ne sono).
-Le cartelle con foto vengono dall'indice, quindi si possono aprire anche su un disco non collegato, in
-grigio. Quando la griglia mostra una cartella, quelle che la contengono si aprono da sole e la sua riga è
-illuminata; se una di loro è chiusa, è illuminata la riga visibile che la contiene. **Solo le cartelle
-fissate**, sotto l'albero, elenca soltanto le cartelle che hai aggiunto, come elenco breve; la scelta resta
-nelle impostazioni.
+La scheda è un **albero**. Fai clic sulla freccetta davanti a una cartella per vedere quelle che
+contiene, ognuna con il numero delle sue foto (comprese quelle nelle sottocartelle; se non ce ne
+sono, non c'è nessun numero). Queste informazioni vengono dall'indice, quindi puoi sfogliare anche
+le cartelle di un disco non collegato, che appaiono in grigio. Quando la griglia mostra una
+cartella, l'albero si apre fino a quel punto e ne illumina la riga. Se richiudi una delle cartelle
+che la contengono, si illumina la riga più vicina ancora visibile. Per avere un elenco breve con le
+sole cartelle che hai aggiunto, attiva **Solo le cartelle fissate** sotto l'albero: Bayerz ricorda
+la scelta.
 
-Con una riga dell'albero scelta (con un clic, o arrivandoci con le frecce), i tasti si muovono nell'albero:
-`↑` `↓` la riga sopra o sotto, `Inizio` `Fine` la prima o l'ultima, `→` apre una cartella (e poi ci entra),
-`←` la chiude (o va a quella che la contiene), `Invio` la mostra nella griglia.
+Dopo un clic su una riga, o dopo esserci arrivato con le frecce, puoi muoverti nell'albero da
+tastiera: `↑` `↓` passano alla riga sopra o sotto, `Inizio` `Fine` alla prima o all'ultima, `→` apre
+una cartella (e poi ci entra), `←` la chiude (o passa a quella che la contiene) e `Invio` la mostra
+nella griglia.
 
-- **Aggiungere una cartella.** **Aggiungi cartella…**, in fondo alla scheda, ne chiede una. Puoi anche
-  andare in una cartella nella griglia (**Apri cartella…**, sopra la griglia, ne mostra una qualsiasi) e
-  premere **Aggiungi a Cartelle**. Una cartella dentro una già aggiunta ne fa già parte.
-- **Togliere una cartella.** Clic destro nella scheda, **Togli da Cartelle**. Le sue foto escono
-  dall'indice; i file non vengono toccati.
-- **Mostrare una cartella.** Un clic (non sulla freccetta): la griglia mostra le sue foto.
-- **Creare una cartella.** Clic destro su quella che la conterrà, **Nuova cartella…**; oppure, per crearne
-  una dentro la cartella mostrata, clic destro nello spazio vuoto della griglia o `Ctrl+Maiusc+N`.
-- **Rinominare una cartella.** Clic destro, **Rinomina…** (`F2` su quella scelta nella griglia). Le sue foto
-  aperte in schede vengono prima chiuse. Una cartella aggiunta a Cartelle ci resta, con il nuovo nome.
-- **Mettere una cartella nel Cestino.** Clic destro, **Sposta nel Cestino** (`Canc` su quella scelta nella
-  griglia). Se dentro c'è qualcosa, Bayerz dice che cosa (foto, altri file, cartelle) e prima chiede; va via
-  tutto, e si può ripristinare dal Cestino del tuo desktop. Da qui una cartella non viene mai eliminata
-  definitivamente, e una aggiunta a Cartelle va prima tolta da Cartelle.
+- **Aggiungere una cartella.** Usa **Aggiungi cartella…**, in fondo alla scheda. Puoi anche
+  raggiungere la cartella nella griglia (**Apri cartella…**, sopra la griglia, ne mostra una
+  qualsiasi) e premere **Aggiungi a Cartelle**. Se una cartella si trova dentro una che hai già
+  aggiunto, non serve aggiungerla.
+- **Togliere una cartella.** Fai clic destro sulla cartella nella scheda e scegli **Togli da
+  Cartelle**. Le sue foto escono dall'indice, ma i file non vengono toccati.
+- **Mostrare una cartella.** Fai clic sul nome, non sulla freccetta, e la griglia ne mostra le foto.
+- **Creare una cartella.** Fai clic destro su quella che la deve contenere e scegli **Nuova
+  cartella…**. Per crearne una dentro la cartella che stai guardando, fai clic destro su un punto
+  vuoto della griglia o premi `Ctrl+Maiusc+N`.
+- **Rinominare una cartella.** Fai clic destro e scegli **Rinomina…**, oppure premi `F2` quando è
+  scelta nella griglia. Se qualcuna delle sue foto è aperta in una scheda, prima viene chiusa. Una
+  cartella aggiunta a Cartelle ci resta, con il nuovo nome.
+- **Mettere una cartella nel Cestino.** Fai clic destro e scegli **Sposta nel Cestino**, oppure
+  premi `Canc` quando è scelta nella griglia. Se non è vuota, Bayerz ti dice cosa contiene (foto,
+  altri file, cartelle) e chiede conferma prima di spostare tutto; dal Cestino del tuo desktop puoi
+  sempre ripristinarla. Da qui non puoi eliminare definitivamente una cartella, e se l'hai aggiunta
+  a Cartelle devi prima toglierla da lì.
 
-Una cartella con foto in attesa di essere esportate non si può rinominare né mettere nel Cestino finché non
-sono finite.
+Finché una cartella ha foto in attesa di essere esportate, non si può rinominare né mettere nel
+Cestino.
 
-Dalla riga di comando, `bayerz darkroom --place FOLDER` aggiunge una cartella a Cartelle e ci apre sopra la
-Libreria.
+Dalla riga di comando, `bayerz darkroom --place FOLDER` aggiunge una cartella a Cartelle e apre lì
+la Libreria.
 
 ## L'indice
 
-Quando una cartella viene aggiunta a Cartelle, e ogni volta che Bayerz si avvia, la Libreria legge ciò che
-ogni foto dice di sé: quando è stata scattata, fotocamera e obiettivo, ISO, focale, diaframma e tempo, e
-le modalità della fotocamera (High Res, Live ND, HDR, focus stacking, bracketing e raffiche). La lettura
-avviene in secondo piano, con lo stesso programma isolato che apre le foto, qualche decina alla volta: la
-finestra continua a rispondere, e intanto la riga della cartella dice «Leggo 120 di 500».
+Quando aggiungi una cartella, e a ogni avvio di Bayerz, la Libreria legge le informazioni contenute
+nelle foto: quando sono state scattate, con quale fotocamera e obiettivo, ISO, focale, diaframma,
+tempo e le modalità speciali della fotocamera (High Res, Live ND, HDR, focus stacking, bracketing e
+raffiche). Se ne occupa in secondo piano lo stesso programma isolato che apre le foto, qualche
+decina di file alla volta. Intanto puoi continuare a lavorare, e la riga della cartella ti dice a
+che punto è («Leggo 120 di 500»).
 
-Legge anche il [file delle modifiche](../file-formats/sidecar.md) di ogni foto: la sua valutazione e se
-contiene modifiche, così i [filtri](filters.md) lo sanno senza aprire niente. Vengono riletti solo i file
-nuovi e cambiati (un file con la stessa dimensione e la stessa data non viene aperto); se è cambiato solo il
-file delle modifiche, viene riletto solo quello. Mentre Bayerz è aperto, le tue Cartelle sono
-**sorvegliate**: una foto copiata, eliminata o rinominata viene notata subito.
+Legge anche il [file delle modifiche](../file-formats/sidecar.md) di ogni foto, per conoscerne la
+valutazione e sapere se è stata modificata: così i [filtri](filters.md) possono usare queste
+informazioni senza aprire nulla. Dopo la prima volta rilegge solo i file nuovi o cambiati. Se un
+file ha la stessa dimensione e la stessa data non lo apre, e se è cambiato solo il file delle
+modifiche rilegge solo quello. Finché è aperto, inoltre, Bayerz **sorveglia** le tue Cartelle,
+quindi si accorge subito se una foto viene copiata, eliminata o rinominata.
 
-Ogni cartella dell'elenco mostra quante foto contiene, al suo interno e più in basso.
+Il numero accanto a ogni cartella conta le foto che contiene, comprese quelle delle sottocartelle.
 
-L'indice è un solo file, `~/.local/share/bayerz/index.bzx` (o sotto `$XDG_DATA_HOME`). Si può eliminare in
-qualunque momento: la Libreria lo ricostruisce all'avvio successivo. Allo stesso modo, un indice rovinato
-viene messo da parte.
+L'indice è un unico file, `~/.local/share/bayerz/index.bzx` (o sotto `$XDG_DATA_HOME`). Puoi
+eliminarlo quando vuoi: la Libreria lo ricostruisce all'avvio successivo. Fa lo stesso se lo trova
+danneggiato.
 
-## Dischi che vanno e vengono
+## Se scolleghi un disco
 
-Una cartella di Cartelle su un disco esterno è riconosciuta dal **disco stesso** (l'identificativo del suo
-filesystem), non dalla cartella in cui è montato. Quando scolleghi il disco, la cartella resta nella scheda,
-in grigio, con scritto **Non collegato**, e le sue cartelle e foto si vedono ancora, dall'indice. Ricollega
-il disco, anche in un altro punto, e la cartella viene ritrovata lì.
+Bayerz riconosce un disco esterno dal **disco stesso** (l'identificativo del suo filesystem), non
+dalla cartella in cui è montato. Quando lo scolleghi, le sue cartelle restano nella scheda, in
+grigio e con la scritta **Non collegato**, e puoi ancora sfogliare le cartelle e le foto presenti
+nell'indice. Quando lo ricolleghi, anche in un punto diverso, Bayerz le ritrova lì.
 
 ## File spostati
 
-Ogni foto ha anche un'**impronta**: la sua dimensione, quando è stata scattata, il numero di serie della
-fotocamera e i suoi primi byte. Una foto spostata in un'altra cartella delle tue Cartelle è riconosciuta come
-la stessa foto. È così che una galleria ritrova una foto che hai spostato.
+Ogni foto ha un'**impronta**, ricavata dalla dimensione del file, dall'ora dello scatto, dal numero
+di serie della fotocamera e dai primi byte. Se sposti una foto in un'altra delle tue Cartelle,
+Bayerz la riconosce, ed è così che le gallerie non perdono di vista le foto spostate.

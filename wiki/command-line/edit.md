@@ -1,12 +1,14 @@
 # edit
 
-Change a photo’s edit: parameters, masks, instances, paste another’s, undo and redo.
+Change a photo’s edit, with its parameters, masks and instances. You can also paste another photo's
+edit, undo and redo.
 
 ```console
 bayerz edit FILE [--variant NAME] ACTION ...
 ```
 
-Changes the edit kept in the photo’s sidecar, `FILE.bz` (created when needed), in its current variant or `--variant NAME`.
+The edit is kept in the photo’s sidecar, `FILE.bz`, which Bayerz creates when it is needed. The
+command changes its current variant, or the one you name with `--variant NAME`.
 
 | Option | What it does |
 | --- | --- |
@@ -38,4 +40,5 @@ bayerz edit photo.ORF retouch add circle 0.42 0.31 0.004
 bayerz edit photo.ORF retouch remove 1
 ```
 
-Each change is one entry of the history. All the changes of one run are saved together, or not at all.
+Each change is one entry in the history. All the changes of one command are saved together, or not
+at all.

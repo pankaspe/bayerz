@@ -1,50 +1,56 @@
 # Lavorare con i file
 
-Rinominare, copiare, spostare ed eliminare le foto, ognuna con le sue modifiche.
+Come rinominare, copiare, spostare ed eliminare le foto senza perdere le modifiche.
 
-Un **clic destro** su una foto apre il suo menu (se la foto non è selezionata, prima la seleziona; su
-una selezione, agisce su tutta):
+Fai **clic destro** su una foto per aprire il suo menu. Se non era selezionata viene prima
+selezionata; se le foto selezionate sono più di una, il menu vale per tutte:
 
-| Voce | Che cosa fa |
+| Voce | Cosa fa |
 |---|---|
-| **Apri** | Apre la foto, o tutte quelle selezionate, in schede. |
+| **Apri** | Apre in schede la foto, o tutte quelle selezionate. |
 | **Mostra nel gestore file** | Apre la sua cartella nel tuo gestore file, con la foto selezionata. |
-| **Copia percorso** | Mette negli appunti il percorso completo della foto (una riga per foto). |
+| **Copia percorso** | Copia negli appunti il percorso completo della foto (una riga per foto). |
 | **Esporta…** (`Ctrl+E`) | Esporta la selezione in secondo piano: vedi [Esportare dalla Libreria](../darkroom/export.md#exporting-from-the-library). |
-| **Rinomina…** (`F2`) | Dà alla foto un nuovo nome. |
-| **Copia in una cartella…** | Copia la selezione in una cartella che scegli. |
-| **Sposta in una cartella…** | Sposta la selezione in una cartella che scegli. |
+| **Rinomina…** (`F2`) | Dà un nuovo nome alla foto. |
+| **Copia in una cartella…** | Copia la selezione in una cartella a tua scelta. |
+| **Sposta in una cartella…** | Sposta la selezione in una cartella a tua scelta. |
 | **Sposta nel Cestino** (`Canc`) | Mette la selezione nel Cestino. |
-| **Elimina definitivamente…** (`Maiusc+Canc`) | Elimina per sempre la selezione, dopo averlo chiesto. |
+| **Elimina definitivamente…** (`Maiusc+Canc`) | Elimina la selezione per sempre, dopo averti chiesto conferma. |
 
-Il menu di una cartella ha **Apri cartella**, **Mostra nel gestore file**, **Copia percorso**, **Rinomina…** e
-**Sposta nel Cestino** (vedi [Cartelle](folders.md#folders)). Lo spazio vuoto ha **Nuova cartella…**.
+Il menu di una cartella ha **Apri cartella**, **Mostra nel gestore file**, **Copia percorso**,
+**Rinomina…** e **Sposta nel Cestino** (vedi [Cartelle](folders.md#folders)). Con un clic destro in
+un punto vuoto trovi **Nuova cartella…**.
 
-Qualunque cosa tu faccia a una foto, **le sue modifiche la seguono**: il file delle modifiche
-(`NAME.ORF.bz`) viene rinominato, copiato, spostato o eliminato insieme alla foto, così le modifiche non
-perdono mai la loro foto. Anche il [JPEG dello stesso scatto](overview.md#a-raw-and-its-jpeg) segue il suo RAW: se lo
-rinomini, copi o sposti, vanno entrambi o nessuno dei due. Nient'altro la segue: un `.xmp` di un altro programma resta un file a sé. Una foto aperta in una scheda viene prima chiusa (tranne per una copia).
+Qualunque cosa tu faccia a una foto, **le modifiche la seguono**: il file delle modifiche
+(`NAME.ORF.bz`) viene rinominato, copiato, spostato o eliminato insieme a lei. Anche il [JPEG dello
+stesso scatto](overview.md#a-raw-and-its-jpeg) segue il suo RAW, e quando li rinomini, li copi o li
+sposti o vanno entrambi, o non va nessuno dei due. Gli altri file non c'entrano, quindi un `.xmp`
+creato da un altro programma resta dov'è. Se la foto è aperta in una scheda, prima la scheda viene
+chiusa (tranne quando la copi).
 
-**Rinominare.** `F2` chiede il nuovo nome; l'estensione resta com'è (riscriverla non fa danni). Un nome
-già usato nella cartella viene rifiutato, e non cambia niente.
+**Rinominare.** `F2` ti chiede il nuovo nome. L'estensione resta la stessa, che tu la scriva o no.
+Se nella cartella c'è già un file con quel nome, Bayerz lo rifiuta e non cambia nulla.
 
-**Copiare e spostare.** La cartella si sceglie nella finestra del tuo desktop. Le foto vengono copiate in
-secondo piano, una dopo l'altra, mentre continui a lavorare; la barra sotto la griglia dice a che punto è
-(«Copio 3 di 12») e **Ferma** si ferma dopo la foto in corso. Poi una riga dice che cosa è stato fatto:
-quante copiate, quante c'erano già, quante non è stato possibile copiare e perché.
+**Copiare e spostare.** La cartella si sceglie nella finestra del tuo desktop. Le foto vengono poi
+copiate in secondo piano, una dopo l'altra, mentre tu continui a lavorare. La barra sotto la griglia
+mostra a che punto è («Copio 3 di 12»), e **Ferma** interrompe tutto dopo la foto in corso. Alla
+fine una riga ti dice quante foto sono state copiate, quante c'erano già e quante non è stato
+possibile copiare, e perché.
 
-- **Niente viene mai sovrascritto**: una foto il cui nome c'è già nella cartella resta dov'è, e così anche
-  quella nella cartella.
-- **Ogni copia viene controllata**: scritta sul disco, poi riletta e confrontata con l'originale byte per
-  byte; una copia diversa viene eliminata e contata come non riuscita. La copia mantiene la data
-  dell'originale.
-- **Spostare** sullo stesso disco è un cambio di nome, immediato. Verso un altro disco è una copia
-  controllata, e solo dopo l'originale viene eliminato.
+- **Nulla viene mai sovrascritto.** Se nella cartella c'è già una foto con quel nome, restano
+  entrambe come sono.
+- **Ogni copia viene controllata.** Dopo averla scritta, Bayerz la rilegge e la confronta con
+  l'originale byte per byte; se è diversa, la elimina e la conta tra quelle non riuscite. Le copie
+  mantengono la data dell'originale.
+- **Spostare** una foto sullo stesso disco è un semplice cambio di nome, ed è immediato. Verso un
+  altro disco Bayerz fa prima una copia controllata, e solo dopo elimina l'originale.
 
-**Il Cestino.** `Canc` mette le foto selezionate nel Cestino del tuo desktop, lo stesso che usa il tuo
-gestore file: da lì si possono ripristinare. Una foto sul disco della tua cartella personale va nel
-Cestino personale; una su un disco esterno va nel Cestino di quel disco (`.Trash-1000`, nella sua cartella
-principale), come fanno i gestori file. Se un disco non può avere un Cestino viene detto, e la foto resta.
+**Il Cestino.** `Canc` mette le foto selezionate nel Cestino del tuo desktop, lo stesso del gestore
+file, da cui puoi sempre ripristinarle. Le foto sul disco della tua cartella personale vanno nel
+Cestino personale, quelle su un disco esterno nel Cestino di quel disco (`.Trash-1000`, nella
+cartella principale), come fanno i gestori file. Se un disco non può avere un Cestino, Bayerz te lo
+dice e lascia stare la foto.
 
-**Eliminare definitivamente.** `Maiusc+Canc` prima chiede (è già scelto `Annulla`, così `Invio` tiene le
-foto), poi elimina per sempre le foto e le loro modifiche. Se se ne vanno anche i JPEG degli stessi scatti, dice quanti.
+**Eliminare definitivamente.** `Maiusc+Canc` elimina per sempre le foto e le loro modifiche, dopo
+averti chiesto conferma. È già selezionato `Annulla`, quindi se premi `Invio` le foto restano. Se
+con loro se ne vanno anche i JPEG degli stessi scatti, ti dice quanti sono.

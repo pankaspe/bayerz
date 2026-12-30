@@ -1,130 +1,133 @@
 # Glossary
 
-The words these pages use, in plain language, from A to Z. Each word is a heading, so a
-screen reader can jump from one to the next, and other pages can link straight to it.
+The words used in these pages, explained simply, from A to Z. Each one is a heading, so a screen
+reader can jump from word to word and other pages can link to it.
 
 ## A to D
 
 ### AgX
 
-The module that forms the picture at the end of the [pipeline](pipeline.md): it fits the
-scene's light to what a screen can show. Named after silver halide (Ag is silver, X a
-halide), the stuff of film. See [AgX](../modules/agx.md).
+The module that forms the picture at the end of the [pipeline](pipeline.md), fitting the light of
+the scene to what a screen can show. The name comes from silver halide, the light-sensitive part of
+film (Ag is silver, X a halide). See [AgX](../modules/agx.md).
 
 ### Bayer filter
 
-The pattern of red, green and blue filters over a camera sensor, one colour per pixel. See
-[From sensor to picture](sensor-to-picture.md).
+The pattern of red, green and blue filters over a camera sensor, one per pixel. See [From sensor to
+picture](sensor-to-picture.md).
 
 ### Chroma
 
-How colourful a colour is, from grey (none) to vivid. Used by masks.
+How colourful a colour is, from grey (none at all) to vivid. Masks use it.
 
 ### Clipping, clipped
 
-Light beyond what something can hold. A sensor clips when a pixel is full; a display clips
-at its brightest white. Clipped areas lose their detail.
+What happens to light beyond the maximum. A sensor clips when a pixel is full, a display when it
+reaches its brightest white. Clipped areas lose their detail.
 
 ### Demosaic
 
-Estimating, for every pixel, the two colours its filter did not let through. See
+The step that estimates, for every pixel, the two colours its filter did not let through. See
 [Demosaic](../modules/demosaic.md).
 
 ### Display-referred
 
-Numbers that describe brightness on a screen, from 0 % to 100 %. The opposite of
-scene-referred.
+Said of numbers that describe brightness on a screen, from 0 % to 100 %, as opposed to
+scene-referred ones.
 
 ## E to L
 
 ### EV, stop
 
-A step of light: +1 EV (one stop) is twice the light, −1 EV half. Exposure is set in EV.
+The unit photographers measure light in. +1 EV (one stop) is twice the light, −1 EV half. Exposure
+is set in EV.
 
 ### Feather
 
-How softly a mask fades at its edges, and how closely it follows the edges in the photo.
+How softly a mask fades out at its edges, and how closely it follows the edges in the photo.
 
 ### Highlights
 
-The brightest parts of a photo. Also the module that rebuilds clipped ones. See
+The brightest parts of a photo, and also the name of the module that rebuilds the clipped ones. See
 [Highlights](../modules/highlights.md).
 
 ### Hue
 
-Which colour a colour is: red, yellow, green, blue… Shown round a circle, 0° to 360°.
+What we usually mean by the name of a colour: red, yellow, green, blue… It is shown round a circle,
+from 0° to 360°.
 
 ### Instance
 
-One copy of a module in an edit. White balance and exposure can have several, each with its
-own values and mask. The first is the photo's own and is always there.
+One copy of a module in your edit. White balance and exposure can have several, each with its own
+values and mask. The first one belongs to the whole photo and is always there.
 
 ### Lightness
 
-How light a colour looks, from black (0) to white (100). Used by masks.
+How light a colour looks, from black (0) to white (100). Masks use it.
 
 ### Linear
 
-Numbers that grow in step with the light: twice the light, twice the number. The sensor's
-counts and Bayerz's working light are linear.
+Said of numbers that grow in step with the light: twice the light, twice the number. The sensor data
+and the light Bayerz works on are both linear.
 
 ## M to R
 
 ### Mask
 
-A map of where an instance acts, pixel by pixel, from not at all to fully. See
+A map that says how strongly an instance acts on each pixel, from not at all to fully. See
 [Masks](../editing/masks.md).
 
 ### Mid grey
 
-The grey of a grey card, reflecting 18 % of the light. The reference point for exposure and
-for AgX.
+The grey of a grey card, which reflects 18 % of the light. Exposure and AgX use it as their
+reference point.
 
 ### Module
 
-One step of the pipeline you can see and set in the sidebar: exposure, white balance, AgX…
-See [How modules work](../modules/overview.md).
+A step of the pipeline that you can see and adjust in the sidebar, such as exposure, white balance
+or AgX. See [How modules work](../modules/overview.md).
 
 ### Pipeline
 
-The fixed chain of steps from the sensor's counts to the finished picture. See
-[The pipeline](pipeline.md).
+The fixed chain of steps that goes from the sensor data to the finished picture. See [The
+pipeline](pipeline.md).
 
 ### RAW file
 
-The sensor's counts as the camera saved them, with what the camera says about them. Not a
-picture yet. The ones Bayerz reads are in [Supported files](../file-formats/supported-files.md).
+The data measured by the sensor, as the camera saved them, together with information about the shot.
+It isn't a picture yet. The formats Bayerz reads are in [Supported
+files](../file-formats/supported-files.md).
 
 ### Rec. 2020
 
-A wide colour space, used inside Bayerz for the light of the scene, with room for nearly
+A wide colour space that Bayerz uses internally for the light of the scene. It has room for nearly
 every colour a camera records.
 
 ## S to Z
 
 ### Scene-referred
 
-Numbers that describe the light of the scene, with no upper limit. Bayerz edits this way
-until AgX. See [Scene-referred](scene-referred.md).
+Said of numbers that describe the light of the scene, with no upper limit. Bayerz works this way up
+to AgX. See [Scene-referred](scene-referred.md).
 
 ### Sidecar
 
-The small text file next to a photo (`photo.ORF.bz`) that holds your edit. The RAW itself is
-never written to. See [The sidecar](../file-formats/sidecar.md).
+The small text file next to a photo (`photo.ORF.bz`) that holds your edit. The RAW itself is never
+written to. See [The sidecar](../file-formats/sidecar.md).
 
 ### Snapshot
 
-A saved moment of an edit's history, to come back to. See
-[History and snapshots](../editing/history.md).
+A moment of an edit's history that you saved so you can return to it. See [History and
+snapshots](../editing/history.md).
 
 ### sRGB
 
-The colour space of most screens and of the web. Bayerz shows every picture in sRGB, and
-writes it in sRGB unless you choose another profile.
+The colour space of most screens and of the web. Bayerz shows every picture in sRGB, and exports in
+sRGB too unless you choose another profile.
 
 ### Tone mapping
 
-Fitting a wide range of light into the narrower range of a display. AgX does it.
+Fitting a wide range of light into the narrower range of a display. In Bayerz it is done by AgX.
 
 ### Variant
 
@@ -133,5 +136,5 @@ A second (or third…) edit of the same photo, kept in the same sidecar. See
 
 ### White balance
 
-Making neutral what was neutral under the light of the scene: a white shirt white under
-candlelight or blue shade. See [White balance](../modules/white-balance.md).
+The adjustment that removes the colour of the light, so that a white shirt looks white by
+candlelight as well as in blue shade. See [White balance](../modules/white-balance.md).

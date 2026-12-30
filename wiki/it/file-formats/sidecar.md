@@ -1,12 +1,16 @@
 # Il file delle modifiche
 
-Il file di testo accanto a ogni foto che contiene le sue modifiche.
+Il file di testo accanto a ogni foto che ne conserva le modifiche.
 
-Le modifiche di `photo.ORF` stanno in `photo.ORF.bz`, nella stessa cartella (in inglese questo file si chiama *sidecar*). È testo semplice (ZON, il modo di scrivere i dati proprio di Zig), breve, che puoi copiare, salvare altrove, mettere sotto controllo di versione o eliminare senza rischi. Eliminarlo riporta la foto al suo aspetto iniziale.
+Le modifiche di `photo.ORF` stanno in `photo.ORF.bz`, nella stessa cartella (in inglese questo file
+si chiama *sidecar*). È un breve file di testo in ZON, la notazione che il linguaggio Zig usa per i
+dati. Puoi copiarlo, salvarlo altrove, tenerlo sotto controllo di versione o eliminarlo senza
+rischi. Se lo elimini, la foto torna al suo aspetto iniziale.
 
-Viene scritto tutto o per niente: quello nuovo è completo prima di sostituire il vecchio.
+Bayerz completa il nuovo file prima di sostituire quello vecchio, quindi non ti ritrovi mai con un
+file a metà.
 
-## Che cosa contiene
+## Cosa contiene
 
 ```zig
 .{
@@ -37,17 +41,26 @@ Viene scritto tutto o per niente: quello nuovo è completo prima di sostituire i
 }
 ```
 
-- `schema`: la versione del formato. Bayerz legge tutte quelle più vecchie e scrive la più nuova; un file scritto da un Bayerz più nuovo viene letto ma mai sovrascritto.
-- `written_by`: il Bayerz che l'ha salvato per ultimo.
-- `rating`: la valutazione della foto, da 1 a 5 stelle o `.rejected`; assente quando non ne ha. È della foto, qualunque sia la variante (si dà nella [Libreria](../library/ratings.md#rating-photos) o con [`bayerz rate`](../command-line/rate.md)). Un file che contiene solo una valutazione non conta come modifica, e sparisce quando la si
-  toglie.
-- `current`: la [variante](../editing/variants.md) che usano i comandi.
-- `edit`: le istanze nell'ordine in cui lavorano, e le maschere con nome.
-- `history`: ogni modifica, con la sua ora; annullare e ripetere la percorrono.
-- `snapshots`: i punti fissati, ognuno con la sua copia delle modifiche.
+- `schema` è la versione del formato. Bayerz legge tutte quelle più vecchie e scrive la più nuova.
+  Può leggere un file scritto da un Bayerz più nuovo, ma non lo sovrascrive mai.
+- `written_by` è la versione di Bayerz che l'ha salvato per ultima.
+- `rating` è la valutazione della foto, da 1 a 5 stelle o `.rejected`, e manca se non ce n'è una.
+  Appartiene alla foto, non a una variante. La dai nella
+  [Libreria](../library/ratings.md#rating-photos) o con [`bayerz rate`](../command-line/rate.md). Un
+  file con la sola valutazione non conta come modifica, e viene eliminato quando la togli.
+- `current` è la [variante](../editing/variants.md) usata dai comandi.
+- `edit` contiene le istanze, nell'ordine in cui lavorano, e le maschere con nome.
+- `history` contiene ogni modifica con la sua ora. Annulla e ripeti si muovono lungo questo elenco.
+- `snapshots` contiene i punti fissati, ognuno con la sua copia delle modifiche.
 
-Il testo che contiene (il nome di un'istantanea, l'etichetta di un livello) è in UTF-8: qualunque alfabeto, ma niente `"` o `\` (non ci sono sequenze di escape), niente caratteri di controllo e niente caratteri invisibili che cambiano l'ordine di ciò che si vede. I nomi interni (varianti, istanze, maschere) restano `a-z`, cifre, `_` e `-`.
+Il testo al suo interno, come il nome di un'istantanea o l'etichetta di un livello, è in UTF-8 e può
+essere in qualsiasi alfabeto. Non può contenere `"` o `\` (non ci sono sequenze di escape),
+caratteri di controllo, o caratteri invisibili che cambiano l'ordine di quello che vedi. I nomi
+interni (varianti, istanze, maschere) usano solo `a-z`, cifre, `_` e `-`.
 
 ## Modificarlo a mano
 
-Puoi farlo. Bayerz se ne accorge la prossima volta che legge il file, e registra il cambiamento nella cronologia come una sola voce, così si può annullare come ogni altro. Un file che non riesce a leggere non viene mai sovrascritto: la camera oscura apre la foto con le modifiche bloccate, e i comandi si fermano con un messaggio che indica la riga.
+Puoi cambiare il file con un editor di testo. La prossima volta che Bayerz lo legge se ne accorge e
+aggiunge le tue modifiche alla cronologia come una sola voce, che puoi annullare come le altre. Se
+Bayerz non riesce a leggere il file, non lo sovrascrive mai. La camera oscura apre la foto con le
+modifiche bloccate, e i comandi si fermano con un messaggio che indica la riga.

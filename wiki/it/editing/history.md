@@ -1,17 +1,22 @@
 # Cronologia e istantanee
 
-Annullare e ripetere, tornare a una qualsiasi modifica, e le istantanee: punti delle modifiche che conservi.
+Annulla e ripeti, torna a qualsiasi punto del lavoro e conserva come istantanee i punti che contano.
 
 ## La cronologia
 
-Ogni modifica è una voce della cronologia: l'esposizione a +0,70 EV, la luce del bilanciamento del bianco su Luce diurna, l'esposizione tornata ai valori
-predefiniti. Nella camera oscura la scheda **Cronologia** della barra laterale le elenca a parole, la più recente in cima, giù fino alla foto senza modifiche.
+La cronologia ha una voce per ogni modifica che fai, per esempio l'esposizione portata a +0,70 EV,
+la luce del bilanciamento del bianco cambiata in Luce diurna, o l'esposizione riportata ai valori
+predefiniti. Nella camera oscura la trovi nella scheda **Cronologia** della barra laterale, con la
+modifica più recente in cima e la foto senza modifiche in fondo.
 
-- `Ctrl+Z` annulla l'ultima modifica; `Ctrl+Maiusc+Z` o `Ctrl+Y` la ripete.
-- Un clic su una modifica torna a quella, o di nuovo avanti. La prossima modifica che fai elimina ciò che veniva dopo.
-- Il puntatore fermo su una modifica mostra la foto com'era in quel punto, con il suo nome sopra, prima di andarci: passa da una riga all'altra per confrontare,
-  e allontanati per riavere le tue modifiche. Non cambia niente. Lo stesso vale per un'istantanea, per un'altra variante, e per la riga su cui sono i tasti (`↑`
-  `↓`). Con il prima e dopo in vista, quel punto prende il posto del «prima». Il ritaglio resta quello delle tue modifiche attuali, e così l'istogramma.
+- `Ctrl+Z` annulla l'ultima modifica, `Ctrl+Maiusc+Z` o `Ctrl+Y` la ripete.
+- Fai clic su una modifica per tornare a quel punto, o per andare di nuovo avanti. Se poi fai una
+  nuova modifica, tutto quello che veniva dopo viene eliminato.
+- Ferma il puntatore su una modifica per vedere la foto com'era allora, con il nome della modifica
+  sopra. Puoi passare da una riga all'altra per confrontare, e quando ti allontani tornano le tue
+  modifiche. Non cambia nulla. Funziona anche con le istantanee, con le altre varianti e con la riga
+  che raggiungi da tastiera (`↑` `↓`). Se stai guardando il prima e dopo, quel punto prende il posto
+  del «prima». Il ritaglio e l'istogramma restano quelli delle modifiche attuali.
 
 Dalla riga di comando:
 
@@ -23,11 +28,13 @@ bayerz edit photo.ORF redo
 
 ## Istantanee
 
-Un'istantanea è un punto della cronologia fissato, con un nome se vuoi. Conserva le modifiche com'erano lì, qualunque cosa diventi la cronologia: se annulli e cambi
-strada quel punto sparisce, l'istantanea resta. Una variante ne contiene fino a 16.
+Un'istantanea fissa un punto della cronologia, con un nome se vuoi. Se annulli e prendi un'altra
+strada, quel punto sparisce dalla cronologia, ma l'istantanea conserva le modifiche com'erano. Ogni
+variante può contenerne fino a 16.
 
-Nella camera oscura, fai clic destro su una modifica e scegli **Fissa come istantanea**. Le istantanee sono elencate nella scheda Cronologia; clic destro su una per
-rinominarla, toglierla, confrontarla con la foto, o cominciare da lei una nuova variante.
+Nella camera oscura fai clic destro su una modifica e scegli **Fissa come istantanea**. Le
+istantanee sono elencate nella scheda Cronologia, dove con un clic destro puoi rinominarle,
+toglierle, confrontarle con la foto o usarle per iniziare una nuova variante.
 
 ```console
 bayerz snapshot photo.ORF pin                 # le modifiche come sono ora
@@ -38,7 +45,9 @@ bayerz snapshot photo.ORF
 bayerz snapshot photo.ORF variant 1 natural   # una variante dall'istantanea 1
 ```
 
-## Che cosa mostra il «prima»
+## Cosa mostra il «prima»
 
-Il prima e dopo (`\`, `Y`) confronta la foto con qualcosa. L'elenco **Prima** della scheda Cronologia sceglie con che cosa: la foto senza modifiche (la scelta
-iniziale), una delle istantanee, o un'altra [variante](variants.md). La scelta dura finché la foto è aperta; non viene salvata.
+Il prima e dopo (`\`, `Y`) confronta la foto attuale con un punto che scegli dall'elenco **Prima**
+della scheda Cronologia. Può essere la foto senza modifiche (la scelta predefinita), una delle
+istantanee o un'altra [variante](variants.md). La scelta vale finché la foto è aperta, e non viene
+salvata.

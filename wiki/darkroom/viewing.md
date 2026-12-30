@@ -1,9 +1,10 @@
 # Looking at the photo
 
-Zoom, clipping marks, before and after, and the colour assessment view.
+Zooming in, spotting blown highlights, comparing before and after, and judging colours.
 
-The photo sits on an 18 % grey with some air round it, the same in every theme, so its tones
-read as they are. Both can be changed in [Settings](settings.md).
+The photo is shown on an 18 % grey with some space around it. The grey is the same in every theme,
+so the tones of the photo always look the same. You can change both the grey and the space in
+[Settings](settings.md).
 
 ## Zoom and pan
 
@@ -16,59 +17,63 @@ read as they are. Both can be changed in [Settings](settings.md).
 | A drag, or two fingers on a touchpad | Pan |
 | `Ctrl` and two fingers | Zoom round the pointer |
 
-On a touchpad the photo follows your fingers and goes on a little when you lift them; rest them
-on it to stop it. The direction is the one your system is set to (natural scrolling or not).
+On a touchpad the photo follows your fingers and glides on a little when you lift them; touch the
+pad again to stop it. It moves in the direction set in your system (natural scrolling or not).
 
-Zooming out goes on past Fit, down to a quarter of it, with the grey all round: room to see
-and reach a shape that runs off the photo. Whichever way you come, the zoom stops on Fit once
-on the way. Zoomed in, a drag pans until the photo's edge reaches the middle of the view, so a
-point beyond the edge can be brought to the centre. Shapes and their guides are drawn over
-the whole canvas, the grey margin included.
+You can zoom out past Fit, down to a quarter of that size, with grey all around, which gives you
+room to reach a shape that runs off the photo. The zoom always pauses once at Fit on the way in or
+out. When you are zoomed in, you can drag until the photo's edge reaches the middle of the view, so
+even a point near the edge can be brought to the centre. Shapes and their guides are drawn over the
+grey margin too.
 
 ### The navigator
 
-While part of the photo is out of view, the whole of it shows small in its bottom right corner,
-the part in view in a white frame. Press anywhere on it, or drag the frame, to move there; the
-wheel over it zooms around the middle of the view. `N` hides it and shows it again, and so does
-[Settings](settings.md); Bayerz remembers.
+When part of the photo is out of view, the whole of it appears small in the bottom right corner,
+with a white frame around the part you see. Press anywhere on it, or drag the frame, to move there.
+If you turn the wheel over it, you zoom around the middle of the view. Press `N` to hide or show it,
+or use the option in [Settings](settings.md); Bayerz remembers your choice.
 
-The photo is developed at the size it takes on screen: a quick preview of the whole picture
-first, then the sharp view of the part you see once you stop moving.
+The photo is developed at the size it has on screen. First you get a quick preview of the whole
+picture, and as soon as you stop moving, the sharp version of the part you see.
 
 ## The bar under the photo
 
-At its left, the zoom (a click fits or shows 100 %), then the tools: today the
-[graduated density](../modules/graduated-density.md) (`G`), which lays its line over the photo,
-and the [vignette](../modules/vignette.md) (`V`), which lays its oval; each shows a strip of its
-main controls over the photo's bottom. While an adjustment's mask panel is open, the bar
-draws that mask's shapes instead: its name, the gradient (`G`), the ellipse (`E`), the path (`P`), and the
-choice to add or subtract (see [Masks](../editing/masks.md#drawing-shapes-on-the-photo)). In the middle, an export under way.
-How the photo was taken is in the sidebar, [under the scope](sidebar.md). At its right, the clipping
-shares, the buttons below, and the one that shows or hides the
-[filmstrip](window.md#the-filmstrip) (`F`).
+At the left is the zoom (click it to fit the photo or show it at 100 %), followed by the tools:
+[graduated density](../modules/graduated-density.md) (`G`), which places its line over the photo,
+and [vignette](../modules/vignette.md) (`V`), which places its oval. Each shows a strip with its
+main controls along the bottom of the photo.
+
+When the mask panel of an adjustment is open, the bar changes to the shapes of that mask: its name,
+the gradient (`G`), the ellipse (`E`), the path (`P`), and whether to add or subtract (see
+[Masks](../editing/masks.md#drawing-shapes-on-the-photo)).
+
+The middle of the bar is for an export under way. At the right are the percentages of clipped
+pixels, the buttons described below, and the one for the [filmstrip](window.md#the-filmstrip) (`F`).
+The shooting data are in the sidebar, [under the scope](sidebar.md).
 
 ## Clipping
 
-`J` marks the highlights that are blown, `Shift+J` the shadows that are blocked. They are also
-the sun and moon buttons in the bar under the photo. Marks are coloured by default; in
-Settings they can be stripes (rising for highlights, falling for shadows), which do not rely
-on colour alone.
+Press `J` to mark blown highlights and `Shift+J` to mark blocked shadows, or use the sun and moon
+buttons in the bar under the photo. The marks are coloured by default. In Settings you can turn them
+into stripes (rising for highlights, falling for shadows), which you can tell apart without relying
+on colour.
 
 ## Before and after
 
-- `\` shows the photo before the edit; held down, only while you hold it.
-- `Y`, or the button left of the frame button in the bar, goes through the ways of showing
-  before and after, then back to the edit alone (`Shift+Y` goes the other way):
-  - split down the photo: before on the left, after on the right, divided by a line you drag;
-  - split across: before above, after below, the line dragged up and down;
-  - two photos, before and after, at the same zoom: zoom and pan either and both follow. A
-    landscape photo is shown with before above, a portrait one with before on the left.
+- `\` shows the photo before your edit. Hold it down to see it only for as long as you hold it.
+- `Y`, or the button left of the frame button in the bar, goes through the ways of comparing before
+  and after, and then back to the edit alone (`Shift+Y` goes through them backwards):
+  - split down the photo, with before on the left and after on the right, and a line between them
+    that you can drag;
+  - split across, with before above and after below, and a line you drag up and down;
+  - two photos at the same zoom, where zooming or panning one moves the other too. Landscape photos
+    have before above, portrait ones before on the left.
 
-What "before" means is chosen in the [History](../editing/history.md) tab: the photo unedited
-(the default), a snapshot, or another variant.
+In the [History](../editing/history.md) tab you choose what "before" is: the unedited photo (the
+default), a snapshot, or another variant.
 
 ## Colour assessment
 
-`A`, or the frame button at the right of the bar, shows the photo in a white frame on an
-18 % grey, the same in every theme, as ISO 12646 asks for judging colour. The frame's width
-is set in Settings (3, 6 or 10 % of the shorter side). `A` again goes back.
+Press `A`, or the frame button at the right of the bar, to see the photo in a white frame on an 18 %
+grey, the same in every theme. This is the setting ISO 12646 asks for when judging colour. The width
+of the frame is set in Settings (3, 6 or 10 % of the shorter side). Press `A` again to go back.

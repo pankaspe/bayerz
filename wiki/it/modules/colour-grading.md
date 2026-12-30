@@ -1,115 +1,179 @@
 # Color grading
 
-Dà a ombre, toni medi e alte luci un colore e un'intensità propri: ombre verde-azzurre e alte luci calde, una pellicola fredda, un bianco e nero con un tono, colori più vivi, con tre ruote.
+Dà a ombre, toni medi e alte luci un colore e un'intensità propri, con tre ruote. Puoi ottenere
+ombre verde-azzurre con alte luci calde, l'aspetto di una pellicola fredda, un bianco e nero virato,
+o semplicemente colori più vivi.
 
 **Nella camera oscura:** una regolazione (Colore) · **Chiave** `colour_grading` · ripetibile · si aggiunge con «+ Aggiungi una regolazione con maschera»
 
-## Che cosa fa
+## Cosa fa
 
-La foto è divisa in base alla luminosità in tre **zone**: ombre, toni medi e alte luci. Ogni zona ha:
+La foto è divisa per luminosità in tre **zone**: ombre, toni medi e alte luci. Per ogni zona puoi
+regolare:
 
-- una **tinta**: una tonalità e un'**intensità**, il punto sulla sua ruota. La tinta colora i grigi della zona e inclina i suoi colori da quella parte; alla stessa intensità un grigio scuro e uno chiaro prendono la stessa tinta.
-- **Saturazione**: i suoi colori più forti o più deboli, −100 % grigio.
-- **Brillantezza**: la sua luce, +100 % uno stop più chiara, −100 % uno stop più scura, con gli stessi colori.
+- una **tinta**, fatta di una tonalità e di un'**intensità**, cioè il punto sulla sua ruota. Colora
+  i grigi della zona e sposta gli altri colori nella stessa direzione. A parità di intensità, un
+  grigio scuro e uno chiaro prendono la stessa tinta.
+- la **Saturazione**, che rende i suoi colori più intensi o più spenti. A −100 % diventano grigi.
+- la **Brillantezza**, che ne cambia la luce: a +100 % è uno stop più chiara, a −100 % uno stop più
+  scura, con gli stessi colori.
 
-Su tutta la foto, **Vividezza** ravviva molto i colori spenti e poco quelli vivi, e risparmia i toni della pelle.
+La **Vividezza** agisce su tutta la foto. Ravviva molto i colori spenti e poco quelli già vivi, ed è
+delicata con i toni della pelle.
 
-Le zone sfumano una nell'altra: un pixel a metà tra ombre e toni medi prende metà di ognuna. Sommate danno sempre tutta la foto.
+Le zone sfumano l'una nell'altra: un pixel a metà tra ombre e toni medi prende metà di ognuna, e
+insieme coprono sempre tutta la foto.
 
 ## Quando usarlo
 
-- Uno **stile**: verde-azzurro e arancione, ombre calde, una pellicola fredda o sbiadita.
-- **Viraggio**: i toni medi a −100 % di saturazione e una tinta nelle ombre danno un bianco e nero con un tono.
-- **Colori più vivi senza esagerare**: vividezza, invece di saturazione.
-- Su una parte della foto, con una maschera: un primo piano più caldo, un cielo più freddo.
+- Per dare uno **stile** alla foto: verde-azzurro e arancione, ombre calde, una pellicola fredda o
+  sbiadita.
+- Per un **viraggio**: i toni medi a −100 % di saturazione e una tinta nelle ombre danno un bianco e
+  nero virato.
+- Per avere **colori più vivi senza esagerare**: usa la vividezza invece della saturazione.
+- Su una parte della foto, con una maschera: un primo piano più caldo, o un cielo più freddo.
 
-Per cambiare un solo colore (il blu del cielo, i verdi) usa invece l'[Equalizzatore colore](colour-equalizer.md); per cambiare il contrasto, [AgX](agx.md).
+Se vuoi cambiare un solo colore, come il blu del cielo o i verdi, usa l'[Equalizzatore
+colore](colour-equalizer.md). Per il contrasto usa [AgX](agx.md).
 
 ## Le ruote
 
-Tre ruote una accanto all'altra: **Ombre**, **Toni medi**, **Alte luci**. Quella scelta ha un anello nel colore d'accento; un puntino accanto al nome di una zona vuol dire che cambia qualcosa.
+Ci sono tre ruote una accanto all'altra: **Ombre**, **Toni medi** e **Alte luci**. Quella scelta ha
+un anello nel colore d'accento, e un puntino accanto al nome di una zona indica che quella zona
+cambia qualcosa.
 
-- **Trascina il punto** della ruota scelta, o premi in un punto qualsiasi: l'angolo è la tonalità della tinta, la distanza dal centro la sua intensità. Premere su un'altra ruota la sceglie (e ne trascina il punto se premi proprio lì sopra).
-- **Maiusc mentre trascini**: la zona opposta (ombre ↔ alte luci) prende la tonalità complementare alla stessa intensità. Trascina le ombre verso il verde-azzurro con Maiusc, e le alte luci vanno all'arancione.
-- **Doppio clic** su una ruota: la sua tinta sparisce.
+- **Trascina il punto** della ruota scelta, o premi in un punto qualsiasi. L'angolo è la tonalità
+  della tinta, la distanza dal centro la sua intensità. Se premi su un'altra ruota la scegli (e se
+  premi proprio sul suo punto, puoi subito trascinarlo).
+- **Tieni Maiusc mentre trascini** per dare alla zona opposta (ombre ↔ alte luci) la tonalità
+  complementare, con la stessa intensità. Se con Maiusc porti le ombre verso il verde-azzurro, le
+  alte luci vanno verso l'arancione.
+- **Fai doppio clic** su una ruota per eliminarne la tinta.
 
-Sotto le ruote, **Tonalità**, **Intensità**, **Saturazione** e **Brillantezza** della zona scelta come cursori (rotella su un pomello, doppio clic per il valore predefinito), poi **Vividezza**.
+Sotto le ruote ci sono i cursori della zona scelta, **Tonalità**, **Intensità**, **Saturazione** e
+**Brillantezza** (gira la rotella sopra un pomello per regolarlo, fai doppio clic per il valore
+predefinito), seguiti dalla **Vividezza**.
 
-Una voce della cronologia per trascinamento («Tinta»).
+Ogni trascinamento è una voce della cronologia («Tinta»).
 
 ## Gradua sulla foto
 
-**Gradua sulla foto** ti fa lavorare sull'immagine stessa. Premi su un punto: viene scelta la zona di quella luminosità (la sua ruota prende l'anello). Poi, tenendo premuto:
+Con **Gradua sulla foto** lavori direttamente sull'immagine. Premi su un punto, e viene scelta la
+zona con quella luminosità (l'anello passa sulla sua ruota). Poi, tenendo premuto:
 
-- trascina **in su o in giù** per la sua saturazione;
-- trascina **a sinistra o a destra** per la sua brillantezza.
+- trascina **in su o in giù** per cambiarne la saturazione;
+- trascina **a sinistra o a destra** per cambiarne la brillantezza.
 
-Una riga sotto il pulsante dice la zona ed entrambi i valori mentre trascini. Una voce della cronologia per trascinamento («Gradua sulla foto»). Esc o di nuovo il pulsante per smettere.
+Mentre trascini, una riga sotto il pulsante mostra la zona ed entrambi i valori. Ogni trascinamento
+è una voce della cronologia («Gradua sulla foto»). Per smettere premi Esc o fai di nuovo clic sul
+pulsante.
 
 ## Stili
 
-Il menu **Stile** in alto: **Teal & orange**, **Ombre calde**, **Pellicola fredda**, **Bleach bypass**, **Paesaggio vivido**, o **Nessuno**. Uno stile imposta le zone e la vividezza (i tuoi confini delle zone restano); qualunque cambiamento successivo lo rende Personalizzato. La riga del livello dice il nome dello stile, altrimenti
-quante zone cambiano.
+Il menu **Stile**, in alto, contiene **Teal & orange**, **Ombre calde**, **Pellicola fredda**,
+**Bleach bypass**, **Paesaggio vivido** e **Nessuno**. Uno stile imposta le zone e la vividezza, e
+conserva i confini che hai dato alle zone. Se poi cambi qualcosa, diventa Personalizzato. La riga
+del livello mostra il nome dello stile, o altrimenti quante zone sono cambiate.
 
 ## Abbina
 
-**Abbina ▾**, accanto al menu Stile, misura i colori di un'altra immagine e imposta questo color grading per avvicinarcisi:
+**Abbina ▾**, accanto al menu Stile, misura i colori di un'altra immagine e regola questo color
+grading per avvicinarsi. Puoi scegliere:
 
-- **Come la fotocamera**: il JPEG della fotocamera, quando ce n'è uno con lo stesso nome accanto al RAW (`P1010001.ORF` e `P1010001.JPG`), altrimenti l'anteprima che la fotocamera ha messo dentro il RAW. I colori della fotocamera (per esempio i modi immagine di una Olympus o di una OM System) come punto di partenza. È in grigio, con un
-  suggerimento che dice perché, quando non c'è né l'uno né l'altra, o l'anteprima è troppo piccola da misurare. Una fotocamera impostata su Adobe RGB fa JPEG e anteprima in Adobe RGB: Abbina legge l'impostazione dal RAW e li misura in quello spazio.
-- **Un'altra foto** aperta in una scheda: i suoi colori come li hai modificati (una foto compare nell'elenco dopo che è stata mostrata una volta).
+- **Come la fotocamera**, per partire dai colori della fotocamera, per esempio dai modi immagine di
+  una Olympus o di una OM System. Usa il JPEG della fotocamera, se accanto al RAW ce n'è uno con lo
+  stesso nome (`P1010001.ORF` e `P1010001.JPG`), altrimenti l'anteprima contenuta nel RAW. Se
+  mancano entrambi, o l'anteprima è troppo piccola da misurare, la voce è in grigio e un
+  suggerimento ti spiega perché. Quando una fotocamera è impostata su Adobe RGB, anche il JPEG e
+  l'anteprima sono in Adobe RGB; Abbina legge l'impostazione dal RAW e li misura in quello spazio.
+- **Un'altra foto** aperta in una scheda, per prenderne i colori come li hai modificati. Una foto
+  compare nell'elenco dopo che l'hai guardata una volta.
 
-Per ogni zona, la tinta e la saturazione dell'altra immagine vengono misurate in Oklab e scritte nella **Tonalità**, nell'**Intensità** e nella **Saturazione** della zona; **brillantezza, vividezza e confini delle zone restano** (Abbina riguarda il colore, non la luce). La foto viene misurata com'è prima di questo color grading, con tutto il
-resto delle modifiche. Il risultato è approssimativo e lo puoi cambiare: i cursori lo contengono come qualunque altro valore.
+Abbina misura in Oklab la tinta e la saturazione di ogni zona dell'altra immagine, e le scrive nella
+**Tonalità**, nell'**Intensità** e nella **Saturazione** della zona. Poiché riguarda il colore e non
+la luce, **brillantezza, vividezza e confini delle zone restano come sono**. La tua foto viene
+misurata con tutte le altre modifiche, ma senza questo color grading. Il risultato è approssimativo,
+e puoi ritoccarlo con i cursori come qualsiasi altro valore.
 
-Dopo un abbinamento, una riga sotto lo stile dice da dove viene (**Misurato dalla fotocamera**, o **da un'altra foto**), con una **Quantità**: 100 % tutto l'abbinamento, meno per prenderne solo una parte (scala insieme le intensità e le saturazioni delle zone). Una voce della cronologia («Abbina: la fotocamera», «Abbina: un'altra foto»). Uno
-stile scelto dopo sostituisce l'abbinamento.
+Dopo un abbinamento, una riga sotto lo stile indica da dove viene (**Misurato dalla fotocamera**, o
+**da un'altra foto**), con una **Quantità**. Al 100 % hai l'abbinamento completo; abbassala per
+prenderne solo una parte (riduce insieme le intensità e le saturazioni di tutte le zone). È una sola
+voce della cronologia («Abbina: la fotocamera», «Abbina: un'altra foto»). Se poi scegli uno stile,
+sostituisce l'abbinamento.
 
-**+ Aggiungi una regolazione con maschera → Color grading · Come la fotocamera** aggiunge un color grading su tutta la foto già abbinato alla fotocamera, in un solo passo.
+Per fare tutto in una volta usa **+ Aggiungi una regolazione con maschera → Color grading · Come la
+fotocamera**, che aggiunge su tutta la foto un color grading già abbinato alla fotocamera.
 
-Ciò che un color grading non può fare, non lo può nemmeno Abbina: colora e satura delle zone, non trasforma un colore in un altro. Quando il cielo della fotocamera è di un altro blu, le zone si avvicinano in media e il cielo resta quello che è; l'[Equalizzatore colore](colour-equalizer.md) sposta un solo colore.
+Abbina ha gli stessi limiti del color grading: colora e satura delle zone, ma non può trasformare un
+colore in un altro. Se il cielo della fotocamera è di un altro blu, le zone si avvicinano in media
+mentre il tuo cielo conserva il suo. Per spostare un solo colore usa l'[Equalizzatore
+colore](colour-equalizer.md).
 
 ## Zone
 
-In **Avanzate**, il **nastro** mostra la luminosità dal nero al bianco con due confini: dove finiscono le ombre e dove cominciano le alte luci. Trascina un confine: finché lo tieni, la zona che delimita si vede in giallo sulla foto. Con Maiusc si trascina con precisione. **Morbidezza** stabilisce quanto gradualmente una zona lascia il posto
-alla successiva (la fascia chiara sotto ogni confine).
+In **Avanzate**, il **nastro** mostra la luminosità dal nero al bianco con due confini, uno dove
+finiscono le ombre e uno dove cominciano le alte luci. Mentre trascini un confine, sulla foto vedi
+in giallo la zona che delimita. Tieni Maiusc per trascinare con più precisione. **Morbidezza**
+regola quanto è graduale il passaggio da una zona all'altra (la fascia chiara sotto ogni confine).
 
-La luminosità è quella che leggono le maschere: 0 nero, circa 53 un grigio medio, 100 bianco, come la mostrerà AgX. All'inizio le ombre finiscono a 35, le alte luci cominciano a 70, morbidezza 12.
+La luminosità è la stessa che leggono le maschere: 0 è il nero, circa 53 un grigio medio e 100 il
+bianco, come li mostrerà AgX. All'inizio le ombre finiscono a 35 e le alte luci cominciano a 70, con
+una morbidezza di 12.
 
 ## Controlli
 
 | Controllo | Intervallo | Predefinito | |
 |---|---|---|---|
 | Tonalità di ombre / toni medi / alte luci | da 0 a 360° | 220 / 40 / 60 | La tonalità della tinta |
-| … intensità | da 0 a 100 % | 0 | Quanto la zona la prende |
+| … intensità | da 0 a 100 % | 0 | Quanto è forte nella zona |
 | … saturazione | da −100 a +100 % | 0 | I colori della zona |
 | … brillantezza | da −100 a +100 % | 0 | La luce della zona, ±1 stop |
 | Vividezza | da −100 a +100 % | 0 | I colori spenti di tutta la foto |
 | Fine delle ombre | da 5 a 95 | 35 | Avanzate: un confine del nastro |
 | Inizio delle alte luci | da 5 a 95 | 70 | Avanzate: l'altro confine |
-| Morbidezza | da 1 a 30 | 12 | Avanzate: quanto è ampio ogni passaggio |
-| Quantità | da 0 a 100 % | 100 | Dopo un abbinamento: quanto se ne prende (intensità e saturazioni) |
+| Morbidezza | da 1 a 30 | 12 | Avanzate: quanto è ampia ogni sfumatura |
+| Quantità | da 0 a 100 % | 100 | Dopo un abbinamento: quanto applicarne (intensità e saturazioni) |
 
 Le tonalità sono quelle di Oklab: 25 rosso, 95 giallo, 145 verde, 200 ciano, 260 blu, 330 magenta.
 
 ## Con una maschera
 
-**+ Aggiungi una regolazione con maschera** → **Color grading** → da dove parte la sua maschera: **Tutta la foto** per agire ovunque, oppure Ombre, Toni medi, Alte luci, Cielo. Le zone lavorano dentro la maschera. Vedi [Maschere](../editing/masks.md).
+Scegli **+ Aggiungi una regolazione con maschera** → **Color grading**, poi da dove parte la
+maschera: **Tutta la foto** per applicarlo ovunque, oppure Ombre, Toni medi, Alte luci, Cielo. Le
+zone lavorano dentro la maschera. Vedi [Maschere](../editing/masks.md).
 
 ## Come funziona
 
-I pesi delle zone di ogni pixel vengono dalla sua luminosità attraverso i due passaggi (rampe dritte, così la somma fa uno). In **Oklab** (lo spazio colore percettivo di Björn Ottosson) la sua croma viene scalata dalla saturazione delle zone e dalla vividezza (che svanisce verso i colori vivi, e agisce meno intorno alla tonalità della
-pelle), poi la tinta viene aggiunta ad a e b in proporzione alla luminosità, così mantiene la stessa forza rispetto alla luce dalle ombre alle alte luci. La sua luce viene poi moltiplicata per 2 elevato alla brillantezza delle zone. La maschera e l'opacità pesano il risultato.
+La luminosità di ogni pixel ne stabilisce il peso in ogni zona, attraverso le due sfumature (rampe
+dritte, così la somma dei pesi è uno). Il colore viene modificato in **Oklab**, lo spazio colore
+percettivo di Björn Ottosson. Prima la croma viene scalata dalla saturazione delle zone e dalla
+vividezza, che si attenua verso i colori vivi e agisce meno intorno alla tonalità della pelle. Poi
+la tinta viene aggiunta ad a e b in proporzione alla luminosità, quindi conserva la stessa forza
+rispetto alla luce dalle ombre alle alte luci. Infine la luce viene moltiplicata per 2 elevato alla
+brillantezza delle zone, e si applicano la maschera e l'opacità.
 
-Lavora sulla luce della scena, prima di AgX, così AgX accompagna dolcemente al bianco ciò che ha schiarito. Lo stesso codice per i pixel lavora sulla scheda grafica e sul processore. Per una foto da 20 MP costa circa 4 ms sulla scheda grafica e circa 0,27 s sul processore.
+Tutto questo avviene sulla luce della scena, prima di AgX, che porta gradualmente verso il bianco
+quello che schiarisci qui. Sulla scheda grafica e sul processore ogni pixel viene calcolato con lo
+stesso codice. Per una foto da 20 MP servono circa 4 ms sulla scheda grafica e circa 0,27 s sul
+processore.
 
-**Abbina** sviluppa la foto in piccolo (400 pixel sul lato lungo) senza questo color grading e misura ogni sua zona e ogni zona dell'altra immagine: la media di a e b per unità di luminosità (la tinta) e la distanza media da lì (quanto è colorata), senza contare i pixel quasi neri e quasi bianchi. Per il JPEG della fotocamera, che mostra la
-stessa scena con altri toni, le zone vengono abbinate per ordine (il suo decimo più scuro con il decimo più scuro della foto, e così via), non per luminosità. Dalle due misure esce una prima ipotesi; poi la foto viene sviluppata tre volte con l'ipotesi, misurata di nuovo e corretta, e si tiene la più vicina. Il JPEG della fotocamera viene letto dal
-decodificatore isolato, a un ottavo della sua dimensione (la media di ogni blocco di 8 × 8, senza decodificare il resto). Circa 0,15 s con l'anteprima dentro il RAW e 0,3 s con un JPEG da 20 MP accanto (scheda grafica), mezzo secondo sul processore.
+Per calcolare un **Abbina**, Bayerz sviluppa la foto in piccolo (400 pixel sul lato lungo) senza
+questo color grading. Poi misura ogni zona nelle due immagini: la media di a e b per unità di
+luminosità (la tinta) e la distanza media da quel valore (quanto è colorata la zona), escludendo i
+pixel quasi neri e quasi bianchi. Il JPEG della fotocamera mostra la stessa scena con toni diversi,
+quindi in quel caso le zone vengono abbinate per ordine e non per luminosità: il suo decimo più
+scuro con il decimo più scuro della foto, e così via.
+
+Dalle due misure si ricava una prima ipotesi. La foto viene poi sviluppata tre volte, ogni volta
+misurata di nuovo e corretta, e si conserva il risultato più vicino. Il JPEG della fotocamera viene
+letto dal decodificatore isolato a un ottavo della sua dimensione (la media di ogni blocco di 8 × 8,
+senza decodificare il resto). Sulla scheda grafica un abbinamento richiede circa 0,15 s con
+l'anteprima contenuta nel RAW e 0,3 s con un JPEG da 20 MP accanto; sul processore, mezzo secondo.
 
 ## Il suo posto nella pipeline
 
-Dopo l'[Equalizzatore colore](colour-equalizer.md) (così il color grading passa su colori già corretti), subito prima di [AgX](agx.md).
+Dopo l'[Equalizzatore colore](colour-equalizer.md), così lavori su colori che hai già corretto, e
+subito prima di [AgX](agx.md).
 
 ## Dalla riga di comando
 

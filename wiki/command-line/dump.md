@@ -1,12 +1,14 @@
 # dump
 
-Write a RAW file’s sensor data, or the preview the camera embedded, to a file.
+Save a RAW file’s sensor data, or the preview that the camera put in it, as a separate file.
 
 ```console
 bayerz dump FILE -o OUT [--preview]
 ```
 
-Writes the sensor’s samples as recorded, the whole sensor area with no processing, as a 16-bit PGM (PPM for a linear DNG). Full scale is the smallest 2^k − 1 that holds every sample.
+The sensor data is written as it was recorded, over the whole area of the sensor and without any
+processing, as a 16-bit PGM (or a PPM for a linear DNG). Full scale is the smallest 2^k − 1 that
+holds every sample.
 
 | Option | What it does |
 | --- | --- |

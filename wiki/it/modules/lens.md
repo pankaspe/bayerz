@@ -1,86 +1,138 @@
 # Obiettivo
 
-Annulla la distorsione dell'obiettivo e i suoi angoli più scuri, come la fotocamera li ha registrati nel file: linee dritte, luce uniforme, bordi tagliati come nel JPEG della fotocamera.
+Corregge la distorsione e gli angoli scuri dell'obiettivo con i dati che la fotocamera ha registrato
+nel file: linee dritte, luce uniforme e la stessa inquadratura del JPEG della fotocamera.
 
 **Nella camera oscura:** SVILUPPO, riga **Obiettivo** (Raw) · **Chiave** `lens` · una volta sola · attivo dall'inizio · senza maschera
 
-## Che cosa fa
+## Cosa fa
 
-Gli obiettivi piccoli, soprattutto gli zoom e i grandangoli fissi del Micro Quattro Terzi, sono progettati per essere corretti dalla fotocamera: l'obiettivo piega un po' le linee dritte (a **barilotto**, con le linee che si gonfiano verso l'esterno,
-o a **cuscinetto**, verso l'interno) e lascia gli angoli più scuri (**vignettatura**). La fotocamera conosce il suo obiettivo, e scrive in ogni file RAW come annullare entrambe le cose. Il suo JPEG è fatto con quei numeri; Bayerz legge gli stessi
-numeri e fa lo stesso.
+Molti obiettivi piccoli, soprattutto gli zoom e i grandangoli fissi del Micro Quattro Terzi, sono
+progettati per essere corretti dalla fotocamera. Da soli piegano leggermente le linee dritte (verso
+l'esterno nella distorsione a **barilotto**, verso l'interno in quella a **cuscinetto**) e lasciano
+gli angoli più scuri (**vignettatura**). La fotocamera sa quale obiettivo è montato, e in ogni file
+RAW scrive come correggere entrambe le cose. Usa quei numeri per creare il suo JPEG, e Bayerz usa
+gli stessi.
 
-- **Distorsione**: ogni punto della foto viene preso da dove l'obiettivo l'ha disegnato. Annullare un barilotto tira gli angoli verso l'esterno, quindi l'immagine della fotocamera viene tagliata un po', esattamente quanto il suo JPEG: niente bordi
-  vuoti, niente bordi stirati. Su una OM-1 con il 17 mm f/1,8 gli angoli si spostano di circa 250 px.
-- **Vignettatura**: la luce viene alzata verso gli angoli di quanto l'obiettivo l'ha abbassata, circa 1,9 EV agli angoli per il 17 mm a f/1,8. Quando la fotocamera ha già reso uniforme la luce per conto suo (la sua compensazione dell'ombreggiatura),
-  il file lo dice e non si fa altro.
+- **Distorsione**: ogni punto della foto viene preso da dove l'ha disegnato l'obiettivo. Correggere
+  un barilotto porta gli angoli verso l'esterno, quindi l'immagine viene rifilata leggermente,
+  esattamente quanto nel JPEG della fotocamera, senza bordi vuoti o stirati. Su una OM-1 con il 17
+  mm f/1,8 gli angoli si spostano di circa 250 px.
+- **Vignettatura**: la luce viene alzata verso gli angoli di quanto l'obiettivo l'ha abbassata, che
+  per il 17 mm a f/1,8 è circa 1,9 EV. Se la fotocamera ha già reso uniforme la luce (con la sua
+  compensazione dell'ombreggiatura), il file lo segnala e Bayerz non aggiunge altro.
 
-Non si tira a indovinare niente: un file che non registra né l'una né l'altra resta com'è, e la riga lo dice.
+Bayerz corregge solo quello che è registrato nel file. Se non c'è nessuna delle due cose, la foto
+resta com'è e lo leggi nella riga.
 
 ## Quando usarlo
 
-Lascialo attivo. Spegni **Distorsione** per una foto di cui ti piacciono le linee curve (un effetto fisheye, uno scatto di architettura che correggerai a mano), o per vedere tutta l'inquadratura registrata dal sensore. Spegni **Vignettatura** quando
-vuoi la caduta di luce naturale dell'obiettivo, o aggiungi sopra una [vignetta](vignette.md) per averne una più forte.
+Lascialo attivo. Spegni **Distorsione** se in una foto ti piacciono le linee curve (un effetto
+fisheye), se vuoi correggere a mano uno scatto di architettura, o per vedere tutta l'inquadratura
+registrata dal sensore. Spegni **Vignettatura** se preferisci la caduta di luce naturale
+dell'obiettivo; per un effetto più forte aggiungi una [vignetta](vignette.md).
 
 ## Controlli
 
-| Controllo | Chiave | Intervallo | Predefinito | Che cosa fa |
+| Controllo | Chiave | Intervallo | Predefinito | Cosa fa |
 | --- | --- | --- | --- | --- |
-| Distorsione | `distortion` | attiva, spenta | attiva | Le linee dritte tornano dritte, con i bordi tagliati come fa la fotocamera |
-| Vignettatura | `vignetting` | attiva, spenta | attiva | La luce degli angoli alzata di quanto l'obiettivo li ha scuriti |
+| Distorsione | `distortion` | attiva, spenta | attiva | Raddrizza le linee e rifila i bordi come fa la fotocamera |
+| Vignettatura | `vignetting` | attiva, spenta | attiva | Schiarisce gli angoli di quanto l'obiettivo li ha scuriti |
 
-Sotto gli interruttori, una riga dice che cosa registra il file: entrambe, una sola, o niente.
+Una riga sotto gli interruttori indica cosa contiene il file: entrambe le correzioni, una sola o
+nessuna.
 
 ## Come funziona
 
-**Che cosa dice il file.** Le fotocamere Olympus e OM System scrivono la distorsione come tre coefficienti e una scala: un punto a distanza r dal centro dell'immagine corretta (misurata in mezze diagonali) si trova a s·r·(1 + k1(sr)² + k2(sr)⁴ +
-k3(sr)⁶) in quella registrata. Il risultato di Bayerz è stato confrontato con i JPEG della fotocamera a 17 mm e 61 mm: i due coincidono ovunque entro mezzo pixel. La vignettatura è data da sedici guadagni dal centro all'angolo; Bayerz ci fa passare
-una curva morbida.
+**Cosa contiene il file.** Le fotocamere **Olympus e OM System** scrivono la distorsione come tre
+coefficienti e una scala. Un punto a distanza r dal centro dell'immagine corretta (misurata in mezze
+diagonali) si trova a s·r·(1 + k1(sr)² + k2(sr)⁴ + k3(sr)⁶) in quella registrata. Abbiamo
+confrontato il risultato di Bayerz con i JPEG della fotocamera a 17 mm e 61 mm, e coincidono ovunque
+entro mezzo pixel. La vignettatura è scritta come sedici guadagni dal centro all'angolo, da cui
+Bayerz ricava una curva morbida.
 
-Le fotocamere **Panasonic** scrivono la distorsione al contrario, a modo loro: un punto dell'immagine registrata a distanza u dal centro del sensore (misurata nelle mezze diagonali del sensore) si trova a scala·u·(1 + a·u² + b·u⁴ + c·u⁶) in quella
-corretta, con un interruttore che dice se applicarla. Bayerz la rovescia nella forma qui sopra quando legge il file (entro un decimo di pixel). Il risultato concorda entro 0,1 px con ciò che il convertitore DNG di Adobe scrive per gli stessi file, e
-la foto si sovrappone al JPEG della fotocamera su GH5, GH5 Mark II, GH6 e GH7: il convertitore di Adobe lascia i corpi più nuovi senza correzione, Bayerz no. I file Panasonic non registrano la vignettatura.
+Le fotocamere **Panasonic** scrivono la distorsione al contrario. Un punto dell'immagine registrata
+a distanza u dal centro del sensore (misurata nelle mezze diagonali del sensore) si trova a
+scala·u·(1 + a·u² + b·u⁴ + c·u⁶) in quella corretta, e un interruttore indica se applicarla. Quando
+legge il file, Bayerz la inverte nella forma descritta sopra, con un errore inferiore a un decimo di
+pixel. Il risultato concorda entro 0,1 px con quello che il convertitore DNG di Adobe scrive per gli
+stessi file, e la foto si sovrappone al JPEG della fotocamera su GH5, GH5 Mark II, GH6 e GH7. Il
+convertitore di Adobe non corregge i corpi più nuovi, mentre Bayerz corregge anche quelli. I file
+Panasonic non registrano la vignettatura.
 
-Le fotocamere **Sony** scrivono una tabella: di quanto si sposta ogni anello della foto, dal centro all'angolo. L'immagine viene poi ingrandita finché non si vede nessun bordo vuoto, come fa la fotocamera per il suo JPEG. Sony scrive una tabella anche
-per la vignettatura, ma nel suo RAW quella luce è già uniforme, quindi si annulla solo la distorsione.
+Le fotocamere **Sony** scrivono una tabella che indica di quanto spostare ogni anello della foto,
+dal centro all'angolo. L'immagine viene poi ingrandita finché non si vede più nessun bordo vuoto,
+come fa la fotocamera per il suo JPEG. Esiste una tabella anche per la vignettatura, ma nei RAW di
+Sony la luce è già stata resa uniforme, quindi Bayerz corregge solo la distorsione.
 
-I file CR2 e CR3 di **Canon** contengono, per l'obiettivo montato, curve di pochi valori dal centro a oltre l'angolo: quanta luce resta a ogni distanza, e di quanto è registrato fuori posto un punto che si trova lì. Accanto c'è ciò che la fotocamera ha
-fatto con il suo JPEG: quali correzioni erano attive, e quanto di ognuna (gli angoli sono spesso alzati del 70 % di ciò che l'obiettivo ha perso). Bayerz fa le stesse, nella stessa misura. Con la **correzione della distorsione** spenta nel menu della
-fotocamera, la foto si apre con la sua distorsione, com'è il JPEG della fotocamera. Nessuno documenta questi numeri: sono stati ricavati misurando i JPEG delle fotocamere, e su 15 foto EOS con 15 obiettivi i due coincidono entro uno o due pixel, a meno
-di uno zoom fino allo 0,3 %. I corpi più vecchi (da 20D a 40D, da 350D a 450D, 1000D) non registrano niente.
+I file CR2 e CR3 di **Canon** contengono delle curve per l'obiettivo montato, fatte di pochi valori
+dal centro a oltre l'angolo. Dicono quanta luce resta a ogni distanza, e di quanto è fuori posto un
+punto registrato lì. Accanto c'è quello che la fotocamera ha fatto per il suo JPEG: quali correzioni
+erano attive e in che misura (spesso gli angoli sono schiariti solo del 70 % di quanto ha tolto
+l'obiettivo). Bayerz applica le stesse correzioni, nella stessa misura. Se nel menu della fotocamera
+la **correzione della distorsione** era spenta, la foto si apre con la sua distorsione, come il JPEG
+della fotocamera.
 
-Le compatte **PowerShot** correggono sempre. Dalla G16 e dalla S120 in poi, Bayerz annulla quasi tutta la loro distorsione; alla focale più corta di alcune (G7 X Mark III, G9 X Mark II, G1 X Mark III) ne resta un po' vicino agli angoli. Le più vecchie
-(da G9 a G15, da S95 a S110, SX50) si aprono senza correzione.
+Canon non documenta questi numeri, quindi li abbiamo ricavati misurando i JPEG delle fotocamere. Su
+15 foto EOS con 15 obiettivi i due risultati coincidono entro uno o due pixel, a parte un
+ingrandimento fino allo 0,3 %. I corpi più vecchi (da 20D a 40D, da 350D a 450D, 1000D) non
+registrano nulla.
 
-Le fotocamere **Nikon** Z scrivono tre coefficienti e un interruttore che dice se la fotocamera corregge l'obiettivo: un punto a distanza r dal centro dell'immagine corretta (1 all'angolo) si trova a r·(1 + a·r² + b·r³ + c·r⁴) in quella registrata. Il
-risultato concorda entro un pixel con ciò che scrive il convertitore DNG di Adobe, su 25 foto con quattro obiettivi. Le reflex, la serie 1 e le Coolpix non registrano niente che Bayerz possa usare: le loro foto si aprono senza correzione.
+Le compatte **PowerShot** correggono sempre l'obiettivo. Dalla G16 e dalla S120 in poi Bayerz
+elimina quasi tutta la distorsione, anche se alla focale più corta di alcuni modelli (G7 X Mark III,
+G9 X Mark II, G1 X Mark III) ne resta un po' vicino agli angoli. Le più vecchie (da G9 a G15, da S95
+a S110, SX50) si aprono senza correzione.
 
-I file RAF di **Fujifilm** portano due tabelle di valori a nove o più distanze dal centro: di quanti centesimi un punto è registrato più in fuori di dove dovrebbe, nel posto in cui è registrato, e quanta luce resta lì. Bayerz ci adatta le curve qui
-sopra. Sui corpi GFX il risultato è stato confrontato con i JPEG delle fotocamere.
+Le fotocamere **Nikon** Z scrivono tre coefficienti e un interruttore che indica se la fotocamera
+corregge l'obiettivo. Un punto a distanza r dal centro dell'immagine corretta (1 all'angolo) si
+trova a r·(1 + a·r² + b·r³ + c·r⁴) in quella registrata. Il risultato concorda entro un pixel con
+quello che scrive il convertitore DNG di Adobe, su 25 foto con quattro obiettivi. Le reflex, la
+serie 1 e le Coolpix non registrano nulla che Bayerz possa usare, quindi le loro foto si aprono
+senza correzione.
 
-File **Pentax** e **Samsung**: Bayerz non legge ciò che dicono dell'obiettivo. Le loro foto si aprono senza correzione.
+I file RAF di **Fujifilm** contengono due tabelle con valori a nove o più distanze dal centro. Una
+indica di quanti centesimi un punto è registrato troppo verso l'esterno, nel posto in cui è
+registrato, e l'altra quanta luce resta lì. Bayerz ne ricava le curve descritte sopra. Sui corpi GFX
+abbiamo confrontato il risultato con i JPEG delle fotocamere.
 
-I **file DNG** (droni, telefoni, file usciti da un convertitore) portano le stesse correzioni come **opcode**, piccole istruzioni che il file chiede di eseguire a chi lo legge. Bayerz esegue queste:
+Nei file **Pentax** e **Samsung** Bayerz non sa ancora leggere i dati dell'obiettivo, e le foto si
+aprono senza correzione.
 
-- **WarpRectilinear**: la distorsione, intorno al centro ottico dell'obiettivo, che può non essere il centro del ritaglio. I suoi termini radiali diventano la distorsione qui sopra (per un file che ne dà una per colore, quella del verde).
-- **FixVignetteRadial**: la vignettatura come una curva a partire da quel centro.
-- **GainMap** dopo la demosaicizzazione: una griglia di guadagni stesa sulla foto, una per colore, che rende uniforme la luce punto per punto e toglie la dominante che alcuni obiettivi lasciano negli angoli (i droni DJI alzano gli angoli fino a 2,6
-  volte, il blu più del rosso). L'interruttore Vignettatura la spegne con il resto.
+I **file DNG** (di droni, telefoni o convertitori) contengono le stesse correzioni sotto forma di
+**opcode**, piccole istruzioni per il programma che legge il file. Bayerz esegue queste:
 
-Gli opcode che un DNG chiede prima della demosaicizzazione (fotositi difettosi da riempire, le mappe di guadagno di un telefono per ogni fotosito colorato, tabelle e curve) non sono correzioni dell'obiettivo: vengono sempre eseguiti, quando il file viene
-letto.
+- **WarpRectilinear**: la distorsione, intorno al centro ottico dell'obiettivo, che può non
+  coincidere con il centro del ritaglio. I suoi termini radiali diventano la distorsione descritta
+  sopra (se il file ne dà una per ogni colore, viene usata quella del verde).
+- **FixVignetteRadial**: la vignettatura, come una curva a partire da quello stesso centro.
+- **GainMap** dopo la demosaicizzazione: una griglia di guadagni stesa sulla foto, una per colore.
+  Rende uniforme la luce punto per punto ed elimina la dominante che alcuni obiettivi lasciano negli
+  angoli (con i droni DJI gli angoli vengono alzati fino a 2,6 volte, il blu più del rosso).
+  L'interruttore Vignettatura spegne anche questa.
 
-**Un solo ricampionamento.** La correzione è l'ultimo passo della prima metà della pipeline, subito dopo la demosaicizzazione: ogni pixel del risultato viene letto dall'immagine demosaicizzata nel punto in cui l'obiettivo l'ha messo, e lo stesso passo la
-porta anche alla dimensione dello schermo, così la foto viene ricampionata una volta sola. A dimensione piena la lettura è nitida (una curva di Catmull-Rom, tenuta entro i quattro pixel più vicini così non crea mai aloni); in piccolo, fa la media di più
-punti distribuiti sul pixel. Una vista ingrandita sviluppa intorno a sé tanto sensore in più quanto ne serve alla deformazione, quindi è uguale allo stesso punto nella foto intera.
+Un DNG può chiedere degli opcode anche prima della demosaicizzazione, come fotositi difettosi da
+riempire, le mappe di guadagno di un telefono per ogni fotosito colorato, tabelle e curve. Non sono
+correzioni dell'obiettivo, e vengono sempre eseguiti alla lettura del file.
 
-**Il contagocce del bilanciamento del bianco** legge la zona che indichi nella foto corretta, dove l'ha messa l'obiettivo.
+**La foto viene ricampionata una volta sola.** La correzione è l'ultimo passaggio della prima metà
+della pipeline, subito dopo la demosaicizzazione. Ogni pixel del risultato viene letto dall'immagine
+demosaicizzata nel punto in cui l'ha messo l'obiettivo, e lo stesso passaggio porta la foto alla
+dimensione dello schermo. A dimensione piena la lettura è nitida (una curva di Catmull-Rom, limitata
+ai quattro pixel più vicini in modo da non creare mai aloni). A dimensioni più piccole fa la media
+di diversi punti distribuiti sul pixel. Una vista ingrandita sviluppa intorno a sé la parte di
+sensore in più che serve alla correzione, quindi è identica a quella zona nella foto intera.
 
-Sulla scheda grafica costa circa 4,4 ms su una foto da 20 MP; sul processore circa 0,2 s.
+**Il contagocce del bilanciamento del bianco** legge la zona che indichi nella foto corretta,
+ovunque l'abbia messa l'obiettivo.
+
+Su una foto da 20 MP la correzione richiede circa 4,4 ms sulla scheda grafica e circa 0,2 s sul
+processore.
 
 ## Il suo posto nella pipeline
 
-Dopo la [demosaicizzazione](demosaic.md) e le sue frange viola, prima del [bilanciamento del bianco](white-balance.md). Tutto ciò che viene dopo, maschere comprese, lavora sulla foto corretta. Vedi [La pipeline](../how-it-works/pipeline.md).
+Dopo la [demosaicizzazione](demosaic.md) e le frange viola, prima del [bilanciamento del
+bianco](white-balance.md). Tutto quello che viene dopo, maschere comprese, lavora sulla foto
+corretta. Vedi [La pipeline](../how-it-works/pipeline.md).
 
 ## Dalla riga di comando
 
@@ -91,5 +143,7 @@ bayerz edit photo.orf set lens.distortion=false
 bayerz render photo.orf -o photo.jpg --set lens.enabled=false   # spente entrambe
 ```
 
-Oggi funziona con i file RAW di Olympus e OM System (ORF), Panasonic (RW2), Sony (ARW, distorsione), Canon (CR2, CR3), Nikon Z (NEF, distorsione) e Fujifilm (RAF), e con i file DNG che portano gli opcode qui sopra (tra cui quelli dei droni DJI). I file
-di altre fotocamere registrano le loro correzioni in modo diverso; arriveranno.
+Bayerz corregge i file RAW di Olympus e OM System (ORF), Panasonic (RW2), Sony (ARW, distorsione),
+Canon (CR2, CR3), Nikon Z (NEF, distorsione) e Fujifilm (RAF), e i file DNG con gli opcode elencati
+sopra, compresi quelli dei droni DJI. Le altre fotocamere registrano le correzioni in modo diverso,
+e arriveranno in seguito.

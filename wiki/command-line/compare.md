@@ -1,12 +1,14 @@
 # compare
 
-Show how an edit changes a photo: the original against the edit, or two variants.
+See how an edit changes a photo, compared with the original or between two variants.
 
 ```console
 bayerz compare FILE [VARIANT [VARIANT]] [--set KEY=VALUE]... [--threshold DE] [--ignore X,Y,W,H]... [-o DIFF.png]
 ```
 
-Develops the photo twice and compares the two pictures pixel by pixel. No variant: the original (no edit) against the current variant. One: the original against it. Two: the first against the second.
+Bayerz develops the photo twice and compares the two pictures pixel by pixel. If you don't name a
+variant, it compares the original, without edits, with the current variant. If you name one, it
+compares the original with that one. If you name two, it compares the first with the second.
 
 ```console
 bayerz compare photo.ORF
@@ -16,7 +18,8 @@ differ: 51.0 % of pixels by more than ΔE 2, within x 0-3887, y 0-5162
 lightness:  2.8 L* brighter on average
 ```
 
-The colour difference is CIE ΔE 2000: about 1 is just noticeable, 2 visible side by side.
+The colour difference is CIE ΔE 2000. A difference of about 1 is just noticeable, and at 2 you can
+see it with the pictures side by side.
 
 | Option | What it does |
 | --- | --- |

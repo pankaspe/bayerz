@@ -1,11 +1,14 @@
 # Preset
 
-Salvare le regolazioni di una foto con un nome e darle a un'intera sessione.
+Salva con un nome le regolazioni di una foto e usale su un'intera sessione.
 
 > [!TIP]
-> Per i valori di un solo modulo, salvati e applicati nella camera oscura, vedi [I tuoi preset](../darkroom/sidebar.md#your-presets).
+> Per salvare e applicare i valori di un solo modulo nella camera oscura, vedi [I tuoi
+> preset](../darkroom/sidebar.md#your-presets).
 
-Un preset conserva le regolazioni di una foto (tutte, o quelle di alcuni moduli) con le loro maschere, perché altre foto possano averle. Applicarlo a una foto è una sola modifica della sua cronologia: si annulla come ogni altra.
+Un preset conserva le regolazioni di una foto, con le loro maschere, per poterle dare ad altre foto.
+Può contenerle tutte, o solo quelle di alcuni moduli. Quando lo applichi, nella cronologia di ogni
+foto compare una sola voce, che puoi annullare come le altre.
 
 ```console
 bayerz preset save dusk photo.ORF
@@ -14,9 +17,14 @@ bayerz preset list
 bayerz preset show dusk
 ```
 
-Applicare un preset sostituisce le regolazioni con lo stesso nome e aggiunge le altre; il resto delle modifiche della foto resta com'era. `--modules exposure`, quando salvi, tiene solo le regolazioni di quei moduli.
+Applicare un preset sostituisce le regolazioni con lo stesso nome e aggiunge le altre. Il resto
+delle modifiche della foto non cambia. Per salvare solo le regolazioni di alcuni moduli usa per
+esempio `--modules exposure`.
 
-I preset sono file, `NAME.bzp`, in `~/.config/bayerz/presets`. Mandane uno a un amico e lo applicherà indicando dov'è: `bayerz preset apply ~/Downloads/dusk.bzp photo.ORF`. Bayerz controlla un preset che viene da fuori con la stessa cura di un file delle modifiche.
+I preset sono file di nome `NAME.bzp`, in `~/.config/bayerz/presets`. Puoi mandarne uno a un amico,
+che lo applicherà indicandone il percorso: `bayerz preset apply ~/Downloads/dusk.bzp photo.ORF`.
+Bayerz controlla i preset che arrivano da fuori con la stessa cura dei file delle modifiche.
 
 > [!NOTE]
-> La cronologia di ogni foto conserva ciò che il preset conteneva quando è stato applicato: cambiare o eliminare il preset più tardi non cambia le foto che l'hanno ricevuto.
+> La cronologia di ogni foto conserva quello che il preset conteneva quando l'hai applicato. Se più
+> tardi cambi o elimini il preset, quelle foto restano come sono.

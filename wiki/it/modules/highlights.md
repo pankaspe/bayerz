@@ -1,39 +1,49 @@
 # Alte luci
 
-Dà alle alte luci bruciate un colore plausibile, invece di una dominante rosa.
+Dà alle alte luci bruciate un colore credibile, invece di una dominante rosa.
 
 **Nella camera oscura:** SVILUPPO, dentro **Sensore** (Raw) · **Chiave** `highlights` · una volta sola · attivo finché non scegli Spento · senza maschera
 
-## Che cosa fa
+## Cosa fa
 
-Quando una parte del sensore è piena (**bruciata**), smette di contare. Spesso si riempiono solo uno o due dei tre colori, e gli altri continuano. Un cielo bianco o il centro di una lampada diventa allora **rosa o magenta**, perché il
-bilanciamento del bianco alza il rosso e il blu sopra il verde, che si è riempito per primo.
+Quando un pixel del sensore è saturo (**bruciato**), non può registrare altra luce. Spesso succede
+solo a uno o due dei tre colori, mentre gli altri continuano. Un cielo bianco o il centro di una
+lampada diventano allora **rosa o magenta**, perché di solito il primo a saturarsi è il verde, e il
+bilanciamento del bianco alza il rosso e il blu più di lui.
 
-Alte luci trova quei punti e ricostruisce ognuno a partire dai colori intorno che non si sono riempiti. Un cielo bruciato diventa un bianco morbido e cremoso, il sole in controluce un bianco caldo, e i capelli in controluce perdono le
-frange rosa.
+Questo modulo trova quei punti e li ricostruisce a partire dai colori vicini che non si sono
+bruciati. Un cielo bruciato diventa di un bianco morbido e cremoso, il sole di un bianco caldo, e i
+capelli in controluce perdono i bordi rosa.
 
 ## Quando usarlo
 
-È raro doverlo toccare: è attivo per ogni foto. Guardalo quando:
+È attivo per tutte le foto, e avrai raramente bisogno di toccarlo. Dagli un'occhiata se:
 
-- una zona chiara ha un colore strano: rosa, magenta, o un bordo netto di colore intorno a un bianco;
-- nelle zone bruciate preferisci un bianco pulito e piatto a una ricostruzione: scegli **Taglia**;
-- vuoi vedere così com'è ciò che il sensore ha bruciato: **spegnilo**. Alla luce bruciata non viene fatto niente, e mantiene il colore che le dà il bilanciamento del bianco (spesso rosa).
+- una zona chiara ha un colore strano, come rosa o magenta, o un bordo colorato netto intorno a un
+  bianco;
+- nelle zone bruciate preferisci un bianco pulito e uniforme a una ricostruzione: scegli **Taglia**;
+- vuoi vedere esattamente cosa ha bruciato il sensore: **spegnilo**. La luce bruciata avrà il colore
+  che le dà il bilanciamento del bianco, spesso rosa.
 
 ## Controlli
 
-| Controllo | Scelte | Predefinito | Che cosa fa |
+| Controllo | Scelte | Predefinito | Cosa fa |
 | --- | --- | --- | --- |
-| Metodo (`method`) | Ricostruisci, Taglia | Ricostruisci | **Ricostruisci**: ogni punto bruciato viene ricostruito dai colori che non si sono riempiti. **Taglia**: un bianco neutro e semplice, senza dettaglio. |
+| Metodo (`method`) | Ricostruisci, Taglia | Ricostruisci | **Ricostruisci**: ogni punto bruciato viene ricostruito a partire dai colori che non si sono bruciati. **Taglia**: un bianco neutro e uniforme, senza dettaglio. |
 
-La camera oscura mostra il metodo anche nel pannello di AgX (**Ricostruzione delle alte luci**, o **spento**), con un collegamento che porta qui. Dalla riga di comando: `bayerz edit photo.ORF off highlights`.
+Il metodo compare anche nel pannello di AgX (**Ricostruzione delle alte luci**, o **spento**), con
+un collegamento che porta qui. Dalla riga di comando: `bayerz edit photo.ORF off highlights`.
 
 ## Come funziona
 
-Alte luci lavora sul mosaico del sensore, prima della demosaicizzazione. Un punto bruciato prende la media dei suoi vicini degli altri due colori, più quanto il suo colore di solito si discosta dai loro. Quella differenza viene misurata una
-volta, su tutta la foto, appena fuori dalle zone bruciate. Così una parte della foto sviluppata da sola dà lo stesso risultato che ha nella foto intera. Un punto non viene mai reso più scuro di ciò che il sensore ha registrato.
+Il modulo lavora sul mosaico del sensore, prima della demosaicizzazione. Un punto bruciato prende la
+media dei vicini degli altri due colori, a cui si aggiunge la differenza che di solito c'è tra il
+suo colore e i loro. Questa differenza viene misurata una volta sola, su tutta la foto, appena fuori
+dalle zone bruciate: così una parte sviluppata da sola appare identica a come appare nella foto
+intera. Nessun punto diventa mai più scuro di quanto ha registrato il sensore.
 
-Il dettaglio che il sensore non ha mai registrato non può tornare: dove tutti e tre i colori si sono riempiti su una zona ampia, il risultato è un bianco uniforme e plausibile.
+Il dettaglio che il sensore non ha registrato non si può recuperare. Dove si sono bruciati tutti e
+tre i colori su una zona ampia, ottieni un bianco uniforme e credibile.
 
 ## Il suo posto nella pipeline
 

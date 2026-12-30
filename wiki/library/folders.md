@@ -1,76 +1,80 @@
 # Folders and disks
 
-The folders the Library knows, the index it keeps of them, and disks that come and go.
+Telling the Library which folders to look in, what its index is for, and what happens when you
+unplug a disk.
 
 ## Folders
 
-The folders you add to **Folders** are the ones the Library knows, with every folder inside
-them: your photo folder on the internal disk, the external disk you keep your archive on. The
-**Folders** tab shows each one, with a pin after its name, and how many photos it holds.
+The Library knows the folders you add to **Folders**, and every folder inside them. They can be
+anywhere: the photo folder on your internal disk, for example, or the external disk that holds your
+archive. The **Folders** tab lists each one with a pin after its name and its number of photos.
 
-The tab is a **tree**: a chevron before a folder opens it on the folders inside it, each
-with its photos counted (those in the folders below included; no number when there is none).
-The folders with photos come from the index, so on a disk that is not
-connected they can be opened too, greyed. When the grid shows a folder, the folders holding it
-open by themselves and its row is lit; with one of them closed, the row in sight that holds it
-is lit instead. **Only pinned folders**, under the tree, lists the folders you added alone, as
-a short list; it is kept in the settings.
+The tab is a **tree**. Click the chevron before a folder to see the folders inside it, each with its
+number of photos (including the ones further down; there is no number when there are none). This
+information comes from the index, so you can open the folders of a disk that isn't connected too:
+they are just shown in grey. When the grid shows a folder, the tree opens down to it and lights up
+its row. If you close one of the folders above it, the light moves to the closest row you can still
+see. To get a short list with only the folders you added, turn on **Only pinned folders** under the
+tree; Bayerz remembers the choice.
 
-With a row of the tree chosen (click it, or move to it with the arrows), the keys move in the
-tree: `↑` `↓` the row above or below, `Home` `End` the first or last, `→` opens a folder (and
-then goes into it), `←` closes it (or goes to the folder holding it), `Enter` shows it in the
-grid.
+Once you have clicked a row, or reached it with the arrows, you can move through the tree with the
+keyboard: `↑` `↓` go to the row above or below, `Home` `End` to the first or last, `→` opens a
+folder (and then goes into it), `←` closes it (or goes to the folder that holds it), and `Enter`
+shows it in the grid.
 
-- **Adding a folder.** **Add a folder…** at the end of the tab asks for one. You can also go to
-  a folder in the grid (**Open folder…** above the grid shows any folder) and press **Add to
-  Folders**. A folder inside one already added is already part of it.
-- **Removing a folder.** Right click it in the tab, **Remove from Folders**. Its photos leave
-  the index; the files themselves are not touched.
-- **Showing a folder.** Click it (not its chevron): the grid shows its photos.
-- **Making a folder.** Right click the one it goes in, **New folder…**; or, for one inside the
-  folder shown, right click the empty space of the grid or press `Ctrl+Shift+N`.
-- **Renaming a folder.** Right click it, **Rename…** (`F2` on one chosen in the grid). The photos
-  in it that are open in tabs are closed first. One added to Folders stays there, by its new name.
-- **Putting a folder in the trash.** Right click it, **Move to the trash** (`Delete` on one chosen
-  in the grid). When something is in it, Bayerz says what (photos, other files, folders) and asks
-  first; all of it goes, and can be put back from your desktop's trash. A folder is never deleted
-  permanently from here, and one added to Folders has to be removed from Folders first.
+- **Adding a folder.** Use **Add a folder…** at the end of the tab. You can also go to the folder in
+  the grid (**Open folder…**, above the grid, shows any folder) and press **Add to Folders**. There
+  is no need to add a folder that is inside one you already have.
+- **Removing a folder.** Right click it in the tab and choose **Remove from Folders**. Its photos
+  leave the index, but the files are not touched.
+- **Showing a folder.** Click its name, not the chevron, and the grid shows its photos.
+- **Making a folder.** Right click the folder it should go in and choose **New folder…**. To make
+  one inside the folder you are looking at, right click an empty part of the grid or press
+  `Ctrl+Shift+N`.
+- **Renaming a folder.** Right click it and choose **Rename…**, or press `F2` when it is chosen in
+  the grid. If any of its photos are open in tabs, they are closed first. A folder you added to
+  Folders stays there under its new name.
+- **Putting a folder in the trash.** Right click it and choose **Move to the trash**, or press
+  `Delete` when it is chosen in the grid. If it isn't empty, Bayerz tells you what is inside
+  (photos, other files, folders) and asks before moving all of it; you can put it back from your
+  desktop's trash. You can't delete a folder permanently from here, and one you added to Folders has
+  to be removed from Folders first.
 
-A folder with photos waiting to be exported is neither renamed nor put in the trash until they
-are done.
+While a folder has photos waiting to be exported, it can't be renamed or put in the trash.
 
-From the command line, `bayerz darkroom --place FOLDER` adds a folder to Folders and opens
-the Library on it.
+From the command line, `bayerz darkroom --place FOLDER` adds a folder to Folders and opens the
+Library there.
 
 ## The index
 
-When a folder is added to Folders, and each time Bayerz starts, the Library reads what each photo
-says about itself: when it was taken, the camera and lens, ISO, focal length, aperture and
-shutter, and the camera's modes (High Res, Live ND, HDR, focus stacking, brackets and bursts).
-It is read in the background by the same sandboxed helper that opens photos, a few dozen at a
-time: the window keeps answering, and the folder's row says "Reading 120 of 500" meanwhile.
+When you add a folder, and every time Bayerz starts, the Library reads the information in each
+photo: when it was taken, with which camera and lens, the ISO, focal length, aperture and shutter
+speed, and the camera's special modes (High Res, Live ND, HDR, focus stacking, brackets and bursts).
+The same sandboxed helper that opens photos does this in the background, a few dozen files at a
+time. You can keep working meanwhile, and the folder's row tells you how far it is ("Reading 120 of
+500").
 
-It also reads each photo's [sidecar](../file-formats/sidecar.md): its rating and whether it
-holds an edit, so the [filters](filters.md) know them without opening anything. Only new and
-changed files are read again (a file whose size and date are the same is not opened); a photo
-whose sidecar alone changed has only its sidecar read again. While Bayerz is open, your Folders are **watched**: a photo copied in, deleted
-or renamed is noticed at once.
+It also reads each photo's [sidecar](../file-formats/sidecar.md) for its rating and to know whether
+it has been edited, so the [filters](filters.md) can use both without opening anything. After the
+first time only new and changed files are read again. A file with the same size and date isn't
+opened, and if only the sidecar changed, only the sidecar is read. While Bayerz is open it also
+**watches** your Folders, so it notices at once when a photo is copied in, deleted or renamed.
 
-Each folder in the list shows how many photos it holds, in it and below.
+The number beside each folder counts the photos in it and in the folders below.
 
-The index is one file, `~/.local/share/bayerz/index.bzx` (or under `$XDG_DATA_HOME`). It can
-be deleted at any time: the Library builds it again on the next start. A damaged index is set
-aside the same way.
+The index is a single file, `~/.local/share/bayerz/index.bzx` (or under `$XDG_DATA_HOME`). You can
+delete it whenever you like, and the Library builds it again the next time it starts. It does the
+same if it finds the index damaged.
 
 ## Disks that come and go
 
-A folder of Folders on an external disk is known by the **disk itself** (its filesystem's identifier), not
-by the folder it is mounted on. When the disk is unplugged, the folder stays in the tab,
-greyed, marked **Not connected**, and its folders and photos are still listed from the index.
-Plug the disk in again, even somewhere else, and the folder is found there.
+Bayerz recognises an external disk by the **disk itself** (its filesystem's identifier), not by the
+folder it is mounted on. When you unplug it, its folders stay in the tab in grey, marked **Not
+connected**, and you can still browse the folders and photos listed in the index. Plug the disk in
+again, even in a different place, and Bayerz finds them there.
 
 ## Moved files
 
-Each photo also has a **fingerprint**: its size, when it was taken, the camera's serial number
-and its first bytes. A photo moved to another folder of your Folders is recognised as the same
-photo. This is how a gallery finds a photo you moved.
+Each photo has a **fingerprint** made of its size, the time it was taken, the camera's serial number
+and its first bytes. If you move a photo to another of your Folders, Bayerz recognises it, which is
+how a gallery keeps track of photos that have moved.

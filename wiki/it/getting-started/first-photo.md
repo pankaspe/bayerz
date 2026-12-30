@@ -1,6 +1,6 @@
 # La tua prima foto
 
-Da un file RAW a un JPEG finito, nella camera oscura o dalla riga di comando.
+Da un file RAW a un JPEG finito, prima nella camera oscura e poi dalla riga di comando.
 
 ## Nella camera oscura
 
@@ -8,22 +8,25 @@ Da un file RAW a un JPEG finito, nella camera oscura o dalla riga di comando.
 bayerz darkroom photo.ORF
 ```
 
-La foto si apre in una scheda sua, sviluppata sulla scheda grafica. A destra c'è la barra dei
-moduli, dall'alto in basso nell'ordine in cui la foto li attraversa.
+La foto si apre in una nuova scheda, già sviluppata sulla scheda grafica. La barra a destra elenca i
+moduli dall'alto in basso, nell'ordine in cui lavorano sull'immagine. Per un primo giro:
 
-1. **Bilanciamento del bianco.** Scegli una luce dall'elenco (Luce diurna, Nuvoloso, Ombra…),
-   oppure premi **Preleva una zona neutra** e trascina su qualcosa che dovrebbe essere grigio.
-2. **Esposizione.** Trascina il cursore, o vacci sopra e gira la rotella (con Maiusc a passi fini).
-3. **AgX.** Contrasto e saturazione sull'immagine finita.
-4. **Prima e dopo.** Tieni premuto `\` per vedere la foto senza modifiche, o premi `Y` per dividere
-   la vista in due (ancora: divisa in orizzontale, poi due foto affiancate).
+1. **Bilanciamento del bianco.** Scegli una luce dall'elenco (Luce diurna, Nuvoloso, Ombra…), oppure
+   premi **Preleva una zona neutra** e trascina su qualcosa che dovrebbe essere grigio.
+2. **Esposizione.** Trascina il cursore, oppure puntalo e gira la rotella (con Maiusc per i passi
+   fini).
+3. **AgX.** Regola il contrasto e la saturazione dell'immagine finita.
+4. **Prima e dopo.** Tieni premuto `\` per rivedere la foto senza modifiche, oppure premi `Y` per
+   dividere la vista. Premilo ancora per dividerla in orizzontale e un'altra volta per avere due
+   foto affiancate.
 5. **Clipping.** `J` segna le alte luci bruciate, `Maiusc+J` le ombre chiuse.
 
-Ogni modifica viene salvata in `photo.ORF.bz` mentre la fai: chiudi la finestra quando vuoi.
-`Ctrl+Z` annulla, e la scheda Cronologia elenca ogni modifica a parole.
+Le modifiche vengono salvate in `photo.ORF.bz` mentre lavori, quindi puoi chiudere la finestra
+quando vuoi. Con `Ctrl+Z` annulli l'ultima, e nella scheda Cronologia le trovi descritte tutte.
 
-Per esportare premi `Ctrl+E` e scegli un preset, una dimensione e una cartella: vedi
-[Esportare una foto](../darkroom/export.md). La riga di comando fa lo stesso:
+Quando la foto ti convince, premi `Ctrl+E` e scegli un preset, una dimensione e una cartella: le
+opzioni sono spiegate in [Esportare una foto](../darkroom/export.md). Si può fare anche dalla riga
+di comando:
 
 ```console
 bayerz render photo.ORF -o photo.jpg
@@ -35,14 +38,14 @@ bayerz render photo.ORF -o photo.jpg
 bayerz info photo.ORF
 ```
 
-Fotocamera, obiettivo, esposizione, bilanciamento del bianco dello scatto, orientamento: quello che
-il file dice di sé.
+Mostra le informazioni contenute nel file: fotocamera, obiettivo, esposizione, bilanciamento del
+bianco allo scatto, orientamento.
 
 ```console
 bayerz preview photo.ORF -o look.jpg
 ```
 
-Un'immagine di 1568 pixel sul lato lungo, in circa un terzo di secondo.
+Crea un'immagine di 1568 pixel sul lato lungo, in circa un terzo di secondo.
 
 ```console
 bayerz edit photo.ORF set exposure.ev=0.5
@@ -50,27 +53,27 @@ exposure.ev = 0.5
 photo.ORF.bz (default): saved; 1 to undo, 0 to redo
 ```
 
-Mezzo stop più chiara. La modifica non è nel file RAW: è nel file delle modifiche, che ogni comando
-che sviluppa la foto legge, camera oscura compresa. Sulla riga di comando i numeri si scrivono con
-il punto, e i messaggi sono in inglese.
+Ora la foto è più chiara di mezzo stop. Il RAW non è cambiato: il nuovo valore è nel file delle
+modifiche, che viene letto dalla camera oscura e da tutti i comandi che sviluppano la foto. Sulla
+riga di comando i decimali si scrivono con il punto, e i messaggi sono in inglese.
 
 ```console
 bayerz edit photo.ORF mask exposure:sky add luminance 60 70 100 100 intersect hue 200 220 270 290 feather 20
 bayerz edit photo.ORF set exposure:sky.ev=-0.7
 ```
 
-Una seconda esposizione, chiamata `sky`, che agisce solo dove la foto è chiara e blu.
-I dettagli sono in [Maschere](../editing/masks.md).
+Queste due righe aggiungono una seconda esposizione, chiamata `sky`, che agisce solo dove la foto è
+chiara e blu. Come funziona è spiegato in [Maschere](../editing/masks.md).
 
 > [!WARNING]
-> La maschera da sola non cambia niente: una nuova istanza parte dai suoi valori di base (qui 0 EV),
-> e Bayerz lo dice. È il secondo comando a darle il suo valore.
+> La maschera da sola non cambia nulla, perché una nuova istanza parte dai valori predefiniti (qui 0
+> EV), e Bayerz te lo segnala. È il secondo comando a darle un valore.
 
 ```console
 bayerz render photo.ORF -o photo.jpg
 ```
 
 > [!TIP]
-> Hai cambiato idea? `bayerz edit photo.ORF undo` toglie l'ultima modifica, `bayerz get
-> photo.ORF` mostra a che punto sei, e `bayerz compare photo.ORF -o diff.png` mostra che cosa hanno
-> cambiato le modifiche, e dove.
+> Se cambi idea, `bayerz edit photo.ORF undo` annulla l'ultima modifica. Con `bayerz get photo.ORF`
+> vedi a che punto sei, e con `bayerz compare photo.ORF -o diff.png` cosa hanno cambiato le tue
+> modifiche, e dove.

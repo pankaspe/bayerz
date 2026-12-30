@@ -1,12 +1,18 @@
 # modules
 
-List the processing modules and their parameters.
+List the modules and their parameters.
 
 ```console
 bayerz modules [--schema]
 ```
 
-The modules in the order the pipeline runs them: name, section, whether it can repeat, whether it takes a mask, and how it is there: *always on* (the base of every picture), *first always* (the first instance is the picture's own, with no switch and no mask; further ones switch), *on, switch* (it runs until switched off).
+The modules are listed in the order in which they run. For each one you see its name, its section,
+whether it can be repeated, whether it can have a mask, and one of these three states:
+
+- *always on*: every picture needs it;
+- *first always*: the first instance belongs to the photo and has no switch and no mask, while the
+  ones you add can be switched off;
+- *on, switch*: it runs until you switch it off.
 
 ```console
 highlights          base           once       no masks on, switch   Gives clipped highlights a likely colour instead of a pink cast

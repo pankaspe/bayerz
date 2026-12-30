@@ -1,47 +1,60 @@
 # Contrasto locale
 
-Fa emergere texture e profondità senza cambiare il contrasto generale della foto: il dettaglio della luce cresce (o si ammorbidisce) a tre dimensioni, mentre i grandi salti di luce, i bordi, restano come sono, quindi niente aloni.
+Fa risaltare texture e profondità senza cambiare il contrasto generale della foto e senza creare
+aloni. Puoi accentuare o ammorbidire il dettaglio a tre dimensioni diverse.
 
 **Nella camera oscura:** una regolazione (Dettaglio) · **Chiave** `local_contrast` · ripetibile · si aggiunge con «+ Aggiungi una regolazione con maschera»
 
-## Che cosa fa
+## Cosa fa
 
-Il contrasto è quanto sono distanti il chiaro e lo scuro. Il contrasto generale (quello di AgX) allontana la luce di tutta la foto in una volta. Il contrasto locale lo fa solo entro piccole zone: la grana di un sasso rispetto al sasso intorno, una cresta
-rispetto al suo versante, le pieghe delle nuvole. Le parti più scure e più chiare della foto restano dov'erano.
+Il contrasto è la distanza tra il chiaro e lo scuro. Quello generale, che si regola in AgX, la
+cambia su tutta la foto. Il contrasto locale la cambia solo all'interno di piccole zone, come la
+grana di un sasso, una cresta sul suo versante o le pieghe di una nuvola, e lascia dov'erano le
+parti più scure e più chiare della foto.
 
-Lavora su tre dimensioni del dettaglio, ognuna con il suo cursore:
+C'è un cursore per ognuna delle tre dimensioni del dettaglio:
 
-- **Fine · texture**: il dettaglio più fine, largo qualche pixel nella foto intera: la grana della roccia, la corteccia, i tessuti, l'erba.
-- **Medio**: decine di pixel: le forme dentro il soggetto, i pannelli di un muro, le pieghe di una nuvola.
-- **Grossolano · chiarezza**: centinaia di pixel: grandi zone di luce rispetto a ciò che le circonda, ciò che dà profondità a un paesaggio.
+- **Fine · texture** è il dettaglio più minuto, largo qualche pixel nella foto intera: la grana
+  della roccia, la corteccia, i tessuti, l'erba.
+- **Medio** riguarda decine di pixel: le forme all'interno del soggetto, i pannelli di un muro, le
+  pieghe di una nuvola.
+- **Grossolano · chiarezza** riguarda centinaia di pixel: le grandi zone di luce rispetto a quello
+  che le circonda, che danno profondità a un paesaggio.
 
-Verso destra, il dettaglio di quella dimensione cresce (+100 % il doppio più forte); verso sinistra si ammorbidisce (−100 % spianato, come per la pelle). I salti di luce più grandi della **Soglia dei bordi** sono bordi: restano come sono, così il cielo
+Sposta un cursore a destra per accentuare il dettaglio di quella dimensione (a +100 % è il doppio),
+o a sinistra per ammorbidirlo (a −100 % viene spianato, utile per la pelle). I salti di luce più
+grandi della **Soglia dei bordi** vengono considerati bordi e non vengono toccati, così il cielo
 accanto a un tetto non prende un contorno chiaro o scuro.
 
 ## Quando usarlo
 
-- **Paesaggi**: profondità in montagne e nuvole (Grossolano), texture in roccia ed erba (Fine).
-- **Architettura**: linee e superfici precise (Medio), con una soglia dei bordi più bassa.
-- **Ritratti**: pelle ammorbidita con Fine verso sinistra, attraverso una maschera sul viso, senza toccare occhi e capelli.
-- **Foschia e luce piatta**: Grossolano fa ritrovare la forma del paesaggio.
+- **Paesaggi**: più profondità in montagne e nuvole con Grossolano, più texture in roccia ed erba
+  con Fine.
+- **Architettura**: linee e superfici ben definite con Medio, e una soglia dei bordi più bassa.
+- **Ritratti**: pelle più morbida con Fine verso sinistra, usando una maschera sul viso che lasci
+  fuori occhi e capelli.
+- **Foschia e luce piatta**: Grossolano restituisce le forme del paesaggio.
 
 ## Controlli
 
-| Controllo | Intervallo | Predefinito | Che cosa fa |
+| Controllo | Intervallo | Predefinito | Cosa fa |
 | --- | --- | --- | --- |
-| Fine · texture (`fine`) | da −100 a 100 % | 25 % | Dettaglio di qualche pixel: da −100 spianato a +100 il doppio più forte. |
-| Medio (`medium`) | da −100 a 100 % | 35 % | Dettaglio di decine di pixel: le forme dentro il soggetto. |
-| Grossolano · chiarezza (`coarse`) | da −100 a 100 % | 20 % | Dettaglio di centinaia di pixel: grandi zone rispetto a ciò che le circonda, la profondità. |
-| Ombre (`shadows`) | da 0 a 100 % | 100 % | Quanto agisce nelle ombre: abbassalo per lasciare stare il loro rumore. |
-| Alte luci (`highlights`) | da 0 a 100 % | 70 % | Quanto agisce nelle alte luci: abbassalo per tenere morbide nuvole e pelle. |
-| Soglia dei bordi (`threshold`), avanzato | da 0,5 a 4 EV | 1,5 EV | I salti di luce più grandi di così sono bordi, e restano come sono: più bassa per non avere nessun alone, più alta per più profondità. |
+| Fine · texture (`fine`) | da −100 a 100 % | 25 % | Il dettaglio di qualche pixel: a −100 è spianato, a +100 è il doppio. |
+| Medio (`medium`) | da −100 a 100 % | 35 % | Il dettaglio di decine di pixel: le forme all'interno del soggetto. |
+| Grossolano · chiarezza (`coarse`) | da −100 a 100 % | 20 % | Il dettaglio di centinaia di pixel: le grandi zone rispetto a quello che le circonda, cioè la profondità. |
+| Ombre (`shadows`) | da 0 a 100 % | 100 % | Quanto agisce nelle ombre. Abbassalo per non accentuarne il rumore. |
+| Alte luci (`highlights`) | da 0 a 100 % | 70 % | Quanto agisce nelle alte luci. Abbassalo per lasciare morbide le nuvole e la pelle. |
+| Soglia dei bordi (`threshold`), avanzato | da 0,5 a 4 EV | 1,5 EV | I salti di luce più grandi di questo valore sono bordi e non vengono toccati. Abbassala per evitare del tutto gli aloni, alzala per più profondità. |
 
-Le dimensioni sono quelle della foto intera: la vista adattata mostra lo stesso dettaglio, alla sua dimensione, della foto al 100 %.
+Le dimensioni si riferiscono alla foto intera, quindi la vista adattata mostra lo stesso dettaglio,
+in proporzione, della foto al 100 %.
 
 ## Stili
 
-Il menu **Stile** in cima al modulo imposta tutti i valori in un colpo: quattro intensità, da Leggero a Drammatico, poi stili per tipi di foto. Un nuovo Contrasto locale parte da **Naturale**. Scegliere uno stile è una sola voce della cronologia, tolta da
-un solo `Ctrl+Z`; appena un cursore si sposta, il menu (e la riga del livello) dice **Personalizzato**.
+Il menu **Stile** in cima al modulo imposta tutti i valori insieme. Contiene quattro intensità, da
+Leggero a Drammatico, seguite da stili per diversi tipi di foto. Un nuovo Contrasto locale parte da
+**Naturale**. Scegliere uno stile è una sola voce della cronologia, quindi basta un `Ctrl+Z` per
+annullare. Quando muovi un cursore, il menu e la riga del livello diventano **Personalizzato**.
 
 | Stile | Fine | Medio | Grossolano | Ombre | Alte luci | Soglia dei bordi |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -57,27 +70,39 @@ un solo `Ctrl+Z`; appena un cursore si sposta, il menu (e la riga del livello) d
 
 ## Con una maschera
 
-**+ Aggiungi una regolazione con maschera** aggiunge un Contrasto locale con la sua maschera: **Tutta la foto** per agire ovunque, un inizio da rifinire per una parte: chiarezza solo sul cielo, pelle morbida su un viso. Aggiungine altri per quantità diverse in
-punti diversi. Vedi [Maschere](../editing/masks.md).
+**+ Aggiungi una regolazione con maschera** aggiunge un Contrasto locale con la sua maschera. Scegli
+**Tutta la foto** per applicarlo ovunque, o un punto di partenza da rifinire se ti interessa solo
+una parte, per esempio più chiarezza nel cielo o una pelle più morbida su un viso. Puoi aggiungerne
+quanti ne servono, con intensità diverse in punti diversi. Vedi [Maschere](../editing/masks.md).
 
 ## Come funziona
 
-Il contrasto locale lavora sulla luminosità di ogni pixel in stop (il logaritmo della sua luce), così un dettaglio nelle ombre e lo stesso dettaglio nelle alte luci contano allo stesso modo. È un **filtro laplaciano locale** (Paris, Hasinoff e Kautz, 2011,
-nella forma veloce di Aubry e altri, 2014):
+Il contrasto locale lavora sulla luminosità di ogni pixel in stop (il logaritmo della sua luce),
+quindi lo stesso dettaglio conta allo stesso modo nelle ombre e nelle alte luci. È un **filtro
+laplaciano locale** (Paris, Hasinoff e Kautz, 2011, nella forma veloce di Aubry e altri, 2014):
 
-1. La luminosità della foto viene scomposta in una **piramide**: il dettaglio di ogni dimensione, dal più fine al più grossolano, ogni livello grande la metà del precedente.
-2. Per un pixel di una certa luminosità, solo le differenze più piccole della soglia dei bordi contano come dettaglio; quelle più grandi sono bordi. Per farlo su tutti i pixel insieme, la foto viene rimappata intorno a una serie di luminosità (distanti un terzo
-   della soglia) e ogni foto rimappata viene scomposta nella sua piramide; ogni pixel prende, livello per livello, ciò che danno le due luminosità più vicine alla sua.
-3. Il dettaglio di ogni livello viene pesato dal cursore della sua dimensione (i tre cursori passano gradualmente da una dimensione all'altra) e da Ombre o Alte luci dove il pixel è scuro o chiaro, poi la piramide viene ricomposta: un cambiamento di luminosità
-   per ogni pixel.
-4. Rosso, verde e blu del pixel vengono scalati allo stesso modo da quel cambiamento, così il suo colore resta lo stesso.
+1. La luminosità della foto viene scomposta in una **piramide**, che contiene il dettaglio di ogni
+   dimensione, dal più fine al più grossolano. Ogni livello è grande la metà del precedente.
+2. Per un pixel di una certa luminosità, le differenze più piccole della soglia dei bordi contano
+   come dettaglio, quelle più grandi come bordi. Per farlo su tutti i pixel insieme, la foto viene
+   rimappata intorno a una serie di luminosità, distanti tra loro un terzo della soglia, e da ogni
+   foto rimappata si ricava una piramide. A ogni livello, ciascun pixel prende poi il valore dalle
+   due luminosità più vicine alla sua.
+3. Il dettaglio di ogni livello viene moltiplicato per il cursore della sua dimensione (i tre
+   sfumano gradualmente l'uno nell'altro), e per Ombre o Alte luci dove il pixel è scuro o chiaro.
+   Ricomponendo la piramide si ottiene la variazione di luminosità di ogni pixel.
+4. Rosso, verde e blu del pixel vengono scalati tutti di quella variazione, quindi il colore resta
+   lo stesso.
 
-La scheda grafica e il processore danno la stessa immagine. Su una foto da 20 megapixel aggiunge circa 90 ms sulla scheda grafica (una RX 6650 XT) e 0,8 s sul processore.
+La scheda grafica e il processore danno la stessa immagine. Su una foto da 20 megapixel il modulo
+aggiunge circa 90 ms sulla scheda grafica (una RX 6650 XT) e 0,8 s sul processore.
 
 ## Il suo posto nella pipeline
 
-Dopo le [esposizioni](exposure.md), prima dell'[Equalizzatore colore](colour-equalizer.md) e del [Color grading](colour-grading.md): le loro ombre, i toni medi e le alte luci sono lette sulla luce che lui lascia. Prima di [AgX](agx.md), sulla luce della scena.
-Vedi [La pipeline](../how-it-works/pipeline.md).
+Dopo le [esposizioni](exposure.md) e prima dell'[Equalizzatore colore](colour-equalizer.md) e del
+[Color grading](colour-grading.md), che quindi vedono ombre, toni medi e alte luci come le lascia
+questo modulo. Lavora sulla luce della scena, prima di [AgX](agx.md). Vedi [La
+pipeline](../how-it-works/pipeline.md).
 
 ## Dalla riga di comando
 

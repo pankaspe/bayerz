@@ -1,12 +1,19 @@
 # get
 
-Show the values of a photo’s edit.
+Print the values of a photo’s edit.
 
 ```console
 bayerz get FILE [KEY...] [--variant NAME]
 ```
 
-Prints every parameter of the edit, defaults included, one `key = value` line each in pipeline order: what `bayerz edit FILE set` takes back. What runs without the edit naming it shows too: the highlights, the picture's own white balance and exposure (the camera's, read from the RAW while the edit leaves it alone), capture sharpening and AgX. A white balance following a preset leaves out its temperature and tint (the preset's light is its own). Masks are `mask INSTANCE = …` and `named-mask NAME = …` lines, in the words `edit` takes.
+`get` prints every parameter of the edit, defaults included, as one `key = value` line each, in
+pipeline order. You can give these lines back to `bayerz edit FILE set`.
+
+You also see the modules that run even if the edit doesn't mention them: the highlights, the photo's
+own white balance and exposure (with the camera's values, read from the RAW, until you change them),
+capture sharpening and AgX. When white balance follows a preset, its temperature and tint are not
+listed, because the preset sets its own light. Masks are printed as `mask INSTANCE = …` and
+`named-mask NAME = …`, in the words that `edit` accepts.
 
 ```console
 bayerz get photo.ORF
@@ -24,4 +31,5 @@ agx.white = 6.5
 …
 ```
 
-A KEY narrows it: a parameter (`exposure:sky.ev`), an instance (`exposure:sky`) or a named mask (`named-mask:sky`). With `--json`, values come typed.
+Add a KEY to see only a parameter (`exposure:sky.ev`), an instance (`exposure:sky`) or a named mask
+(`named-mask:sky`). With `--json`, each value has its own type.

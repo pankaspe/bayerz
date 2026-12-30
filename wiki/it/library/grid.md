@@ -1,128 +1,140 @@
 # La griglia
 
-Come vengono mostrate, selezionate e trascinate le foto.
+Come sono disposte le foto, e come si selezionano e si trascinano.
 
-La Libreria ha lo stesso aspetto della camera oscura: le foto stanno sullo stesso **grigio 18 %** (o sullo
-sfondo scelto nelle [Impostazioni](../darkroom/settings.md)), con i nomi chiari e centrati sotto, e la barra
-più in basso è quella della camera oscura. Sopra la griglia, una riga dice che cosa è mostrato: **Tutte le
-foto** e quante uscite, oppure la cartella come percorso fatto di link: **↑ Su** va alla cartella superiore
-(`Backspace`), poi ogni cartella del percorso, da quella di Cartelle che la contiene, è a un clic di distanza;
-l'ultima, quella mostrata, è in grassetto. Poi una **(i)** il cui suggerimento spiega clic e tasti, **Apri
-cartella…** per mostrare una cartella qualsiasi, **Aggiungi a Cartelle** per una che non c'è ancora, il
-[campo di ricerca](filters.md) (`Ctrl+F`), **Filtri**, che mostra o nasconde la barra dei filtri, e **Barra
-laterale**: questi due hanno un segno di spunta mentre sono attivi. In una finestra stretta i pulsanti tengono
-solo le icone. Le singole foto si aprono con `Ctrl+O` o **Apri foto…** nel menu a ingranaggio.
+La Libreria assomiglia alla camera oscura. Le foto sono appoggiate sullo stesso **grigio 18 %** (o
+sullo sfondo che hai scelto nelle [Impostazioni](../darkroom/settings.md)), con il nome centrato
+sotto, e anche la barra in basso è quella della camera oscura.
 
-La cartella mostrata elenca prima le sue cartelle, poi le sue foto. Un doppio clic su una foto (o `Invio`) la
-apre in una scheda, o mostra la sua scheda se è già aperta; un doppio clic su una cartella ci entra, **↑** torna
-indietro. Nella camera oscura, la [striscia delle foto](../darkroom/window.md#the-filmstrip) e `←` `→` scorrono
-le foto della Libreria come sono mostrate qui; la scheda della Libreria (o `Ctrl+1`) ci torna lasciando aperta
-la foto.
+La riga sopra la griglia ti dice cosa stai guardando. Per **Tutte le foto** indica il numero delle
+uscite; per una cartella mostra il percorso, da quella che hai in Cartelle fino a quella aperta, che
+è in grassetto. Ogni cartella del percorso è un collegamento, e **↑ Su** (o `Backspace`) porta a
+quella superiore. Sulla stessa riga trovi:
+
+- una **(i)**, con un suggerimento che spiega clic e tasti;
+- **Apri cartella…**, per mostrare una cartella qualsiasi, e **Aggiungi a Cartelle**, se quella
+  cartella non è ancora tra le tue;
+- il [campo di ricerca](filters.md) (`Ctrl+F`);
+- **Filtri** e **Barra laterale**, che mostrano o nascondono la barra dei filtri e quella laterale,
+  e hanno un segno di spunta quando sono attivi.
+
+In una finestra stretta dei pulsanti restano solo le icone. Per aprire singole foto usa `Ctrl+O` o
+**Apri foto…** nel menu a ingranaggio.
+
+Una cartella mostra prima le cartelle che contiene, poi le foto. Con un doppio clic su una foto (o
+con `Invio`) la apri in una scheda, o passi alla sua scheda se è già aperta; con un doppio clic su
+una cartella ci entri, e con **↑** torni indietro. Nella camera oscura la [striscia delle
+foto](../darkroom/window.md#the-filmstrip) e `←` `→` scorrono le stesse foto, nello stesso ordine
+che vedi qui. La scheda della Libreria (o `Ctrl+1`) ti riporta alla griglia e lascia aperta la foto.
 
 ## Tre disposizioni
 
-I primi tre pulsanti della barra dispongono le foto in tre modi; la scelta viene ricordata:
+I primi tre pulsanti della barra scelgono la disposizione, che Bayerz ricorda:
 
 | Pulsante | Disposizione |
 |---|---|
-| Quattro quadrati | **Griglia**: ogni foto in una cella della stessa misura, adattata al suo interno. |
-| Due righe di riquadri | **Righe** (la scelta iniziale): ogni foto nella sua forma, una accanto all'altra in righe della stessa altezza, ognuna larga quanto la finestra. Le verticali occupano meno spazio, le panoramiche di più; niente viene ritagliato. |
-| Due colonne di riquadri | **Colonne**: ogni foto nella sua forma, in colonne della stessa larghezza; ogni foto va nella colonna più corta. |
+| Quattro quadrati | **Griglia**: ogni foto sta intera in una cella, e le celle sono tutte uguali. |
+| Due righe di riquadri | **Righe** (quella predefinita): ogni foto mantiene la sua forma, affiancata alle altre in righe della stessa altezza, larghe quanto la finestra. Le verticali occupano meno spazio, le panoramiche di più, e nulla viene ritagliato. |
+| Due colonne di riquadri | **Colonne**: ogni foto mantiene la sua forma, in colonne della stessa larghezza, e va a finire nella colonna più corta. |
 
-Nelle righe e nelle colonne le foto restano nell'ordine in cui sono state scattate, quindi i tasti e gli
-intervalli con **Maiusc** lo seguono: `←` e `→` vanno alla foto prima e a quella dopo, `↑` e `↓` alla foto
-sopra o sotto (nelle righe la più vicina in orizzontale, nelle colonne quella della stessa colonna). La forma
-di una foto arriva con la sua miniatura; finché non è nota, prende quella che hanno quasi tutte le altre.
+Nelle righe e nelle colonne le foto restano nell'ordine in cui le hai scattate, e lo seguono anche i
+tasti e gli intervalli con **Maiusc**. `←` e `→` passano alla foto precedente e alla successiva, `↑`
+e `↓` a quella sopra o sotto (nelle righe la più vicina in orizzontale, nelle colonne quella della
+stessa colonna). Bayerz conosce la forma di una foto quando ne ha la miniatura; prima di allora le
+dà quella più comune tra le altre.
 
 Il quarto pulsante mostra o nasconde i **nomi** sotto le foto.
 
 ## La barra
 
-A sinistra: le disposizioni, i nomi, quante foto e cartelle ci sono e quante sono selezionate. Al centro: la
-foto sotto il puntatore (o quella scelta) con i suoi dati di scatto, come li conosce l'indice: `_7230018.ORF ·
-OM-1 · M.12-100mm F4.0 · 35 mm · f/8 · 1/800 s · ISO 200`. A destra: una copia o uno spostamento in corso, a che
-punto sono le miniature (una barra; il suo suggerimento dice «Preparo le anteprime, 120 di 500») e la
-**dimensione delle miniature**.
+A sinistra trovi le disposizioni, i nomi, il numero di foto e cartelle e quante ne hai selezionate.
+Al centro ci sono i dati di scatto della foto sotto il puntatore (o di quella scelta), presi
+dall'indice: `_7230018.ORF · OM-1 · M.12-100mm F4.0 · 35 mm · f/8 · 1/800 s · ISO 200`. A destra
+vedi la copia o lo spostamento in corso, a che punto sono le miniature (una barra, con il
+suggerimento «Preparo le anteprime, 120 di 500») e la **dimensione delle miniature**.
 
-Per data, l'uscita in cima tiene visibile la sua **intestazione** mentre la scorri, finché quella dopo non la
-spinge via.
+Quando scorri le foto per data, l'**intestazione** dell'uscita corrente resta in cima finché non
+arriva la successiva.
 
-Le miniature sono **immagini di Bayerz**: ogni foto viene sviluppata in piccolo con le sue modifiche, o con il
-punto di partenza neutro quando non ne ha, così la griglia mostra ciò che mostrerà la camera oscura. Vengono
-fatte in secondo piano, prima quelle delle foto sullo schermo:
+Le miniature sono **sviluppate da Bayerz**. Ogni foto viene sviluppata in piccolo con le tue
+modifiche, o con il punto di partenza neutro se non ne ha, quindi nella griglia vedi quello che
+troverai nella camera oscura. Avviene tutto in secondo piano, a partire dalle foto sullo schermo:
 
-1. Una miniatura già fatta torna subito dalla cache (163 foto in meno di un quinto di secondo).
-2. Altrimenti, entro un secondo o due, al suo posto c'è l'**anteprima della fotocamera** (il JPEG dentro il
-   RAW), riconoscibile da una piccola **fotocamera** nell'angolo.
-3. Poi Bayerz sviluppa in piccolo ogni foto e l'anteprima della fotocamera lascia il posto. Una barra, a destra
-   nella barra sotto la griglia, dice a che punto è (il suo suggerimento: «Preparo le anteprime, 120 di 500»).
-   Sul computer di riferimento una foto da 20 megapixel della OM-1 richiede circa un nono di secondo: 500 foto
+1. Se la miniatura era già stata fatta, arriva subito dalla cache (163 foto in meno di un quinto di
+   secondo).
+2. Altrimenti, entro un secondo o due, vedi l'**anteprima della fotocamera** (il JPEG contenuto nel
+   RAW), con una piccola **fotocamera** nell'angolo.
+3. Poi Bayerz sviluppa la foto e sostituisce l'anteprima. La barra a destra, sotto la griglia,
+   mostra a che punto è (il suggerimento dice «Preparo le anteprime, 120 di 500»). Sul computer di
+   riferimento una foto da 20 megapixel della OM-1 richiede circa un nono di secondo, cioè 500 foto
    in un minuto.
 
-Mentre la camera oscura lavora su una foto la Libreria aspetta, così la camera oscura non rallenta mai per
-colpa sua.
+Mentre la camera oscura lavora su una foto la Libreria aspetta, così non la rallenta mai.
 
-I segni su una miniatura sono forme, mai solo un colore, e ognuno è spiegato dal suo suggerimento:
+I segni sulle miniature sono forme e non si affidano mai al solo colore; ognuno ha un suggerimento
+che lo spiega:
 
-| Segno | Significa |
+| Segno | Significato |
 |---|---|
-| Due cursori, in alto a destra | La foto ha delle modifiche (un file delle modifiche). |
-| Una fotocamera, in alto a sinistra | L'anteprima della fotocamera, finché non è pronta quella di Bayerz. |
+| Due cursori, in alto a destra | La foto è stata modificata (ha un file delle modifiche). |
+| Una fotocamera, in alto a sinistra | È l'anteprima della fotocamera, in attesa di quella di Bayerz. |
 | Un riquadro barrato | Bayerz non riesce a leggere questo file. |
-| Attenuata | Il suo disco non è collegato: si vede la miniatura fatta in precedenza. |
-| Stelle su un'etichetta scura, in basso a sinistra | La sua [valutazione](ratings.md#rating-photos): da 1 a 5 stelle, nel colore d'accento. |
-| Un cerchio barrato, in basso a destra, e attenuata | Scartata. |
+| Foto attenuata | Il suo disco non è collegato: vedi la miniatura fatta in precedenza. |
+| Stelle su un'etichetta scura, in basso a sinistra | La sua [valutazione](ratings.md#rating-photos), da 1 a 5 stelle, nel colore d'accento. |
+| Un cerchio barrato, in basso a destra, e foto attenuata | Scartata. |
 | Altre carte dietro, un numero in alto a destra | Una [serie](ratings.md#series) chiusa in una sola foto. |
 | `1/5`, in alto a sinistra, sotto una linea arancione | Uno scatto di una [serie](ratings.md#series) aperta. |
 
-Quando modifichi una foto e torni alla Libreria, la sua miniatura viene rifatta con le nuove modifiche.
+Se modifichi una foto e torni alla Libreria, la sua miniatura viene rifatta con le nuove modifiche.
 
 ## La cache
 
-Le miniature sono in `~/.cache/bayerz/thumbs` (o sotto `$XDG_CACHE_HOME`), un file per foto, circa un terzo di
-megabyte l'uno. Si ritrovano grazie alla dimensione della foto e ai suoi primi byte, quindi una foto spostata
-in un'altra cartella tiene la sua miniatura, e così le foto di un disco scollegato. La cartella si può
-eliminare in qualunque momento: le miniature vengono rifatte quando servono.
+Le miniature si trovano in `~/.cache/bayerz/thumbs` (o sotto `$XDG_CACHE_HOME`), in un file per
+foto, di circa un terzo di megabyte. Bayerz le riconosce dalla dimensione della foto e dai suoi
+primi byte, quindi una foto conserva la sua miniatura anche se la sposti in un'altra cartella o ne
+scolleghi il disco. Puoi eliminare la cartella quando vuoi, perché le miniature vengono rifatte
+all'occorrenza.
 
 ## Solo le anteprime della fotocamera
 
-**Impostazioni → Miniature della Libreria → Anteprime della fotocamera** mostra i JPEG della fotocamera e non
-sviluppa niente: più rapido su un computer lento, ma mostrano lo stile della fotocamera, non le tue modifiche.
-La scelta iniziale sono le miniature di Bayerz.
+Se il tuo computer è lento, scegli **Impostazioni → Miniature della Libreria → Anteprime della
+fotocamera**. La Libreria mostrerà i JPEG della fotocamera senza sviluppare nulla: è più rapido, ma
+vedrai lo stile della fotocamera e non le tue modifiche. Se non cambi questa opzione, vedi le
+miniature di Bayerz.
 
 ## La dimensione delle miniature
 
-Il cursore **Dimensione miniature**, a destra nella barra, le rende più grandi o più piccole (da 96 a 320 pixel
-di larghezza nella griglia; nelle righe e nelle colonne seguono l'altezza delle prime e la larghezza delle
-seconde), e quindi cambia quante ne stanno in una riga; lo stesso fanno `Ctrl+=` e `Ctrl+-`, `Ctrl` con la
-rotella del mouse e un pizzico sul touchpad (la foto sotto il puntatore resta lì). La dimensione viene
-ricordata.
+Il cursore **Dimensione miniature**, a destra nella barra, regola quanto sono grandi le miniature e
+quindi quante ne stanno in una riga. Nella griglia vanno da 96 a 320 pixel di larghezza; nelle altre
+due disposizioni il cursore regola l'altezza delle righe o la larghezza delle colonne. Puoi usare
+anche `Ctrl+=` e `Ctrl+-`, `Ctrl` con la rotella del mouse o un pizzico sul touchpad: la foto sotto
+il puntatore resta al suo posto. Bayerz ricorda la dimensione scelta.
 
 ## Selezionare le foto
 
-La griglia seleziona come un gestore file:
+Si seleziona come in un gestore file:
 
-- **Un clic** seleziona una foto o una cartella; **Ctrl+clic** ne aggiunge una, o la toglie; **Maiusc+clic**
-  le seleziona tutte dall'ultima cliccata a questa (**Ctrl+Maiusc+clic** aggiunge quell'intervallo a ciò che è
-  già selezionato).
-- **Un rettangolo**: premi sullo spazio vuoto tra le miniature o dopo di esse e trascina; ciò che tocca viene
-  selezionato. Tieni premuto `Ctrl` o `Maiusc` all'inizio per aggiungere alla selezione. Se trascini oltre il
-  bordo alto o basso, la griglia scorre.
-- Un clic nello spazio vuoto, o `Esc`, non seleziona niente.
-- `Ctrl+A` seleziona tutto nella cartella.
+- Con un **clic** selezioni una foto o una cartella, con **Ctrl+clic** ne aggiungi una o la togli,
+  con **Maiusc+clic** selezioni tutto dall'ultima cliccata a questa (con **Ctrl+Maiusc+clic**
+  aggiungi l'intervallo alla selezione).
+- **Trascinando un rettangolo** da un punto vuoto, tra le miniature o dopo di esse, selezioni tutto
+  quello che tocca. Tieni premuto `Ctrl` o `Maiusc` quando cominci, se vuoi aggiungere alla
+  selezione. Se superi il bordo in alto o in basso, la griglia scorre.
+- Con un clic in un punto vuoto, o con `Esc`, annulli la selezione.
+- Con `Ctrl+A` selezioni tutto il contenuto della cartella.
 
-La barra sotto la griglia dice quante sono selezionate. **`Invio` apre tutte le foto selezionate**, ognuna nella
-sua scheda (le cartelle tra loro vengono saltate).
+La barra sotto la griglia dice quante foto sono selezionate. **`Invio` apre tutte le foto
+selezionate**, ognuna nella sua scheda, e salta le eventuali cartelle.
 
 ## Trascinare le foto
 
-Premi su una foto e trascinala: con lei vanno tutte le altre selezionate, e un'etichetta accanto al puntatore
-dice quante sono e che cosa succede se le lasci lì.
+Premi su una foto e trascinala. Si spostano con lei anche le altre foto selezionate, e un'etichetta
+accanto al puntatore ti dice quante sono e cosa succede se le lasci in quel punto.
 
-- **Su una cartella**, una riga della scheda **Cartelle** o una cartella nella griglia: vengono **spostate** lì,
-  o **copiate** tenendo premuto `Ctrl`. È come [Sposta in una cartella…](files.md): le loro modifiche le
-  seguono, e niente viene sovrascritto.
-- **Su una galleria**, o su **Segnate**: ci vengono messe; i file restano dove sono.
-- Fermati su una cartella chiusa e si apre; fermati sulla scheda **Cartelle** o **Gallerie** e si mostra. Sul
-  bordo alto o basso l'elenco scorre.
-- `Esc` rinuncia, e così lasciarle in qualunque altro punto.
+- **Su una cartella**, nella scheda **Cartelle** o nella griglia, le foto vengono **spostate**,
+  oppure **copiate** se tieni premuto `Ctrl`. È come usare [Sposta in una cartella…](files.md): le
+  modifiche le seguono e nulla viene sovrascritto.
+- **Su una galleria**, o su **Segnate**, le foto vengono aggiunte lì, e i file restano dove sono.
+- Se ti fermi su una cartella chiusa, si apre; se ti fermi sulla scheda **Cartelle** o **Gallerie**,
+  passa in primo piano. Vicino al bordo in alto o in basso l'elenco scorre.
+- Per rinunciare, premi `Esc` o lascia le foto in qualsiasi altro punto.

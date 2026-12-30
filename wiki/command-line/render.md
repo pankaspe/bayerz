@@ -1,12 +1,16 @@
 # render
 
-Develop RAW files to PNG, TIFF, JPEG or WebP: one, or a whole folder.
+Develop RAW files to PNG, TIFF, JPEG or WebP, one at a time or a whole folder.
 
 ```console
 bayerz render FILE... -o OUT [OPTIONS]
 ```
 
-Develops the picture the camera meant (its crop), with the photo’s edit: white balance as shot, demosaic, camera colour to linear Rec. 2020, the edit’s modules, AgX tone mapping to the output colour space (sRGB unless `--profile` names another). Every file says which space it is in: an ICC profile embedded in TIFF, JPEG and WebP, and in PNG for spaces other than sRGB (PNG marks sRGB with its own chunk).
+Bayerz develops the picture with the camera's crop and the photo’s edit. It starts from the white
+balance as shot, goes through the demosaic, converts the camera's colours to linear Rec. 2020, runs
+the edit’s modules and ends with AgX, which fits the tones to the output colour space (sRGB unless
+you choose another with `--profile`). Every file says which space it is in. TIFF, JPEG and WebP
+contain an ICC profile, and so does PNG for spaces other than sRGB (for sRGB it has its own chunk).
 
 | Option | What it does |
 | --- | --- |
@@ -50,7 +54,14 @@ bayerz render photo.ORF -o press.tif --profile ~/PrintShop_Coated.icc
 
 ## Output colour spaces
 
-The tone mapping ends in the space chosen: its colours are encoded straight into it, and only the colours that space cannot hold are clipped. sRGB is what the web and most screens expect: keep it for anything shared. Display P3 suits recent phones, tablets and Macs. Adobe RGB is what many print shops take. ProPhoto and Rec. 2020 are wide spaces for keeping a 16-bit TIFF to edit further; in 8 bits they show steps in smooth skies.
+AgX works directly in the space you choose, so only the colours that space can't hold are clipped.
+Which one to use depends on where the picture is going:
+
+- **sRGB** is what the web and most screens expect. Use it for anything you share.
+- **Display P3** suits recent phones, tablets and Macs.
+- **Adobe RGB** is accepted by many print shops.
+- **ProPhoto** and **Rec. 2020** are wide spaces, for a 16-bit TIFF that you want to edit further.
+  In 8 bits they show steps in smooth skies.
 
 | Name | Space | Curve |
 | --- | --- | --- |
@@ -60,24 +71,42 @@ The tone mapping ends in the space chosen: its colours are encoded straight into
 | `prophoto` | ProPhoto RGB (ROMM) | power 1.8, straight near black |
 | `rec2020` | ITU-R BT.2020 | BT.2020 |
 
-The built-in profiles are Bayerz’s own (ICC version 4, free to use). A profile file may describe an RGB space with three primaries and a curve per channel (version 2 or 4), or be made of lookup tables (lut8, lut16, lutAtoB/BtoA), RGB or CMYK; grey, multi-ink, input and link profiles are refused with the reason.
+The built-in profiles are made by Bayerz (ICC version 4, free to use). A profile file of your own
+can describe an RGB space with three primaries and a curve per channel (version 2 or 4), or be made
+of lookup tables (lut8, lut16, lutAtoB/BtoA), RGB or CMYK. Grey, multi-ink, input and link profiles
+are refused, with the reason.
 
 ### CMYK for print
 
-`--profile cmyk` writes CMYK for a generic coated offset press: Bayerz’s own model, its paper and inks at the aims of ISO 12647-2 for coated paper, at most 300 % of ink, grey replaced by black as a medium GCR does. It is a sensible default when a print shop asks for “CMYK” without a profile; when it gives you its own profile, use that file instead (`--profile shop.icc`): the picture then goes through that profile. Either way:
+`--profile cmyk` writes CMYK for a generic offset press on coated paper. It uses Bayerz’s own model,
+with paper and inks at the aims of ISO 12647-2 for coated paper, at most 300 % of ink, and grey
+replaced by black as a medium GCR does. It is a sensible choice when a print shop asks for “CMYK”
+without giving you a profile. If they do give you one, use that file (`--profile shop.icc`) and the
+picture is converted with it. In both cases:
 
-- only TIFF (8 or 16 bits) and JPEG hold CMYK; PNG and WebP are refused;
-- the picture goes through the profile’s **perceptual** table with **black point compensation**: the photo’s deepest black lands on the darkest the press prints, and colours the press cannot print are moved toward the nearest it can, keeping their hue;
-- the profile is embedded (about 0.5 MB for Bayerz’s own), so the print shop and other programs read the file right;
-- the darkroom still shows sRGB: what the print will look like (paper white, lighter blacks) is not previewed yet.
+- only TIFF (8 or 16 bits) and JPEG can hold CMYK, while PNG and WebP are refused;
+- the picture goes through the profile’s **perceptual** table with **black point compensation**. The
+  deepest black of the photo becomes the darkest the press can print, and colours it can't print
+  move to the nearest one it can, keeping their hue;
+- the profile is embedded (about 0.5 MB for Bayerz’s own), so that the print shop and other programs
+  read the file correctly;
+- the darkroom still shows sRGB. You can't yet preview what the print will look like, with the white
+  of the paper and its lighter blacks.
 
-Bayerz’s generic profile is not FOGRA39 and does not claim to match it; it is free to use (CC0).
+Bayerz’s generic profile is not FOGRA39 and doesn't claim to match it. It is free to use (CC0).
 
 ## Metadata
 
-What the RAW says about itself goes into the picture written: camera, serial number, owner (artist and copyright, when the camera has them), lens, date taken, exposure time, aperture, ISO, exposure bias, focal length, program, metering, flash and white balance. The software is written as `Bayerz` and its version, the orientation as upright (the picture is already turned), and the colour space as sRGB or, for any other profile, uncalibrated (the embedded profile says the rest). JPEG carries it in an EXIF segment, PNG in an `eXIf` chunk, WebP in an `EXIF` one, TIFF in its own tags.
+The picture keeps the information from the RAW: camera, serial number, owner (artist and copyright,
+when the camera has them), lens, date taken, exposure time, aperture, ISO, exposure bias, focal
+length, program, metering, flash and white balance. The software is written as `Bayerz` with its
+version, and the orientation as upright, because the picture is already turned. The colour space is
+written as sRGB or, for any other profile, as uncalibrated, and the embedded profile gives the
+details. JPEG stores all this in an EXIF segment, PNG in an `eXIf` chunk, WebP in an `EXIF` one and
+TIFF in its own tags.
 
-Where the photo was taken is left out unless `--gps` is given: a photo shared with its position tells where you were. `--no-metadata` writes nothing of this at all.
+The place where you took the photo is left out unless you add `--gps`, because anyone who receives
+the photo could see where you were. With `--no-metadata` nothing at all is written.
 
 ```console
 bayerz render photo.ORF -o photo.jpg                # camera, lens, date, exposure; no position
@@ -87,13 +116,19 @@ bayerz render photo.ORF -o bare.png --no-metadata   # nothing
 
 ## Many files at once
 
-With several files, or when `-o` is a directory, each picture goes into it under its own name with the format’s extension (JPEG unless `--format` says otherwise), each with its own sidecar. Files are read, developed and written side by side, as many at once as the machine allows: the first line says how many.
+If you give several files, or if `-o` is a directory, each picture is written there under its own
+name with the extension of the format (JPEG unless `--format` says otherwise), and each uses its own
+sidecar. Bayerz works on as many files at once as the computer allows, and the first line tells you
+how many.
 
 ```console
 bayerz render ~/Pictures/trip/*.ORF -o ~/Pictures/trip/jpeg/
 ```
 
-A file that fails does not stop the others. Ctrl-C stops starting new files, keeps the finished ones (each written whole or not at all) and lists the rest; a second Ctrl-C ends at once. The exit code is 1 if any file failed.
+If a file fails, the others continue. Press Ctrl-C to stop: no new files are started, the finished
+ones are kept (always whole), and the rest are listed. Press it again to quit at once. The exit code
+is 1 if any file failed.
 
 > [!NOTE]
-> The graphics card and the processor give the same picture to within one 8-bit step, not the same bytes.
+> The graphics card and the processor give the same picture to within one 8-bit step, so the files
+> may not be identical byte for byte.

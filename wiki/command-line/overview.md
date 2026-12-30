@@ -1,6 +1,6 @@
 # Overview
 
-Options every command takes, machine-readable output, exit codes.
+All the commands, the options they share, JSON output and exit codes.
 
 ```console
 bayerz [OPTIONS] COMMAND [ARGS]
@@ -22,7 +22,7 @@ bayerz [OPTIONS] COMMAND [ARGS]
 | `modules` | List the processing modules and their parameters. |
 | `analyze` | Measure clipping and tones of a picture as developed. |
 | `compare` | Show how an edit changes a picture. |
-| `mcp` | Serve the commands to AI agents. |
+| `mcp` | Let AI agents use the commands. |
 | `update` | Install the latest release (`--check` only looks). |
 | `help [COMMAND]` | Show help for Bayerz or for one command. |
 | `version` | Print the version. |
@@ -37,7 +37,7 @@ bayerz [OPTIONS] COMMAND [ARGS]
 
 ## Exit codes
 
-| Code | What it does |
+| Code | What it means |
 | --- | --- |
 | `0` | Success. |
 | `1` | The operation failed (input/output, out of memory…). |
@@ -46,4 +46,5 @@ bayerz [OPTIONS] COMMAND [ARGS]
 | `4` | Valid input that Bayerz does not handle yet (the message says why). |
 | `70` | A build with safety checks leaked memory: a bug in Bayerz, please report it. |
 
-Files Bayerz writes (pictures, sidecars) are replaced only once the new one is complete: an interrupted command never leaves half a file.
+Bayerz replaces a file (a picture or a sidecar) only when the new one is complete, so an interrupted
+command never leaves half a file.

@@ -1,104 +1,121 @@
 # The window
 
-The darkroom's bars, tabs and menus, and what each part of the window is for.
+A tour of the darkroom: its bars, tabs and menus, and what each part of the window is for.
 
 ```console
 bayerz darkroom photo.ORF other.ORF
 ```
 
-The darkroom is Bayerz's window: the photo in the middle, the module sidebar on the right
-(or the left: [Settings](settings.md#the-settings)), two low bars on top. It draws everything itself, the title bar included, in neutral greys so
-that nothing around the photo tints your judgement of its colour.
+The photo sits in the middle of the window, with the module sidebar on the right (or on the left, if
+you prefer: [Settings](settings.md#the-settings)) and two low bars at the top. Bayerz draws the
+whole window itself, title bar included, in neutral greys, so that nothing around the photo affects
+how you see its colours.
 
 ![The darkroom, in Italian: a grey metal mountain shelter mirrored in a small lake, before and after side by side; on the right the histogram and the module sidebar with a colour grading layer open on its three wheels; under the photo the tools and shooting data, then the filmstrip.](../images/screens/darkroom.webp "The darkroom: before and after side by side, a Colour grading layer open, the filmstrip below.")
 
 ## The title bar
 
-- **The logo**, on the left: a click slides out the version and where photos are developed
-  (GPU or CPU); another click hides them.
-- **The photo's name**, in the middle.
-- **The gear**: Open photos…, Export… (the photo shown, see [Exporting a photo](export.md)),
-  Settings…, Commands…, Keyboard shortcuts, Documentation, Check for updates,
-  Report a problem…, About Bayerz, Quit.
+- **The logo**, on the left. Click it to see the version and where your photos are developed (GPU or
+  CPU), and click again to hide them.
+- **The name of the photo**, in the middle.
+- **The gear**, with Open photos…, Export… (for the photo shown, see [Exporting a
+  photo](export.md)), Settings…, Commands…, Keyboard shortcuts, Documentation, Check for updates,
+  Report a problem…, About Bayerz and Quit.
 - **The window's buttons**: minimise, maximise, close.
 
-Drag the empty bar to move the window, double click it to maximise, right click it for the
-system's window menu.
+Drag an empty part of the bar to move the window, double click it to maximise, and right click it
+for the system's window menu.
 
 ## The tabs
 
-Under the title bar, one tab per photo, like a code editor's:
+Below the title bar there is a tab for each photo, as in a code editor:
 
 - `<` and `>` go back and forward through the tabs you have looked at (`Alt+←`, `Alt+→`).
-- The **Library** is always the first tab, its four squares in orange; it never closes.
-- Each photo has its own tab, with its own zoom and its own place in the sidebar. A tab
-  still opening shows a small ring of dots; one that failed says why.
-- [Settings](settings.md) (`Ctrl+,`) are a tab too, with a gear; there is only one.
-- `Ctrl+T` opens an empty tab, `Ctrl+W` closes one, `Ctrl+Tab` and `Ctrl+Shift+Tab` move
-  between them, `Ctrl+1`…`Ctrl+9` jump to one (1 the Library, 9 the last).
-- A photo stays open until its tab closes (`Ctrl+W` or its ×). `Esc` never leaves the
-  darkroom: there it only cancels (a shape being drawn, a field, a panel). To go back to the
-  Library and keep the photo open, click the Library's tab or press `Ctrl+1`.
+- The **Library** is always the first tab, with its four squares in orange, and you can't close it.
+- Each photo has its own tab, which remembers its zoom and where you were in the sidebar. While a
+  tab is opening it shows a small ring of dots; if it couldn't open the photo, it says why.
+- [Settings](settings.md) (`Ctrl+,`) open in a tab too, with a gear. There is only ever one.
+- `Ctrl+T` opens an empty tab and `Ctrl+W` closes one. `Ctrl+Tab` and `Ctrl+Shift+Tab` move from tab
+  to tab, and `Ctrl+1`…`Ctrl+9` jump to one (1 is the Library, 9 the last).
+- A photo stays open until you close its tab (`Ctrl+W` or the ×). `Esc` never leaves the darkroom:
+  it only cancels what you are doing, such as a shape being drawn, a field or a panel. To go back to
+  the Library and keep the photo open, click the Library's tab or press `Ctrl+1`.
 
 ## The filmstrip
 
-Under the bar under the photo, the **filmstrip** shows the Library's photos in a row, as the
-Library shows them (filtered, a series as its top frame), the photo shown outlined in orange.
-A click on another shows it **in the same tab**, in place of the one there: its edit and history
-are already saved in its sidecar, so nothing is lost, and it comes back with the same click.
-A photo that already has a tab of its own is shown in that tab instead. `←` and `→` do the same
-with the photo before or after; while a control has the focus (after a click on a slider, or
-`↑` `↓`), they move its value, and `Esc` lets it go. The wheel scrolls the strip.
+The **filmstrip**, at the very bottom, shows the Library's photos in a row, in the same way as the
+Library (filtered, and with each series as its top frame). The photo you are working on is outlined
+in orange. Click another one to open it **in the same tab**, in place of the current photo. Nothing
+is lost, because the edit and its history are already saved in the sidecar, and you can go back with
+another click. If the photo you click has a tab of its own, you go to that tab instead.
 
-Its pictures can be made taller or shorter, from 40 to 200 pixels: drag the strip's top edge,
-turn the wheel with `Ctrl` held over the strip, or press `Ctrl+↑` / `Ctrl+↓`. A double click on
-the edge puts them back to 54 pixels. Bayerz remembers the size.
+`←` and `→` do the same with the previous and the next photo. When a control has the focus, after a
+click on a slider or after `↑` `↓`, they change its value instead; `Esc` releases it. The wheel
+scrolls the strip.
 
-`F`, or the strip button at the right of the bar under the photo, shows or hides it; Bayerz
-remembers which. `Tab` hides it with the other bars.
+You can make the strip taller or shorter, from 40 to 200 pixels: drag its top edge, turn the wheel
+over it while holding `Ctrl`, or press `Ctrl+↑` / `Ctrl+↓`. A double click on the edge goes back to
+54 pixels. To show or hide it, press `F` or use its button at the right of the bar under the photo.
+Bayerz remembers both choices. `Tab` hides the strip together with the other bars.
 
-## Hiding what is not the photo
+## Hiding everything but the photo
 
-- `Tab` hides every bar and panel, leaving the photo alone; `Tab` again brings them back.
-- `Ctrl+B` hides the sidebar only. Drag its edge to make it wider or narrower (240 to 560
-  pixels); a double click on the edge puts it back to 320.
+- `Tab` hides all the bars and panels and leaves only the photo. Press it again to bring them back.
+- `Ctrl+B` hides just the sidebar. To make it wider or narrower (240 to 560 pixels), drag its edge;
+  a double click on the edge goes back to 320.
 
 ## Commands by name
 
-`Ctrl+K` (or the gear, **Commands…**) opens a search over everything you can do where you are.
-Type a few letters of what you want: `crop`, `undo`, `white`. `↑` `↓` choose, `Enter` does it,
-`Esc` closes with nothing done. Each command shows its key, so the ones you use often teach you
-their shortcut.
+If you don't remember where something is, press `Ctrl+K` (or choose **Commands…** in the gear menu)
+and type a few letters of what you want, such as `crop`, `undo` or `white`. `↑` `↓` move through the
+results, `Enter` runs the chosen one and `Esc` closes the list. Each command shows its shortcut, so
+you end up learning the ones you use most.
 
-- On a photo it also finds the modules: one of DEVELOP is brought in sight and opened, any
-  adjustment can be added as a **new layer** on the whole photo.
-- It also goes to the sidebar's tabs, to a section of the settings, to another theme, and to an
-  open tab by the photo's name.
-- A command that cannot be done yet is dimmed and says why ("Choose a photo first").
-- Capitals and accents do not matter. In Italian, the English names are found too.
+- When a photo is open you can find the modules too. A DEVELOP module is brought into view and
+  opened, while an adjustment is added as a **new layer** on the whole photo.
+- You can also jump to a tab of the sidebar, a section of the settings, another theme, or an open
+  tab by the name of its photo.
+- Commands that aren't available right now are dimmed and tell you why ("Choose a photo first").
+- Capitals and accents don't matter. If you use Bayerz in Italian, you can search by the English
+  names too.
 
-While you type in a field, or a window such as Export is open, `Ctrl+K` waits.
+`Ctrl+K` doesn't work while you are typing in a field or while a window such as Export is open.
 
 ## Sheets
 
-The keyboard shortcuts (`?`) and About open over the window. `Esc` closes them. About has a **Licences** button with the licence of Bayerz (GNU AGPL 3.0 or later) and
-of its font, IBM Plex Sans (SIL Open Font License 1.1).
+The keyboard shortcuts (`?`) and About open on top of the window, and `Esc` closes them. In About,
+the **Licences** button shows the licence of Bayerz (GNU AGPL 3.0 or later) and that of its font,
+IBM Plex Sans (SIL Open Font License 1.1).
 
 ## After a crash
 
-If Bayerz stopped because of an error, the next start says so in a line under the tabs, once. **See the report** shows what it wrote down when it stopped; **Dismiss** puts the line away. Until you dismiss it, or save, copy or open its report, **Report a problem…** in the gear menu shows that crash; after that, the session under way. Nothing is sent unless you send it: see [Reporting a bug](../troubleshooting.md#reporting-a-bug).
+If Bayerz stopped because of an error, a line under the tabs tells you the next time you start it,
+once. **See the report** shows what Bayerz recorded when it stopped, and **Dismiss** removes the
+line. Until you dismiss it, or save, copy or open its report, **Report a problem…** in the gear menu
+shows that crash; afterwards it shows the current session. Nothing is sent unless you send it
+yourself: see [Reporting a bug](../troubleshooting.md#reporting-a-bug).
 
 ## Updates
 
-Gear menu → **Check for updates** (or `Ctrl+K`) looks for a newer version on GitHub. Bayerz never looks by itself. When there is one, the sheet lists what is new since yours; **Install** downloads it, checks that it is signed with Bayerz's key, tries it, and only then switches to it. If any check fails nothing changes, and the sheet says why.
+**Check for updates**, in the gear menu (or `Ctrl+K`), looks for a newer version on GitHub. Bayerz
+never does this on its own. If there is one, you see what has changed since yours. **Install**
+downloads it, checks that it is signed with Bayerz's key and tries it before switching to it. If any
+of these checks fails, nothing changes and you are told why.
 
-The version installed starts the next time Bayerz does. **Restart now** does it at once and opens the photos in your tabs again; with exports still to do it asks first, as quitting does. You can close the sheet and work on while it downloads.
+You can close the sheet and keep working during the download. The new version starts the next time
+you open Bayerz, or at once with **Restart now**, which also reopens the photos in your tabs. If
+there are exports still to do, it asks first, as it does when you quit.
 
-The version before is kept: **Back to …** at the foot of the sheet returns to it, from the next start. An older version may not open edits made with a newer one.
+The previous version is kept, and **Back to …**, at the bottom of the sheet, returns to it from the
+next start. Bear in mind that an older version may not be able to open edits made with a newer one.
 
-If another version was installed meanwhile, from a terminal or another window, nothing is changed and the sheet says so. A version still running keeps its folder until it is closed.
+If another version was installed in the meantime, from a terminal or from another window, nothing
+changes and the sheet tells you. A version that is still running keeps its folder until you close
+it.
 
 > [!NOTE]
-> A copy not installed with the installer is told of a new version but not changed: update it the way it was installed. The list of changes is in English.
+> If you didn't use the installer, Bayerz tells you about new versions but doesn't touch your copy:
+> update it the way you installed it. The list of changes is in English.
 
-**Documentation**, in the same menu, opens this wiki in your browser, at the pages of the version you use. With no browser to open, its address goes to the clipboard.
+**Documentation**, in the same menu, opens this wiki in your browser, at the pages for the version
+you are using. If no browser can be opened, the address is copied to the clipboard.

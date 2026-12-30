@@ -1,183 +1,232 @@
 # La barra dei moduli
 
-Il grafico, i moduli e i loro controlli, come si fa e si salva una modifica, e le informazioni sulla foto.
+Il grafico in cima, i moduli e i loro controlli, come vengono salvate le modifiche e cosa dice il
+file della foto.
 
-In cima alla barra laterale c'è un grafico della foto sviluppata, come la mostra lo schermo. Quattro icone nell'angolo in alto a
-destra scelgono quale (ognuna ha un suggerimento; quella in uso è nel colore d'accento), e la scelta resta per la volta dopo:
+In cima alla barra laterale c'è un grafico, calcolato sulla foto sviluppata così come la vedi sullo
+schermo. Con le quattro icone nell'angolo in alto a destra scegli quale (ognuna ha un suggerimento,
+e quella in uso è nel colore d'accento). Bayerz ricorda la scelta.
 
-- **Istogramma**: quanti pixel ci sono a ogni livello di rosso, verde e blu, con lo scuro a sinistra.
-- **Forma d'onda**: la luminosità della foto (luma) da sinistra a destra, com'è attraverso la foto, con il nero in basso e il bianco in
-  alto; linee a 0, 25, 50, 75 e 100 %.
-- **Parata RGB**: lo stesso per rosso, verde e blu, uno accanto all'altro.
-- **Vettorscopio**: i colori intorno a un cerchio, il grigio al centro, tanto più intensi quanto più sono lontani; dei quadratini segnano
-  rosso, giallo, verde, ciano, blu e magenta al 75 %, e una linea che parte dal centro indica dove cadono i toni della pelle.
+- **Istogramma**: quanti pixel ci sono a ogni livello di rosso, verde e blu, con quelli scuri a
+  sinistra.
+- **Forma d'onda**: la luminosità della foto (luma), dal lato sinistro al destro. Il nero è in basso
+  e il bianco in alto, con linee a 0, 25, 50, 75 e 100 %.
+- **Parata RGB**: la stessa cosa per rosso, verde e blu, uno accanto all'altro.
+- **Vettorscopio**: i colori disposti in cerchio, con il grigio al centro e quelli più intensi verso
+  l'esterno. I quadratini segnano rosso, giallo, verde, ciano, blu e magenta al 75 %, e una linea
+  che parte dal centro mostra dove cadono i toni della pelle.
 
-L'istogramma conta ogni pixel dell'anteprima; gli altri uno su quattro, abbastanza per il loro dettaglio.
+L'istogramma conta tutti i pixel dell'anteprima. Gli altri tre ne contano uno su quattro, che basta
+per il dettaglio che mostrano.
 
-Sotto il grafico c'è come è stata scattata la foto, secondo il file: focale, diaframma, tempo e ISO, poi fotocamera e obiettivo. Resta lì in
-ogni scheda; il resto di ciò che dice il file è in [Info](#info).
+Sotto il grafico vedi com'è stata scattata la foto, secondo il file: focale, diaframma, tempo e ISO,
+poi fotocamera e obiettivo. Queste informazioni restano visibili in tutte le schede; il resto lo
+trovi in [Info](#info).
 
-Poi quattro schede: **Moduli**, **Maschere** (le maschere delle modifiche, prima quelle con un nome: vedi
-[Maschere](../editing/masks.md#the-masks-tab)), **Cronologia** (vedi [Cronologia e istantanee](../editing/history.md)) e **Info**.
+Più in basso ci sono quattro schede: **Moduli**, **Maschere** (le maschere delle tue modifiche, a
+partire da quelle con un nome: vedi [Maschere](../editing/masks.md#the-masks-tab)), **Cronologia**
+(vedi [Cronologia e istantanee](../editing/history.md)) e **Info**.
 
 ## Info
 
-Quello che il file dice della foto, una riga per voce, in quattro gruppi:
+Qui trovi quello che il file dice della foto, diviso in quattro gruppi:
 
-- **Fotocamera**: la fotocamera, il suo numero di serie, l'obiettivo, il suo numero di serie, il firmware.
-- **Scatto**: quando è stata scattata (con il fuso orario impostato nella fotocamera), il **Modo** della fotocamera (High Res, Live ND,
-  HDR…), con il segno viola della sua scheda, la **Serie** a cui la foto appartiene (un bracketing o una raffica, e quale scatto è), i suoi
-  **Megapixel**, tempo, diaframma, ISO, compensazione dell'esposizione, focale (e l'equivalente nel 35 mm quando il file lo dà),
+- **Fotocamera**: la fotocamera e il suo numero di serie, l'obiettivo e il suo numero di serie, il
+  firmware.
+- **Scatto**: quando è stata scattata (con il fuso orario impostato nella fotocamera), il **Modo**
+  della fotocamera (High Res, Live ND, HDR…), con lo stesso segno viola della scheda, la **Serie** a
+  cui appartiene (un bracketing o una raffica, e quale scatto è), i **Megapixel**, tempo, diaframma,
+  ISO, compensazione dell'esposizione, focale (con l'equivalente nel 35 mm, se il file lo indica),
   programma, misurazione, flash e bilanciamento del bianco.
-- **Colore**: lo spazio in cui la fotocamera fa il suo JPEG (sRGB o Adobe RGB, come impostato nella fotocamera; il RAW di per sé non ne ha
-  uno), lo spazio di lavoro (Rec. 2020 lineare, più ampio di Adobe RGB), quello dello schermo (sRGB) e il profilo di esportazione
-  (Impostazioni).
-- **File**: il suo nome, la sua cartella e le dimensioni della foto in pixel.
+- **Colore**: lo spazio in cui la fotocamera crea il suo JPEG (sRGB o Adobe RGB, secondo le sue
+  impostazioni; il RAW non ne ha uno), lo spazio di lavoro (Rec. 2020 lineare, più ampio di Adobe
+  RGB), quello dello schermo (sRGB) e il profilo di esportazione (Impostazioni).
+- **File**: il nome, la cartella e le dimensioni della foto in pixel.
 
-Una riga su cui il file non dice niente viene omessa. Il file viene letto dal decodificatore isolato, come per `bayerz info` (vedi
-[info](../command-line/info.md)).
+Se il file non contiene un'informazione, la sua riga non compare. A leggere il file è il
+decodificatore isolato, come per `bayerz info` (vedi [info](../command-line/info.md)).
 
 ## I moduli: una pila di livelli
 
-Sotto **Moduli** i moduli sono una sola pila, come i livelli: **quello in alto è applicato per ultimo**. L'ordine è quello della pipeline e
-non cambia mai.
+Nella scheda **Moduli** i moduli sono impilati come livelli, e **quello in alto è applicato per
+ultimo**. L'ordine è quello della pipeline e non cambia mai.
 
-- **SVILUPPO**, ancorato in basso: ciò che serve a ogni foto, su tutta la foto e mai con una maschera. Dall'alto in basso: AgX (che forma
-  l'immagine), Esposizione, Nitidezza di acquisizione, Bilanciamento del bianco, Ritaglio, Obiettivo, Ritocco, Riduzione rumore raw,
-  Sensore. Un clic sul titolo lo chiude. Un lucchetto accanto al titolo dice che questi non accettano maschere.
-- **REGOLAZIONI**, sopra, in uno spazio loro che scorre: ciò che aggiungi alla foto, ognuna attraverso la sua maschera. Quando è vuoto, lo
-  dice.
-- **+ Aggiungi una regolazione con maschera**, fissato in fondo: scegli il modulo (Esposizione, Bilanciamento del bianco, Filtro graduato,
-  Vignetta, Contrasto locale, Equalizzatore colore, Bianco e nero, Color grading, Nitidezza), poi da dove parte la sua maschera: per prima
-  **Tutta la foto**, oppure Ombre, Toni medi, Alte luci, Cielo (vedi [Maschere](../editing/masks.md)). Il nuovo livello si apre, pronto.
+- **SVILUPPO**, in basso, contiene quello che serve a ogni foto. I suoi moduli lavorano su tutta la
+  foto e non accettano maschere, come ricorda il lucchetto accanto al titolo. Dall'alto in basso:
+  AgX (che forma l'immagine), Esposizione, Nitidezza di acquisizione, Bilanciamento del bianco,
+  Ritaglio, Obiettivo, Ritocco, Riduzione rumore raw, Sensore. Con un clic sul titolo chiudi la
+  sezione.
+- **REGOLAZIONI**, sopra, contiene quello che aggiungi alla foto, ogni livello con la sua maschera.
+  Scorre per conto suo, e quando è vuota te lo dice.
+- **+ Aggiungi una regolazione con maschera**, sempre in fondo, crea un nuovo livello. Prima scegli
+  il modulo (Esposizione, Bilanciamento del bianco, Filtro graduato, Vignetta, Contrasto locale,
+  Equalizzatore colore, Bianco e nero, Color grading, Nitidezza), poi da dove far partire la
+  maschera: **Tutta la foto**, oppure Ombre, Toni medi, Alte luci, Cielo (vedi
+  [Maschere](../editing/masks.md)). Il livello si apre, pronto da usare.
 
-Ogni modulo è una riga:
+Ogni modulo occupa una riga, con:
 
-- una **striscia** a sinistra e un'**icona** nel colore della sua categoria: Raw (viola), Base (blu), Dettaglio (verde), Colore (rosa),
-  Effetti (verde acqua);
-- il suo **nome**; una regolazione mostra il proprio nome (Cielo, Livello…), poi il suo modulo, più tenue;
-- a destra, **come è impostato**: +0,37 EV, Come scattata, Auto, Medio, Ricostruisci, Spento;
-- la **miniatura della maschera** di una regolazione: la sua maschera vera, piccola e dritta (bianco: tutta la foto; un disco sfumato mentre
-  viene letta, un momento dopo che la maschera è cambiata). Un clic apre il livello e il suo **pannello della maschera** accanto alla barra
-  laterale, pronto per **M** (un altro clic chiude il pannello);
-- il suo **occhio**: chiuso, il modulo è spento, la sua riga si attenua e il suo valore dice Spento. I moduli che non si possono spegnere (AgX, il
-  Bilanciamento del bianco e l'Esposizione della foto) mostrano un occhio tenue che non fa niente; il suo suggerimento dice perché. La
-  Nitidezza di acquisizione è attiva finché non la chiudi; la Riduzione rumore raw è spenta finché non scegli un preset.
+- una **striscia** a sinistra e un'**icona**, entrambe nel colore della sua categoria: Raw (viola),
+  Base (blu), Dettaglio (verde), Colore (rosa), Effetti (verde acqua);
+- il **nome**. Una regolazione mostra prima il suo (Cielo, Livello…), poi quello del modulo, più
+  tenue;
+- l'**impostazione attuale**, a destra: +0,37 EV, Come scattata, Auto, Medio, Ricostruisci, Spento;
+- per le regolazioni, la **miniatura della maschera**, in cui è bianca la parte su cui agisce. Per
+  un momento, dopo che hai cambiato la maschera, al suo posto vedi un disco sfumato. Con un clic
+  apri il livello e il suo **pannello della maschera**, accanto alla barra laterale, pronto per
+  **M**; con un altro clic chiudi il pannello;
+- l'**occhio**, che spegne il modulo. La riga si attenua e l'impostazione diventa Spento. AgX e il
+  Bilanciamento del bianco e l'Esposizione della foto non si possono spegnere, quindi hanno un
+  occhio tenue, con un suggerimento che spiega perché. La Nitidezza di acquisizione è attiva finché
+  non la spegni, la Riduzione rumore raw è spenta finché non scegli un preset.
 
 ### I tuoi preset
 
-Un modulo aperto ha nella sua riga un **pulsante con un elenco**, accanto a ↺. Il suo menu contiene:
+Quando un modulo è aperto, nella sua riga c'è un **pulsante con un elenco**, accanto a ↺. Nel suo
+menu trovi:
 
-- **Valori predefiniti**: di nuovo i valori del modulo;
+- **Valori predefiniti**, per tornare ai valori iniziali del modulo;
 - **i preset che hai salvato** per questo modulo, con un segno di spunta accanto a quello in uso;
-- **Salva questi valori…**: i valori del modulo conservati con un nome, fino a 32 caratteri. Se usi il nome di un preset che hai già, lo
-  sostituisce;
-- **Rinomina o elimina…**: il loro elenco.
+- **Salva questi valori…**, per conservare i valori attuali con un nome di 32 caratteri al massimo.
+  Se usi il nome di un preset che esiste già, lo sostituisci;
+- **Rinomina o elimina…**, che li elenca tutti.
 
-Un preset contiene i valori e non la maschera, quindi uno salvato da una regolazione sul cielo può andare a un'altra su un viso. Applicarlo è una
-sola modifica: `Ctrl+Z` lo toglie. Le foto tengono i valori che hanno ricevuto: eliminare un preset non ne cambia nessuna. La riga chiusa dice
-il nome del preset.
+Un preset contiene i valori ma non la maschera, quindi puoi salvarlo da una regolazione sul cielo e
+usarlo su un viso. Applicarlo conta come una sola modifica, che annulli con `Ctrl+Z`. Le foto
+conservano i valori che hanno ricevuto: se elimini un preset, nessuna cambia. Quando la riga è
+chiusa, mostra il nome del preset.
 
-Ritaglio, Ritocco e Sensore non ne hanno. Al massimo 20 per ogni modulo, in `module-presets.zon` nella cartella di Bayerz (`~/.config/bayerz`):
-copia il file per portarli su un altro computer. Per dare ad altre foto tutte le modifiche di una, maschere comprese, vedi
-[Preset](../editing/presets.md).
+Ritaglio, Ritocco e Sensore non hanno preset. Per ogni altro modulo puoi salvarne fino a 20. Sono in
+`module-presets.zon`, nella cartella di Bayerz (`~/.config/bayerz`): per usarli su un altro
+computer, copia quel file. Se invece vuoi passare ad altre foto tutte le modifiche di una, maschere
+comprese, vedi [Preset](../editing/presets.md).
 
 ### Sensore
 
-Le correzioni di ciò che hanno registrato il sensore e l'obiettivo stanno in una sola riga, **Sensore**, in fondo a SVILUPPO: nella pipeline
-vengono per prime e si toccano di rado. Il suo valore dice come sono impostati alte luci e falsi colori (Ricostruisci · Basso). Non ha un
-occhio: aperta, ogni parte ha la sua linea, con il nome sopra una breve spiegazione e il controllo a destra:
+Le correzioni che riguardano il sensore e l'obiettivo sono raccolte in una sola riga, **Sensore**,
+in fondo a SVILUPPO. Nella pipeline vengono per prime, e avrai raramente bisogno di toccarle. La
+riga mostra come sono impostati alte luci e falsi colori (Ricostruisci · Basso) e non ha un occhio.
+Quando la apri, ogni correzione ha la sua linea, con una breve spiegazione sotto il nome e il
+controllo a destra:
 
-- **Pixel caldi** (puntini luminosi fissi): un interruttore. Vedi [Pixel caldi](../modules/hot-pixels.md).
-- **Alte luci** (la luce bruciata): Ricostruisci, Taglia o Spento. Vedi [Alte luci](../modules/highlights.md).
-- **Aberrazione cromatica** (bordi colorati verso gli angoli): un interruttore. Vedi
-  [Aberrazione cromatica](../modules/chromatic-aberration.md).
-- **Frange viola** (contorni viola sui bordi scuri): Spento, Basso o Alto. Vedi
-  [Aberrazione cromatica](../modules/chromatic-aberration.md).
-- **Falsi colori** (puntini sui dettagli fini): Spento, Basso o Alto. Vedi [Demosaicizzazione](../modules/demosaic.md).
-- **Demosaicizzazione** (come viene completato il colore): RCD, o X-Trans sui sensori X-Trans di Fujifilm; solo mostrata.
+- **Pixel caldi** (puntini luminosi fissi): un interruttore. Vedi [Pixel
+  caldi](../modules/hot-pixels.md).
+- **Alte luci** (le zone bruciate): Ricostruisci, Taglia o Spento. Vedi [Alte
+  luci](../modules/highlights.md).
+- **Aberrazione cromatica** (bordi colorati verso gli angoli): un interruttore. Vedi [Aberrazione
+  cromatica](../modules/chromatic-aberration.md).
+- **Frange viola** (contorni viola sui bordi scuri): Spento, Basso o Alto. Vedi [Aberrazione
+  cromatica](../modules/chromatic-aberration.md).
+- **Falsi colori** (puntini sui dettagli fini): Spento, Basso o Alto. Vedi
+  [Demosaicizzazione](../modules/demosaic.md).
+- **Demosaicizzazione** (il metodo che completa i colori): RCD, o X-Trans sui sensori X-Trans di
+  Fujifilm. È solo un'indicazione, non si può cambiare.
 
-**Avanzate** contiene la soglia dei pixel caldi. **↺** riporta tutto ai valori predefiniti. Ogni parte resta un modulo a sé: la cronologia, il file
-delle modifiche e la riga di comando le chiamano `hot_pixels`, `highlights`, `chromatic_aberration` e `demosaic`.
+La soglia dei pixel caldi è sotto **Avanzate**. **↺** riporta tutto ai valori predefiniti. Ogni
+correzione resta comunque un modulo a sé, ed è così che la chiamano la cronologia, il file delle
+modifiche e la riga di comando: `hot_pixels`, `highlights`, `chromatic_aberration` e `demosaic`.
 
 ### Obiettivo
 
-La riga **Obiettivo**, sopra Riduzione rumore raw, annulla la distorsione e gli angoli più scuri che la fotocamera ha registrato per il suo
-obiettivo. Aperta, ha due interruttori, **Distorsione** e **Vignettatura**, e una linea che dice che cosa registra il file; il suo occhio spegne
-entrambe. Vedi [Obiettivo](../modules/lens.md).
+La riga **Obiettivo**, sopra Riduzione rumore raw, corregge la distorsione e gli angoli scuri con i
+dati che la fotocamera ha registrato sull'obiettivo. Ha due interruttori, **Distorsione** e
+**Vignettatura**, e una linea che dice cosa contiene il file; l'occhio spegne entrambe. Vedi
+[Obiettivo](../modules/lens.md).
 
 ### Ritocco
 
-La riga **Ritocco**, sotto Obiettivo, copre piccole cose (polvere sul sensore, un rametto, una scia nel cielo) con l'immagine lì vicino. Aperta, ha
-**Ritocca sulla foto** (o **Q**), come funziona, e i punti, uno per riga (**Punto 1 · Cerchio · Correggi**: un clic lo sceglie, la sua × lo toglie),
-con il riempimento, la sfumatura e l'opacità di quello scelto. Il suo valore dice quanti punti ci sono; il suo occhio mostra la foto senza. Vedi
-[Ritocco](../modules/retouch.md).
+La riga **Ritocco**, sotto Obiettivo, copre le piccole imperfezioni (polvere sul sensore, un
+rametto, una scia nel cielo) con una parte dell'immagine lì vicino. Quando la apri trovi **Ritocca
+sulla foto** (o **Q**), una breve spiegazione e una riga per ogni punto (**Punto 1 · Cerchio ·
+Correggi**): con un clic lo scegli, con la × lo elimini. Sotto ci sono il riempimento, la sfumatura
+e l'opacità del punto scelto. Da chiusa, la riga dice quanti punti ci sono, e il suo occhio mostra
+la foto senza. Vedi [Ritocco](../modules/retouch.md).
 
 ### Ritaglio
 
-La riga **Ritaglio**, tra Bilanciamento del bianco e Obiettivo, dice le dimensioni tenute in pixel e contiene il menu **Forma**, **Gira**, il cursore
-**Angolo** e due pulsanti: **Ritaglia sulla foto** (C) e **Raddrizza** (R), che prendono gli strumenti sulla foto. Il suo valore dice la forma e
-l'angolo; il suo occhio mostra di nuovo tutta la foto senza dimenticare il ritaglio. Vedi [Ritaglio](../modules/crop.md).
+La riga **Ritaglio**, tra Bilanciamento del bianco e Obiettivo, mostra in pixel le dimensioni che
+stai tenendo. Contiene il menu **Forma**, **Gira**, il cursore **Angolo** e due pulsanti che avviano
+gli strumenti sulla foto, **Ritaglia sulla foto** (C) e **Raddrizza** (R). Da chiusa indica la forma
+e l'angolo. Il suo occhio fa tornare la foto intera senza dimenticare il ritaglio. Vedi
+[Ritaglio](../modules/crop.md).
 
 ### Nomi e gruppi
 
-**F2**, o **Rinomina** nel menu del clic destro di un livello, modifica il nome di una regolazione lì dov'è: `Invio` lo conferma, `Esc` lo lascia.
-Riscrivere il suo nome originale toglie quello nuovo. Il nome si vede e basta: la cronologia e la riga di comando continuano a chiamare il livello
-con il suo (`exposure:sky`), e il cambio di nome è una sola voce della cronologia.
+Per rinominare una regolazione premi **F2**, o scegli **Rinomina** nel menu che si apre con il clic
+destro, e scrivi direttamente nella riga: `Invio` conferma, `Esc` rinuncia. Se riscrivi il nome
+originale, il tuo viene tolto. Il nuovo nome serve solo a te: la cronologia e la riga di comando
+continuano a usare quello originale (`exposure:sky`), e il cambio conta come una sola modifica nella
+cronologia.
 
-**Ctrl+G**, o **Raggruppa i livelli Esposizione** nel menu, raccoglie tutte le regolazioni di quel modulo sotto una riga, **Esposizione ×3**, chiusa.
-Un clic la apre; il suo occhio le nasconde o le mostra tutte, come una sola modifica. **Separa** nel suo menu, o un altro Ctrl+G, le lascia andare. Un
-gruppo resta con la variante; si apre da solo quando uno dei suoi livelli viene scelto o aggiunto.
+Per raccogliere tutte le regolazioni di un modulo sotto un'unica riga, come **Esposizione ×3**,
+premi **Ctrl+G** o scegli **Raggruppa i livelli Esposizione** nel menu. Con un clic sulla riga la
+apri, con il suo occhio nascondi o mostri tutti i livelli in un colpo solo. **Separa**, o un altro
+Ctrl+G, scioglie il gruppo. Il gruppo viene salvato con la variante, e si apre da solo quando scegli
+o aggiungi uno dei suoi livelli.
 
-**Mostra**, in alto, elenca tutte le categorie o una sola. Il pulsante con l'etichetta accanto scrive la categoria di ogni modulo dopo il suo nome.
+**Mostra**, in alto, elenca tutte le categorie o una sola. Il pulsante con l'etichetta, lì accanto,
+scrive la categoria dopo il nome di ogni modulo.
 
 ### Un modulo alla volta
 
-Un clic su una riga la apre, e chiude quella che era aperta, così la pila resta corta e il modulo su cui lavori è quello che vedi. La riga aperta è
-illuminata, una barra nel **colore della sua categoria** scende lungo la riga e i suoi controlli, e nella riga compaiono **↺** (torna ai valori
-predefiniti; per l'esposizione è quello della fotocamera, +0,37 EV sulla OM-1) e, per una regolazione, la sua **×** (la toglie). Ogni altra riga passa
-a un grigio più spento, così quella aperta risalta; ha anche la freccetta aperta e i suoi controlli, quindi non è mai indicata solo dal colore. Mentre
-è aperto un modulo di SVILUPPO, SVILUPPO prende lo spazio che gli serve e le regolazioni tengono tre righe. Un modulo aperto comincia con una frase breve
-su ciò che fa.
+Quando fai clic su una riga questa si apre, e quella che era aperta si chiude. Così la pila resta
+corta e hai sempre davanti il modulo su cui stai lavorando. La riga aperta è illuminata, e una barra
+nel **colore della sua categoria** la affianca insieme ai suoi controlli. Nella riga compaiono anche
+**↺**, che torna ai valori predefiniti (per l'esposizione è quello della fotocamera, +0,37 EV sulla
+OM-1) e, se è una regolazione, la **×** per eliminarla. Le altre righe passano a un grigio più
+spento. Quella aperta si riconosce comunque anche senza il colore, dalla freccetta e dai controlli.
+Mentre è aperto un modulo di SVILUPPO, la sezione prende lo spazio che le serve e alle regolazioni
+restano tre righe. Ogni modulo aperto comincia con una breve frase che dice cosa fa.
 
-Le righe si aprono e si chiudono scorrendo, in un attimo, così vedi dove vanno i controlli; con **Animazioni: Ridotte** nelle [Impostazioni](settings.md)
-lo fanno di colpo.
+Le righe si aprono e si chiudono scorrendo, così puoi seguire dove vanno i controlli. Se preferisci
+evitare il movimento, scegli **Animazioni: Ridotte** nelle [Impostazioni](settings.md).
 
-**Maiusc+clic** su una seconda riga la apre accanto alla prima: per confrontare due esposizioni, per esempio. Un clic normale su un'altra riga torna a
-una sola. Nelle Impostazioni, **Moduli aperti: quanti vuoi** lascia che ogni riga si apra e si chiuda per conto suo (vedi [Impostazioni](settings.md)).
+Con **Maiusc+clic** su una seconda riga le tieni aperte entrambe, per esempio per confrontare due
+esposizioni. Un clic normale su un'altra riga torna ad aprirne una sola. Se preferisci aprire e
+chiudere ogni riga per conto suo, scegli **Moduli aperti: quanti vuoi** nelle
+[Impostazioni](settings.md).
 
-I parametri segnati come avanzati sono raccolti sotto un titolo **Avanzate**; aperti, stanno in un cassetto un po' più scuro, incassato nel modulo. Un
-modulo i cui parametri sono divisi in gruppi (AgX: Gamma d'ingresso, Curva, Stile) mostra un titolo sopra ognuno, e ogni gruppo ha le sue Avanzate. Che
-cosa fa ogni modulo è in [Moduli](../modules/overview.md).
+I parametri meno usati sono raccolti sotto **Avanzate**, in un cassetto un po' più scuro all'interno
+del modulo. Se i parametri di un modulo sono divisi in gruppi (AgX ha Gamma d'ingresso, Curva e
+Stile), ogni gruppo ha il suo titolo e le sue Avanzate. Cosa fa ogni modulo è spiegato in
+[Moduli](../modules/overview.md).
 
 ## AgX
 
-Sotto la gamma, **Gamma automatica** imposta il bianco e il nero a partire dalla luce della foto (vedi [AgX](../modules/agx.md)); una modifica nella
-cronologia per ognuno. La riga **Ricostruzione delle alte luci: METODO →** (o **spento**) apre Sensore.
+Sotto la gamma, **Gamma automatica** imposta il bianco e il nero in base alla luce della foto (vedi
+[AgX](../modules/agx.md)); ognuno dei due è una modifica nella cronologia. La riga **Ricostruzione
+delle alte luci: METODO →** (o **spento**) apre Sensore.
 
 ## Cambiare un valore
 
-- **Trascina** un cursore. La foto segue mentre ti muovi; la modifica viene salvata quando lasci.
-- **Doppio clic** su un cursore per riportare solo quel valore al suo predefinito.
-- **Scrivi** un numero: premi `Invio` su un cursore attivo, scrivi, di nuovo `Invio`.
-- **La rotella** o il touchpad: se cominci sopra il pomello di un cursore (senza clic), muove il valore a piccoli passi, con `Maiusc` a passi grandi; il
-  pomello si illumina mentre tiene la rotella, e un gesto è una sola modifica. Uno scorrimento cominciato altrove fa scorrere la barra laterale, anche quando
-  un pomello passa sotto il puntatore, finché non ti fermi. Su un touchpad un elenco prosegue quando sollevi le dita, e si ferma quando le riappoggi; sopra
-  un pomello, dita verso l'alto vuol dire sempre di più. Con `Ctrl` premuto, la rotella muove qualunque cursore sotto il puntatore.
-- **La tastiera**: `↑` `↓` passano da un controllo all'altro, `←` `→` cambiano il valore, `Tab` va al campo successivo mentre scrivi, `Esc` esce.
+- **Trascina** un cursore e la foto cambia mentre ti muovi. La modifica viene salvata quando lo
+  lasci.
+- **Fai doppio clic** su un cursore per riportare solo quel valore al predefinito.
+- **Scrivi** un numero: premi `Invio` sul cursore attivo, scrivilo e premi di nuovo `Invio`.
+- **Gira la rotella**, o usa due dita sul touchpad, sopra il pomello di un cursore. Non serve un
+  clic: il pomello si illumina e il valore si muove a piccoli passi, o più grandi con `Maiusc`.
+  L'intero gesto conta come una sola modifica. Se cominci a scorrere in un altro punto si muove la
+  barra laterale, e continua a farlo finché non ti fermi, anche se un pomello passa sotto il
+  puntatore. Sul touchpad gli elenchi continuano a scorrere quando sollevi le dita e si fermano
+  quando le riappoggi; sopra un pomello, muovere le dita verso l'alto aumenta sempre il valore.
+  Tenendo premuto `Ctrl`, la rotella muove qualsiasi cursore sotto il puntatore.
+- **Usa la tastiera**: `↑` `↓` passano da un controllo all'altro, `←` `→` cambiano il valore, `Tab`
+  va al campo successivo mentre scrivi, `Esc` esce.
 
-Ogni modifica è una voce della cronologia, salvata nel file delle modifiche della foto appena la fai. Non c'è un pulsante Salva, e non c'è niente da perdere
-quando la finestra si chiude.
+Ogni modifica è una voce della cronologia e viene scritta nel file delle modifiche appena la fai.
+Non c'è un pulsante Salva, e quando chiudi la finestra non perdi nulla.
 
 ## Bilanciamento del bianco
 
-L'elenco **Luce** contiene i preset: Come scattata, Auto, Luce diurna, Nuvoloso, Ombra, Tungsteno, Fluorescente, Flash, Personalizzato. Mentre è scelto un
-preset, Temperatura e Tinta mostrano la luce di quel preset; muovere una delle due rende la luce Personalizzata, partendo da lì.
+L'elenco **Luce** contiene i preset: Come scattata, Auto, Luce diurna, Nuvoloso, Ombra, Tungsteno,
+Fluorescente, Flash e Personalizzato. Quando ne scegli uno, Temperatura e Tinta mostrano i suoi
+valori. Se poi muovi uno dei due cursori, la luce diventa Personalizzata, a partire da lì.
 
-**Preleva una zona neutra**: fai clic, o trascina, su qualcosa nella foto che dovrebbe essere grigio; la luce viene impostata in modo che lo sia. `Esc`
-rinuncia.
+Con **Preleva una zona neutra** fai clic, o trascini, su qualcosa che nella foto dovrebbe essere
+grigio, e Bayerz regola la luce perché lo sia. Con `Esc` rinunci.
 
 ## Quando il file delle modifiche non si può leggere
 
-Se il file delle modifiche di una foto è rovinato, o è stato scritto da un Bayerz più nuovo, la foto si apre con le modifiche bloccate: puoi guardare, ma non
-viene cambiato niente, e quel file non viene mai sovrascritto.
+Se il file delle modifiche di una foto è danneggiato, o è stato scritto da una versione più nuova di
+Bayerz, la foto si apre con le modifiche bloccate. Puoi guardarla ma non cambiarla, e quel file non
+viene mai sovrascritto.

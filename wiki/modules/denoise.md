@@ -1,53 +1,49 @@
 # Raw denoise
 
-Takes the sensor's noise out of the photo before the demosaic, reading how much noise there
-is from the photo itself.
+Removes the sensor's noise before the demosaic, measuring how much there is from the photo itself.
 
 **In the darkroom:** DEVELOP (Raw) · **Key** `denoise` · off until you choose a preset · no
 mask
 
 ## What it does
 
-Every photo carries some noise: the grain and the coloured speckles you see in dark areas,
-and everywhere at high ISO. Denoise removes it while keeping edges and fine detail. It works
-on the sensor's own data, before the [demosaic](demosaic.md), so the noise is never turned
-into the coloured mazes a demosaic makes of it.
+Every photo has some noise. You see it as grain and coloured speckles in the dark areas, and
+everywhere at high ISO. This module removes it and keeps edges and fine detail. It works on the
+sensor data, before the [demosaic](demosaic.md), which would otherwise turn the noise into small
+coloured mazes.
 
-You do not have to tell it how noisy the photo is. Bayerz reads the noise from the photo
-itself: in its flattest areas, at every level of light, it measures how much the pixels
-scatter. It works for any camera.
+You don't have to say how noisy the photo is. Bayerz looks at its flattest areas and measures how
+much the pixels vary at each level of light, so it works with any camera.
 
-Brightness noise and colour noise are handled apart. Colour noise (the coloured speckles)
-looks wrong at any amount, so it is taken out fully. A little brightness noise looks like
-film grain and keeps the photo's texture alive, so by default a fifth of it is left, as a
-fine grey grain.
+Brightness noise and colour noise are treated separately. Colour noise, the coloured speckles, is
+unpleasant in any amount and is removed completely. A little brightness noise, on the other hand,
+looks like film grain and keeps the photo from looking artificial, so by default a fifth of it
+stays, as a fine grey grain.
 
-It works on Fujifilm's **X-Trans** sensors too, in blocks of 3 × 3 photosites instead of 2 × 2. It
+It also works on Fujifilm's **X-Trans** sensors, in blocks of 3 × 3 photosites instead of 2 × 2, and
 takes about twice as long there for the same number of megapixels.
 
-It is not used on files without a mosaic (linear DNGs, the cameras' small raws, monochrome sensors): the noise there is
-no longer the one it knows how to read. The row says so.
+On files without a mosaic (linear DNGs, the cameras' small raws, monochrome sensors) it isn't used,
+because their noise no longer has the form this module can measure. The row tells you so.
 
 ## When to use it
 
-- **Switch it on** for photos taken at ISO 800 and above, or with dark areas you brighten a
-  lot.
-- **Start with the defaults**: they take out all the colour noise and most of the
-  brightness noise.
-- **Lower Luminance** if the photo looks too smooth, like plastic; **raise it** for a
-  cleaner look.
-- **Raise Strength** if some noise is left at very high ISO; **lower it** to keep more of the
-  photo's fine texture.
-- **Advanced:** raise **Detail** to keep more fine texture in the brightness; lower **Coarse
+- **Switch it on** for photos taken at ISO 800 and above, or when you brighten dark areas a lot.
+- **Start with the defaults**, which remove all the colour noise and most of the brightness noise.
+- **Lower Luminance** if the photo looks too smooth, like plastic, or **raise it** for a cleaner
+  look.
+- **Raise Strength** if some noise is left at very high ISO, or **lower it** to keep more of the
+  fine texture.
+- Under **Advanced**, raise **Detail** to keep more fine texture in the brightness. Lower **Coarse
   noise** only if large, soft areas look too flat.
 
 ## Presets
 
-**Off**, **Low**, **Medium** and **High** sit side by side at the top of the module. Off is
-the default and costs nothing; Medium is the controls' defaults. A click on Low, Medium or
-High sets every control at once and switches the module on: one entry in the
-history, taken back by one `Ctrl+Z`. Then move the sliders to taste: once one moves, none of
-the three is lit.
+At the top of the module you find **Off**, **Low**, **Medium** and **High** side by side. Off is the
+default and takes no time, and Medium matches the default values of the controls. Click Low, Medium
+or High to set every control at once and switch the module on. It counts as one entry in the
+history, so a single `Ctrl+Z` takes it back. From there you can move the sliders as you like; as
+soon as one moves, none of the three is lit.
 
 | Preset | Luminance | Colour | Strength | Detail | Coarse noise |
 | --- | --- | --- | --- | --- | --- |
@@ -55,17 +51,17 @@ the three is lit.
 | Medium | 80 % | 100 % | 100 % | 30 % | 100 % |
 | High | 90 % | 100 % | 140 % | 20 % | 100 % |
 
-The noise is read from each photo, so the same preset follows the ISO and the sensor: Medium
-on an ISO 800 photo takes out much less than on one at ISO 12800. The values were picked by
-eye on 100 % crops of OM System OM-1 photos from ISO 800 to 12800.
+Since the noise is measured on each photo, a preset adapts to the ISO and to the sensor: Medium
+removes much less from an ISO 800 photo than from one at ISO 12800. We chose the values by eye, on
+100 % crops of OM System OM-1 photos from ISO 800 to 12800.
 
 ## Older edits with a masked denoise
 
-From 0.11.6 to 0.11.12 a Denoise could be added with a mask. Raw denoise now works on the whole
-photo only, in DEVELOP; an edit that holds a masked one still develops as before (each one
-more denoise, its result taking the place of the main one inside its mask). It is listed among
-the adjustments with a note; **×** in its row takes it out. The command line still sets
-them (`bayerz edit … mask denoise:NAME …`).
+From 0.11.6 to 0.11.12 you could add a Denoise with a mask. Raw denoise now works only on the whole
+photo, in DEVELOP, but an edit with a masked one still develops as it did (each is an extra denoise,
+whose result replaces the main one inside its mask). You find it among the adjustments, with a note,
+and **×** in its row removes it. You can still set them from the command line (`bayerz edit … mask
+denoise:NAME …`).
 
 ## Controls
 
@@ -82,42 +78,42 @@ Sidecars written before 0.11.4 had a *Grain kept* control; they open with Lumina
 
 ## How it works
 
-1. **The noise is measured.** In a sensor, noise grows with light (photon noise) on top of
-   a fixed part (read noise). Bayerz measures both from the photo's flattest blocks and fits
-   a line through them. On the OM-1 the measured noise grows with the ISO as it should: twice
-   the ISO, twice the noise's variance.
-2. **The sensor's pixels are taken in groups of four** (red, two greens, blue: one square of
-   the colour filter) and turned into one brightness and three colour differences. Every
-   step below treats the four together, with the same weights: the edges of the three colours
-   stay in the same place, so the demosaic makes no jagged steps of them.
-3. **Similar patches are averaged** (a *non-local* filter). For every group, Bayerz looks
-   for places nearby whose small neighbourhood looks alike, and averages them, each weighed by
-   how alike it is. Differences are read in units of the noise expected there, so dark and
-   bright areas are treated alike. This gives a first, clean estimate.
-4. **A second pass decides how much to clean each group** (a *Wiener* step, as in the
-   NL-Bayes method). It looks for similar places again, now on the clean estimate, so it
-   finds them more surely, and it only removes what is noise: where the neighbourhood varies
-   more than the noise, the detail is kept. Detail lowers the noise this step assumes in the
-   brightness.
-5. **The same is done at half the size**, where the noise is half and a search reaches twice
-   as far, and its change of the coarse shapes is added (Coarse noise): no blotches are left
-   in flat areas.
-6. **Luminance and Colour decide how much of the change is kept**, brightness and colour
-   apart.
+1. **Measuring the noise.** The noise of a sensor has a fixed part (read noise) and a part that
+   grows with light (photon noise). Bayerz measures both in the flattest blocks of the photo and
+   fits a line through them. On the OM-1 the noise grows with the ISO as it should: at twice the
+   ISO, its variance doubles.
+2. **Grouping the pixels in fours.** Each square of the colour filter (red, two greens, blue) is
+   turned into one brightness and three colour differences. All the following steps treat the four
+   together, with the same weights, so the edges of the three colours stay in the same place and the
+   demosaic doesn't turn them into jagged steps.
+3. **Averaging similar patches** (a *non-local* filter). For every group Bayerz looks nearby for
+   places whose surroundings look alike, and averages them, giving more weight to the most similar.
+   Differences are compared with the noise expected at that point, so dark and bright areas are
+   treated in the same way. This gives a first clean estimate.
+4. **Deciding how much to clean each group** (a *Wiener* step, as in the NL-Bayes method). A second
+   pass looks for similar places again, this time on the clean estimate, where they are easier to
+   recognise. It removes only the noise: where the surroundings vary more than the noise would, the
+   detail is kept. The Detail control lowers the noise this step assumes in the brightness.
+5. **Repeating at half the size.** Here the noise is half as strong and the search reaches twice as
+   far. What changes in the coarse shapes is added to the result (Coarse noise), so no blotches are
+   left in flat areas.
+6. **Applying Luminance and Colour**, which decide how much of the change to keep, separately for
+   brightness and colour.
 
-When the photo is shown at a quarter of its size or less (the whole photo in the darkroom),
-only the half-size step runs: the finest noise is averaged away by showing it small, and it
-costs a quarter of the work. The full chain runs when you zoom in and when you export.
+When you see the photo at a quarter of its size or less, as when the darkroom shows all of it, only
+the half-size step runs. Reducing the photo already averages out the finest noise, and the work is a
+quarter. The full chain runs when you zoom in and when you export.
 
-On the graphics card it takes about 0.24 seconds for a 20-megapixel photo, and about 60 ms
-for the whole photo shown on the screen.
+On the graphics card a 20-megapixel photo takes about 0.24 seconds, and about 60 ms when the whole
+photo is shown on the screen.
 
 ## Where it sits in the pipeline
 
-After the [hot pixels](hot-pixels.md), the [highlights](highlights.md) and the
-[chromatic aberration](chromatic-aberration.md), before the [demosaic](demosaic.md); the denoises with a mask right after the module's own. It is part of
-the first, kept part of the chain: moving its slider, or a denoise's mask, develops the photo
-again from the start. See [The pipeline](../how-it-works/pipeline.md).
+After the [hot pixels](hot-pixels.md), the [highlights](highlights.md) and the [chromatic
+aberration](chromatic-aberration.md), and before the [demosaic](demosaic.md). Masked denoises come
+right after the module's own. It belongs to the early part of the chain, the one kept ready while
+you edit, so moving one of its sliders, or a denoise's mask, develops the photo again from the
+start. See [The pipeline](../how-it-works/pipeline.md).
 
 ## From the command line
 

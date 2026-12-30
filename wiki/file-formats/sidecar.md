@@ -1,12 +1,13 @@
 # The sidecar
 
-The text file beside each photo that holds its edit.
+The text file next to each photo where its edit is kept.
 
-The edit of `photo.ORF` is kept in `photo.ORF.bz`, in the same folder. It is plain text (ZON,
-Zig’s own data notation), short, and safe to copy, back up, put under version control or
-delete. Deleting it puts the photo back to its default look.
+The edit of `photo.ORF` is in `photo.ORF.bz`, in the same folder. It is a short plain text file in
+ZON, the notation that the Zig language uses for data. You can safely copy it, back it up, keep it
+under version control or delete it. If you delete it, the photo goes back to its default look.
 
-A sidecar is written whole or not at all: the new one is complete before it replaces the old.
+Bayerz completes the new sidecar before it replaces the old one, so you never end up with half a
+file.
 
 ## What it holds
 
@@ -39,25 +40,26 @@ A sidecar is written whole or not at all: the new one is complete before it repl
 }
 ```
 
-- `schema`: the version of the format. Bayerz reads every older schema and writes the
-  newest; a sidecar from a newer Bayerz is read but never written over.
-- `written_by`: the Bayerz that saved it last.
-- `rating`: the photo's rating, 1 to 5 stars or `.rejected`; absent when it has none. It is
-  the photo's, whatever the variant (set in the [Library](../library/ratings.md#rating-photos)
-  or with [`bayerz rate`](../command-line/rate.md)). A sidecar holding nothing but a rating
-  does not count as an edit, and goes away when the rating does.
-- `current`: the [variant](../editing/variants.md) commands use.
-- `edit`: the instances in the order they run, and the named masks.
-- `history`: every change, with its time; undo and redo walk it.
-- `snapshots`: pinned points, each with its own copy of the edit.
+- `schema` is the version of the format. Bayerz reads all the older ones and writes the newest. It
+  can read a sidecar from a newer Bayerz, but never writes over it.
+- `written_by` is the version of Bayerz that saved it last.
+- `rating` is the photo's rating, from 1 to 5 stars or `.rejected`, and is missing if there is none.
+  It belongs to the photo and not to a variant. You set it in the
+  [Library](../library/ratings.md#rating-photos) or with [`bayerz rate`](../command-line/rate.md). A
+  sidecar with only a rating doesn't count as an edit, and is deleted when you take the rating away.
+- `current` is the [variant](../editing/variants.md) that commands use.
+- `edit` holds the instances, in the order they run, and the named masks.
+- `history` holds every change with its time. Undo and redo move along it.
+- `snapshots` holds the pinned points, each with its own copy of the edit.
 
-Text in it (a snapshot’s name, a layer’s label) is UTF-8: any script, but no `"` or `\`
-(there are no escapes), no control characters and no invisible characters that reorder what
-is shown. Internal names (variants, instances, masks) stay `a-z`, digits, `_` and `-`.
+The text inside, such as the name of a snapshot or the label of a layer, is UTF-8 and can be in any
+script. It can't contain `"` or `\` (there are no escapes), control characters, or invisible
+characters that change the order of what you see. Internal names (variants, instances, masks) only
+use `a-z`, digits, `_` and `-`.
 
 ## Editing it by hand
 
-You may. Bayerz notices the change the next time it reads the sidecar, and records it in the
-history as one entry, so it can be undone like any other. A sidecar it cannot read is never
-written over: the darkroom opens the photo with its edit locked, and commands stop with a
-message giving the line.
+You can change the file in a text editor. The next time Bayerz reads it, it notices and adds your
+changes to the history as one entry, which you can undo like any other. If Bayerz can't read a
+sidecar, it never writes over it. The darkroom opens the photo with its edit locked, and commands
+stop with a message that gives the line.

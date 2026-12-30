@@ -1,12 +1,15 @@
 # Install
 
-Two ways to get Bayerz: the installer, or from source with one compiler; and how to keep it up to date or go back.
+How to install Bayerz, with the installer or from its source code, and how to update it or go back
+to an earlier version.
 
-Bayerz is two programs that always travel together: `bayerz`, the one you run, and `bayerz-decode`, the sealed helper that reads RAW files. Linux on x86-64 is what is supported today.
+Bayerz is made of two programs that have to stay together: `bayerz`, the one you run, and
+`bayerz-decode`, the isolated helper that reads RAW files. For now it supports Linux on x86-64.
 
 ## With the installer
 
-Download the script, read it, run it. It never asks for root: everything goes in your home folder.
+Download the script, have a look at it if you like, and run it. It never asks for root, because
+everything goes in your home folder.
 
 ```console
 curl -fsSLO https://raw.githubusercontent.com/pankaspe/bayerz/main/install.sh
@@ -14,7 +17,9 @@ less install.sh      # every step is explained at the top
 sh install.sh
 ```
 
-It picks the build for your processor, downloads over HTTPS only, checks the release’s signature and checksum, makes sure the archive holds only Bayerz’s files, tries the new program, and only then switches to it. Each step gets one line:
+The script picks the build that suits your processor and downloads it over HTTPS only. It then
+checks the release's signature and checksum, makes sure the archive contains nothing but Bayerz's
+files, and tries the new program before switching to it. You get one line for each step:
 
 ```console
 sh install.sh --from ~/Downloads/bayerz
@@ -31,12 +36,18 @@ sh install.sh --from ~/Downloads/bayerz
 ```
 
 > [!TIP]
-> Install `minisign` first (it is in most distributions): the installer checks that the release was signed with the project’s key and stops if it was not, or if minisign is missing. `--no-signature` installs on the checksum alone, which only proves the file was not damaged on the way, not who made it.
+> Install `minisign` first (most distributions have it). The installer uses it to check that the
+> release was signed with the project's key, and stops if the signature is wrong or minisign is
+> missing. With `--no-signature` it relies on the checksum alone, which tells you the file wasn't
+> damaged on the way, but not who made it.
 
 > [!WARNING]
-> If the archive does not match its checksum, nothing is installed and the version you had stays as it was. Download it again; if it keeps failing, tell us.
+> If the archive doesn't match its checksum, nothing is installed and the version you had stays as
+> it was. Try downloading it again, and tell us if it keeps failing.
 
-Files go in `~/.local/share/bayerz`, one folder per version, and `~/.local/bin/bayerz` points to the current one. If `~/.local/bin` is not in your `PATH`, the installer prints the one line to add for bash, zsh or fish.
+The files go in `~/.local/share/bayerz`, with one folder per version, and `~/.local/bin/bayerz`
+points to the one in use. If `~/.local/bin` is not in your `PATH`, the installer prints the line to
+add for bash, zsh or fish.
 
 | Option | What it does |
 | --- | --- |
@@ -45,7 +56,8 @@ Files go in `~/.local/share/bayerz`, one folder per version, and `~/.local/bin/b
 
 ## Updates and going back
 
-In the window: gear menu → **Check for updates** ([how it goes](../darkroom/window.md#updates)). Or in a terminal:
+From the window, open the gear menu and choose **Check for updates** ([more about
+it](../darkroom/window.md#updates)). From a terminal:
 
 ```console
 bayerz update --check     # only look
@@ -54,11 +66,14 @@ bayerz update --rollback  # back to the one you had
 Back to 0.10.11; 0.10.12 is kept, and another --rollback returns to it.
 ```
 
-Bayerz never looks for updates on its own. An update is checked exactly like an installation, switches both programs in one step, and keeps the version it replaces, so `--rollback` brings it back at once, and another `--rollback` returns.
+Bayerz never looks for updates on its own. When you ask for one, it goes through the same checks as
+an installation, replaces both programs in one step and keeps the version you had. `--rollback`
+brings that version back at once, and a second `--rollback` returns to the new one.
 
 ## From source
 
-Bayerz can always be built from source. It needs one thing: the Zig compiler, version 0.17.1 exactly, from `ziglang.org/download`. No other libraries, no other compilers.
+You can always build Bayerz from its source code. All it needs is the Zig compiler, version 0.17.1
+exactly, from `ziglang.org/download`; there are no libraries or other compilers to install.
 
 ```console
 git clone --branch v0.15.5 https://github.com/pankaspe/bayerz.git
@@ -69,17 +84,22 @@ bayerz 0.15.5
 ```
 
 > [!NOTE]
-> Zig still changes from one release to the next, so any other version is refused at once,
-> with one line saying which one to get: `Bayerz builds with Zig 0.17.1 exactly, this is Zig 0.17.0`.
+> Zig still changes a lot between releases, so the build stops at once with any other version and
+> tells you which one to get: `Bayerz builds with Zig 0.17.1 exactly, this is Zig 0.17.0`.
 
-The programs land in `zig-out/bin/`. Keep them together: Bayerz looks for its helper next to itself. To use it from anywhere, copy both to a folder in your `PATH`, such as `~/.local/bin`.
+You will find the programs in `zig-out/bin/`. Keep them in the same folder, because Bayerz looks for
+its helper next to itself. To run it from anywhere, copy both to a folder in your `PATH`, such as
+`~/.local/bin`.
 
 > [!WARNING]
-> A copy built by hand is yours to manage: `bayerz update` leaves it alone (exit code 4). Update it the way you built it: `git fetch --tags`, check out the new tag, build again.
+> `bayerz update` doesn't touch a copy you built yourself (exit code 4). To update it, run `git
+> fetch --tags`, check out the new tag and build again.
 
 ## Graphics card
 
-Bayerz develops on the graphics card through Vulkan when it can. Any card with a Vulkan driver that offers compute should do: it is tested on an AMD Radeon RX 6650 XT and an Intel UHD 620. Without one, or when the card fails, the processor does the same work, only slower.
+Bayerz develops on the graphics card whenever it can, through Vulkan. Any card with a Vulkan driver
+that offers compute should work; we test on an AMD Radeon RX 6650 XT and an Intel UHD 620. If you
+don't have one, or if the card fails, the processor does the same work more slowly.
 
 ```console
 bayerz render photo.ORF -o photo.jpg
@@ -88,7 +108,8 @@ bayerz render photo.ORF -o photo-cpu.jpg --backend cpu
 photo-cpu.jpg: jpeg, 3888 × 5184, 8-bit, 1785790 bytes (cpu)
 ```
 
-The end of the line says where the picture was developed. The two pictures agree to within one 8-bit step.
+The end of each line tells you where the picture was developed. The two pictures are the same to
+within one 8-bit step.
 
 ## Check it works
 
@@ -99,4 +120,5 @@ bayerz darkroom photo.ORF
 ```
 
 > [!TIP]
-> To remove Bayerz installed by the installer: `rm -r ~/.local/share/bayerz ~/.local/bin/bayerz`. Your photos and their edits are not touched.
+> To remove a Bayerz put there by the installer, run `rm -r ~/.local/share/bayerz
+> ~/.local/bin/bayerz`. Your photos and their edits stay where they are.

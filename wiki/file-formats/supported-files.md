@@ -1,6 +1,6 @@
 # Supported files
 
-The RAW files Bayerz reads and the pictures it writes.
+The RAW files that Bayerz can read, and the pictures it can write.
 
 ## Read
 
@@ -18,24 +18,24 @@ The RAW files Bayerz reads and the pictures it writes.
 | RAF | Fujifilm | The X bodies with an X-Trans sensor, from the X-Pro1, X-E1 and X100S to the X-T50, X-E5 and X100VI, the X20, X30, X70, XQ1 and XQ2; and those with a Bayer sensor: the GFX from the 50S to the 100RF, the X-A series, X-T100 and X-T200, XF10, X100 (the first), X10, X-S1, XF1, and the FinePix F, HS, S and SL that write RAF: uncompressed, lossless and lossy compressed, at 12, 14 and 16 bits; every sample identical to LibRaw's, on the files of each model in [Supported cameras](supported-cameras.md). The camera's dynamic range at 200 or 400 % is followed: the photo opens as bright as its JPEG, with more in the highlights. The lens distortion and the darker corners the camera records are undone. The EXR bodies, X10, X-S1 and XF1 hold two frames: the first is developed. Every module works on X-Trans photos too, with a [demosaic of our own](../notes/x-trans.md). Not read: the Super CCD sensors (S2 Pro to S5 Pro, S5000 to S9600, S100FS) |
 | DNG | Any camera, phone or converter writing Bayer, X-Trans, monochrome or linear DNG | The file's opcodes are made: bad pixels, gain maps, tables and curves when it is read; its distortion, vignetting and lens shading by the [Lens](../modules/lens.md) row (DJI's drones, phones). A white stated above the value where the photosites really stop is lowered to it, so burnt highlights stay white. A **linear DNG** holds pixels already demosaiced (Apple's ProRAW, Samsung's Expert RAW, Adobe's converter): what works on the sensor's mosaic (hot pixels, raw denoise, lateral chromatic aberration) is not used on it, and says so. The brightening a phone's DNG asks for area by area (its *profile gain table*) is not followed: such a photo opens darker and flatter than on the phone. Not read yet: DNGs compressed as **JPEG XL** (some recent phones write them), as lossy JPEG or in floating point, and those of colour sensors without a colour matrix |
 
-Bayerz also reads what the camera made a file from: High Res, Live ND/GND, HDR, focus
-stacking, and the bracket or burst a frame belongs to (see [info](../command-line/info.md));
-the darkroom shows it on the photo's tab and in its Info tab.
+Bayerz also recognises how the camera made a file: High Res, Live ND/GND, HDR, focus stacking, and
+the bracket or burst that a frame belongs to (see [info](../command-line/info.md)). The darkroom
+shows this on the photo's tab and in its Info tab.
 
-Other RAW formats (Hasselblad 3FR, Sigma X3F…) are not
-read yet. A file Bayerz cannot read is refused with a message saying why (exit code 4), never
-half developed. In the darkroom its tab names the camera and offers to
-[report it](../darkroom/opening-photos.md#a-camera-not-supported-yet). The cameras tried one by one
-are in [Supported cameras](supported-cameras.md).
+Other RAW formats, such as Hasselblad's 3FR and Sigma's X3F, are not supported yet. When Bayerz
+can't read a file it says why (with exit code 4) and doesn't develop it at all, so you never get a
+half-finished picture. In the darkroom, the photo's tab gives the name of the camera and lets you
+[report it](../darkroom/opening-photos.md#a-camera-not-supported-yet). The cameras we have tried are
+listed in [Supported cameras](supported-cameras.md).
 
-Every RAW is read by `bayerz-decode`, a small separate program locked down by the kernel: it
-can read that one file and hand back the pixels, nothing else. So is a camera's own JPEG,
-when a [Colour grading](../modules/colour-grading.md#match) is matched to the camera: the
-helper reads it (or the preview inside the RAW) at an eighth of its size, baseline JPEGs
-only.
+RAW files are read by `bayerz-decode`, a small separate program that the kernel keeps isolated: all
+it can do is read that one file and hand back the pixels. It also reads the camera's own JPEG when
+you match a [Colour grading](../modules/colour-grading.md#match) to the camera. In that case it
+reads the JPEG, or the preview inside the RAW, at an eighth of its size, and only if it is a
+baseline JPEG.
 
-Finished pictures are shown in the [Library](../library/overview.md#pictures-that-are-not-raw) and in the image viewer, not
-developed. They too are read by `bayerz-decode`.
+Finished pictures appear in the [Library](../library/overview.md#pictures-that-are-not-raw) and in
+the image viewer, but can't be developed. They too are read by `bayerz-decode`.
 
 | Format | Read | Refused |
 |---|---|---|
@@ -44,23 +44,28 @@ developed. They too are read by `bayerz-decode`.
 | **TIFF** (`.tif`, `.tiff`) | Grey, RGB or with a palette, 1 to 32 bits, floating point too; plain, LZW, ZIP, PackBits or JPEG; the first page | CMYK, Lab, a sensor's data, rarer compressions |
 | **WebP** (`.webp`) | Lossy and lossless; an animation's first frame | None |
 
-What is see-through is laid on white. A file of more than 134 million pixels is refused.
+Transparent areas are shown on white. Files with more than 134 million pixels are refused.
 
 ### Small raws
 
-Canon's **sRAW and mRAW**, Sony's lossless **M and S** and Nikon's **small raw** hold fewer, finished pixels: the camera
-has already mixed the colours of its photosites, multiplied them for its own white balance, and stored the colour of
-every two or four pixels once. Bayerz undoes that white balance, so white balance, its presets and
-the colours work as on the full-size photo, and the exposure is the same. What works on the sensor's mosaic is not
-used on them, and says so: hot pixels, raw denoise, lateral chromatic aberration, capture sharpening's auto radius.
-The camera's choice cannot be taken back: burnt highlights hold less than in the full-size file.
+Canon's **sRAW and mRAW**, Sony's lossless **M and S** and Nikon's **small raw** have fewer pixels,
+and those pixels are already finished. The camera has mixed the colours of its photosites,
+multiplied them for its own white balance, and stored the colour only once for every two or four
+pixels. Bayerz undoes that white balance, so white balance, its presets and the colours work as they
+do on the full-size photo, at the same exposure.
+
+The tools that work on the sensor's mosaic are not used on these files, and their rows say so: hot
+pixels, raw denoise, lateral chromatic aberration and the auto radius of capture sharpening. Some of
+what the camera did can't be undone, and burnt highlights keep less detail than in the full-size
+file.
 
 ### Nikon High Efficiency
 
-The *High Efficiency* and *High Efficiency★* files of the Z 8, Z 9, Z f, Z6III, Z5II and Z50II are not read. Their
-compression, TicoRAW by intoPIX, is covered by patents, and Bayerz leaves it out until it is clear that a free program
-may include it. On those cameras choose *Lossless compression* for the RAW, which opens in full. Files already taken in
-High Efficiency can be converted to DNG with Adobe's free DNG Converter.
+Bayerz can't read the *High Efficiency* and *High Efficiency★* files of the Z 8, Z 9, Z f, Z6III,
+Z5II and Z50II. Their compression, TicoRAW by intoPIX, is covered by patents, and we are leaving it
+out until it is clear that a free program may include it. On those cameras, set the RAW recording to
+*Lossless compression*, which Bayerz reads fully. If you already have High Efficiency files, you can
+convert them to DNG with Adobe's free DNG Converter.
 
 ## Write
 
@@ -71,8 +76,10 @@ High Efficiency can be converted to DNG with Adobe's free DNG Converter.
 | PNG | 8 or 16 bit | Marked sRGB, or the ICC profile of another space |
 | WebP | 8 bit | Lossless, or with a quality (lossy, colour at half the size); ICC profile embedded; 16383 pixels a side at most |
 
-Pictures are in sRGB unless `render --profile` names another space (Display P3, Adobe RGB, ProPhoto, Rec. 2020, CMYK for print, or an ICC profile file: see [render](../command-line/render.md#output-colour-spaces)). `render` picks the format from the file’s extension, or `--format`.
-A picture is written whole or not at all: an interrupted export never leaves half a file.
+Pictures are written in sRGB unless you choose another space with `render --profile` (Display P3,
+Adobe RGB, ProPhoto, Rec. 2020, CMYK for print, or an ICC profile file; see
+[render](../command-line/render.md#output-colour-spaces)). `render` takes the format from the file’s
+extension or from `--format`. If an export is interrupted, it doesn't leave half a file behind.
 
 ## Bayerz’s own files
 

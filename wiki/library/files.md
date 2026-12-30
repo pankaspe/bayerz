@@ -1,9 +1,9 @@
 # Working with files
 
-Renaming, copying, moving and deleting photos, each with its edit.
+Renaming, copying, moving and deleting photos without losing their edits.
 
-A **right click** on a photo opens its menu (on a photo not selected, it selects it first; on
-a selection, it acts on all of it):
+**Right click** a photo to open its menu. If the photo isn't selected, it gets selected first; if
+several are, the menu acts on all of them:
 
 | Item | Does |
 |---|---|
@@ -17,34 +17,38 @@ a selection, it acts on all of it):
 | **Move to the trash** (`Delete`) | Puts the selection in the trash. |
 | **Delete permanently…** (`Shift+Delete`) | Deletes the selection for good, after asking. |
 
-A folder's menu has **Open folder**, **Show in the file manager**, **Copy path**, **Rename…** and
-**Move to the trash** (see [Folders](folders.md#folders)). The empty space has **New folder…**.
+The menu of a folder has **Open folder**, **Show in the file manager**, **Copy path**, **Rename…**
+and **Move to the trash** (see [Folders](folders.md#folders)). Right click an empty space for **New
+folder…**.
 
-Whatever you do to a photo, its **edit goes with it**: the sidecar (`NAME.ORF.bz`) is renamed,
-copied, moved or deleted together with the photo, so an edit never loses its photo. The
-[JPEG of the same shot](overview.md#a-raw-and-its-jpeg) goes with its RAW too: renamed, copied or moved, both go or
-neither does. Nothing else goes with it: an `.xmp` of another program stays a file of its own. A photo open in a tab is closed first (but for a copy).
+Whatever you do to a photo, **its edit goes with it**: the sidecar (`NAME.ORF.bz`) is renamed,
+copied, moved or deleted together with the photo. The [JPEG of the same
+shot](overview.md#a-raw-and-its-jpeg) follows its RAW too, and when you rename, copy or move them,
+either both go or neither does. No other file is involved, so an `.xmp` made by another program
+stays where it is. If the photo is open in a tab, the tab is closed first, except for a copy.
 
-**Renaming.** `F2` asks for the new name; the extension stays as it is (typing it again does no
-harm). A name already taken in the folder is refused, and nothing changes.
+**Renaming.** `F2` asks for the new name. The extension stays the same, whether or not you type it.
+If the folder already has a file with that name, Bayerz refuses it and changes nothing.
 
-**Copying and moving.** The desktop's own dialog asks for the folder. The photos are copied in
-the background, one after another, while you keep working; the bar under the grid says how far
-it is ("Copying 3 of 12") and **Stop** ends it after the photo in hand. Then a line says what
-was done: how many copied, how many were already there, how many could not be done and why.
+**Copying and moving.** You choose the folder in your desktop's own dialog. The photos are then
+copied in the background, one after another, while you keep working. The bar under the grid shows
+the progress ("Copying 3 of 12"), and **Stop** ends the job after the current photo. When it is
+over, a line tells you how many photos were copied, how many were already there, and how many
+couldn't be copied and why.
 
-- **Nothing is ever overwritten**: a photo whose name is already in the folder is left as it
-  is, the one in the folder too.
-- **Each copy is checked**: written to the disk, then read back and compared with the original
-  byte for byte; a copy that differs is deleted and counted as not done. The copy keeps the
-  original's date.
-- **Moving** on the same disk is a rename, at once. To another disk it is a checked copy, and
-  only then is the original deleted.
+- **Nothing is ever overwritten.** If the folder already has a photo with that name, both are left
+  as they are.
+- **Every copy is checked.** After writing it, Bayerz reads it back and compares it with the
+  original byte for byte; if it differs, the copy is deleted and counted as failed. Copies keep the
+  date of the original.
+- **Moving** within the same disk is just a rename, and takes no time. Moving to another disk makes
+  a checked copy first, and only then deletes the original.
 
 **The trash.** `Delete` puts the selected photos in your desktop's trash, the same one your file
-manager uses: they can be put back from there. A photo on the home disk goes to your home's
-trash; one on an external disk to that disk's own trash (`.Trash-1000` at its top), as file
-managers do. A disk that cannot hold a trash says so, and the photo stays.
+manager uses, and you can restore them from there. Photos on your home disk go to your home's trash,
+and those on an external disk to that disk's own (`.Trash-1000`, at its top level), as file managers
+do. If a disk can't have a trash, Bayerz tells you and leaves the photo alone.
 
-**Deleting permanently.** `Shift+Delete` asks first (`Cancel` is chosen, so `Enter` keeps the
-photos), then deletes the photos and their edits for good. When JPEGs of the same shots go too, it says how many.
+**Deleting permanently.** `Shift+Delete` deletes the photos and their edits for good, after asking
+you to confirm. `Cancel` is preselected, so pressing `Enter` keeps the photos. If JPEGs of the same
+shots are going too, it says how many.

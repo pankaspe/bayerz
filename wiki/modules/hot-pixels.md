@@ -1,32 +1,32 @@
 # Hot pixels
 
-Fixes the sensor's hot pixels: the lone red, green or blue dots that long exposures and high
-ISO leave.
+Removes the single red, green or blue dots that appear in long exposures and at high ISO.
 
 **In the darkroom:** DEVELOP, inside **Sensor** (Raw) · **Key** `hot_pixels` · runs once · on
 until you switch it off · no mask
 
 ## What it does
 
-A few of the sensor's millions of photosites leak: they read far more light than they saw,
-more so when the sensor is warm, the exposure long or the ISO high. After the demosaic each
-one becomes a small red, green or blue dot. Hot pixels finds them and gives each the light of
-its neighbours.
+A few of the millions of photosites on a sensor report far more light than they received, especially
+when the sensor is warm, the exposure is long or the ISO is high. After the demosaic each of them
+becomes a small red, green or blue dot. Hot pixels finds them and gives them the light of their
+neighbours.
 
-A pixel counts as hot only when it stands far above **every one** of its eight nearest
-neighbours of its colour, and **alone**: a real point of light, a star or a glint, is always
-spread by the lens over the pixels around it, which a hot pixel never is. So stars, glints
-and fine detail are kept. On an OM-1 photo at ISO 200 it fixes a few dozen pixels out of 20
-million; at ISO 12 800 a few thousand.
+To count as hot, a pixel has to be far brighter than **every one** of its eight nearest neighbours
+of the same colour, and has to be **alone**. A real point of light, such as a star or a reflection,
+is always spread by the lens over the pixels around it, so stars, reflections and fine detail are
+left alone. In an OM-1 photo at ISO 200 the module fixes a few dozen pixels out of 20 million; at
+ISO 12 800, a few thousand.
 
 ## When to use it
 
-- **Leave it on.** It costs about 3 ms on the graphics card and changes nothing else.
-- **Switch it off** only to see the sensor's raw data as it is.
-- **Advanced:** lower **Threshold** if some dots are left; raise it if a tiny real detail is
-  taken for a hot pixel.
+- **Leave it on.** It takes about 3 ms on the graphics card and changes nothing else.
+- **Switch it off** if you want to see the sensor's raw data as they are.
+- Under **Advanced**, lower **Threshold** if some dots are left, or raise it if a tiny real detail
+  is mistaken for a hot pixel.
 
-On files without a mosaic (linear DNGs, small raws, monochrome sensors) it is not used, and its line says so.
+It isn't used on files without a mosaic (linear DNGs, small raws, monochrome sensors), and its line
+tells you so.
 
 ## Controls
 

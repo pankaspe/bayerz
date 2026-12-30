@@ -1,15 +1,15 @@
 # Fotocamere supportate
 
-Le fotocamere con le cui foto Bayerz è stato provato, e com'è andata con ognuna.
+Le fotocamere con cui abbiamo provato Bayerz, e il risultato di ognuna.
 
 <!-- Made by .claude/notes/cameras_it.py from the English page. -->
 
-- **Verificata**: ogni file di prova è stato letto e sviluppato, e ogni valore letto è identico a quello che legge LibRaw. I file piccoli (sRAW e mRAW di Canon, M e S di Sony, lo small raw di Nikon) contengono pixel già finiti, che ogni programma scala a modo suo: quelli sono stati sviluppati accanto alla foto a dimensione piena.
-- **Verificata, ma non si apre ogni tipo dei suoi file**: come sopra, ma la fotocamera può scrivere anche un tipo di RAW che Bayerz non legge ancora (High Efficiency di Nikon, coperto da brevetti, o i file compressi più nuovi di Sony).
-- **Si apre, non verificata**: le foto si aprono e si sviluppano, ma i valori letti non sono risultati identici a quelli di un altro programma.
-- **Non supportata**: la foto non si apre, o non si può sviluppare. La sua scheda dice perché, e offre di segnalare la fotocamera.
+- **Verificata**: abbiamo letto e sviluppato ogni file di prova, e ogni valore è identico a quello che legge LibRaw. I file piccoli (sRAW e mRAW di Canon, M e S di Sony, lo small raw di Nikon) contengono pixel già finiti, che ogni programma scala a modo suo, quindi li abbiamo confrontati con la foto a dimensione piena.
+- **Verificata, ma non si apre ogni tipo dei suoi file**: come sopra, ma la fotocamera può scrivere anche un tipo di RAW che Bayerz non sa ancora leggere (High Efficiency di Nikon, coperto da brevetti, o i file compressi più nuovi di Sony).
+- **Si apre, non verificata**: le foto si aprono e si sviluppano, ma non abbiamo potuto confermare che i valori siano identici a quelli di un altro programma.
+- **Non supportata**: la foto non si apre o non si può sviluppare. La sua scheda spiega perché e ti permette di segnalare la fotocamera.
 
-Una fotocamera che non è qui non è stata provata. Un ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW o RAF di un altro modello magari si legge, ma non si sviluppa finché Bayerz non ha i suoi colori. Un DNG porta con sé i propri, quindi si aprono quasi tutte le fotocamere che scrivono un DNG con un sensore Bayer, X-Trans o monocromatico, e così i DNG lineari di telefoni e convertitori. I formati sono in [File supportati](supported-files.md).
+Se una fotocamera non è nell'elenco, non l'abbiamo provata. Bayerz potrebbe riuscire a leggere un ORF, RW2, ARW, CR2, CR3, NEF, PEF, SRW o RAF di un altro modello, ma non può svilupparlo finché non ha i colori di quella fotocamera. Un DNG contiene i propri colori, quindi funzionano quasi tutte le fotocamere che ne scrivono uno, con un sensore Bayer, X-Trans o monocromatico, e anche i DNG lineari di telefoni e convertitori. I formati sono descritti in [File supportati](supported-files.md).
 
 ## Apple
 
@@ -630,5 +630,5 @@ E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2,
 
 ## Manca una fotocamera
 
-1. Dai un file RAW a [raw.pixls.us](https://raw.pixls.us/), la raccolta che usano tutti i programmi liberi per i RAW. Ciò che si dà lì è pubblico, in CC0: chiunque può usarlo per qualunque cosa. Dai una foto in cui non ci sia niente di privato.
+1. Dai un file RAW a [raw.pixls.us](https://raw.pixls.us/), la raccolta usata da tutti i programmi liberi per i RAW. Tutto quello che contiene è pubblico in CC0, quindi chiunque può usarlo per qualsiasi scopo. Scegli una foto in cui non ci sia nulla di privato.
 2. Apri la foto in Bayerz e premi **Segnala su GitHub**, o apri a mano una [segnalazione](https://github.com/pankaspe/bayerz/issues/new) con il nome della fotocamera.

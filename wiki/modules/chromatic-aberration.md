@@ -1,32 +1,33 @@
 # Chromatic aberration
 
-Takes out the colour fringes a lens leaves: red and blue edges towards the corners, and purple
-rims on dark edges against bright light.
+Removes the coloured edges a lens leaves behind: red and blue ones towards the corners, and purple
+ones on dark edges against bright light.
 
 **In the darkroom:** DEVELOP, inside **Sensor** (Raw) · **Key** `chromatic_aberration` · runs
 once · on by default · no mask
 
 ## What it does
 
-A lens bends each colour of light a little differently. Two kinds of fringe come of it:
+A lens bends each colour of light slightly differently, and this causes two kinds of fringe:
 
-- **Lateral** chromatic aberration: the lens draws the red and the blue picture a little
-  larger or smaller than the green one. At the centre nothing shows; towards the corners every
-  edge gets a coloured rim on one side (red, cyan) and its opposite on the other (blue,
-  yellow). Bayerz reads how far red and blue are shifted **from the photo itself** and moves
-  them back over the green, before the colours are filled in. Nothing to set: it is on, and a
-  photo with no shift is left as it is.
-- **Purple fringe** (longitudinal chromatic aberration): blue and red come into focus a little
-  before or behind green, so dark edges against bright light (branches against the sky, a
-  window frame) get a violet or magenta rim, at the centre of the frame too and mostly at wide
-  apertures. It is not a shift, so it cannot be moved back: Bayerz greys the rim where it is.
+- **Lateral** chromatic aberration appears because the lens draws the red and blue images slightly
+  larger or smaller than the green one. You see nothing at the centre, but towards the corners every
+  edge gets a coloured rim on one side (red, cyan) and the opposite colour on the other (blue,
+  yellow). Bayerz measures how far red and blue have shifted **from the photo itself** and lines
+  them up with green again, before the colours are filled in. There is nothing to set, and a photo
+  without any shift is left as it is.
+- **Purple fringe** (longitudinal chromatic aberration) appears because blue and red come into focus
+  slightly in front of or behind green. Dark edges against bright light, such as branches against
+  the sky or a window frame, get a violet or magenta rim, even at the centre of the frame and mostly
+  at wide apertures. Since nothing has shifted here, there is nothing to line up, and Bayerz turns
+  the rim grey instead.
 
 ## When to use it
 
-Leave both on. **Chromatic aberration** costs almost nothing and does nothing where the lens
-needs nothing. Raise **Purple fringe** to **High** when rims still show on branches or
-backlit edges at 100 %; turn it **Off** for a photo whose purple sits right against strong
-edges on purpose (a purple flower against a dark background, lit from behind).
+Leave both on. **Chromatic aberration** takes almost no time, and does nothing if the lens doesn't
+need it. Set **Purple fringe** to **High** if you still see rims on branches or backlit edges at 100
+%. Turn it **Off** when purple belongs right next to a strong edge, as in a purple flower lit from
+behind against a dark background.
 
 ## Controls
 
@@ -37,38 +38,40 @@ In the darkroom these are lines of the **Sensor** row in DEVELOP.
 | Chromatic aberration | `lateral` | on, off | on | Red and blue realigned with green, the shift read from the photo |
 | Purple fringe | `fringe` | Off, Low, High | Low | Low greys purple and magenta rims on strong edges; High also takes the weaker edges and a wider range of hues |
 
-On linear DNGs and the cameras' small raws, already demosaiced, **Chromatic aberration** is not used: there are no separate red and
-blue photosites left to move. **Purple fringe** works as ever. On a monochrome sensor neither has
-anything to do. The lines say so.
+Linear DNGs and the cameras' small raws are already demosaiced, so they have no separate red and
+blue photosites to move and **Chromatic aberration** isn't used. **Purple fringe** works as usual.
+On a monochrome sensor neither has anything to do. The lines in the panel tell you when this is the
+case.
 
 ## How it works
 
-**Reading the shift.** 140 tiles spread over the photo, from edge to edge, are read on the raw
-sensor data. In each tile with enough detail, the red pixels are compared with the green
-around them: which small move of the green makes it best match the red (allowing the tile's
-red to be brighter or darker than its green, so coloured things work too)? The same for blue.
-Then one smooth description of the whole frame is fitted to all the tiles: a small
-translation plus a magnification that changes from the centre to the corners, which is what a
-lens does. Tiles that disagree with the rest (a coloured edge, something that moved) count
-less at each of six rounds. With fewer than ten tiles that agree, or a shift under a tenth of
-a pixel everywhere, nothing is corrected. A shift between 6 and 8 pixels is believed only when a
-third of the tiles agree; a larger one never. On a 20 MP photo the reading takes about 20 ms, once
-per photo.
+**Measuring the shift.** Bayerz looks at 140 tiles of the raw sensor data, spread over the whole
+photo. In each tile with enough detail, it compares the red pixels with the green around them and
+looks for the small movement that makes the two match best (the tile's red may be brighter or darker
+than its green, so coloured subjects work too). Then it does the same for blue.
 
-**Moving red and blue back.** Each red and blue pixel of the sensor then takes the value its
-colour has where the lens moved its light to: the green there (filled in along the edges)
-plus the colour's difference from green, which changes slowly and is filled in between the
-colour's own pixels. Green, which holds the detail, is never touched. This runs before the
-demosaic, so the demosaic works on aligned colours.
+Next it fits all the tiles with one smooth description of the frame: a small translation, plus a
+magnification that changes from the centre to the corners, which is how a lens behaves. This takes
+six rounds, and in each one the tiles that disagree with the rest (a coloured edge, something that
+moved) count less. If fewer than ten tiles agree, or if the shift is under a tenth of a pixel
+everywhere, nothing is corrected. A shift between 6 and 8 pixels is accepted only when a third of
+the tiles agree, and a larger one never is. On a 20 MP photo this takes about 20 ms, once per photo.
 
-**Purple fringe.** After the demosaic, each pixel whose hue lies between violet and magenta is
-greyed (its brightness kept) by how strongly purple it is and by the contrast around it: the
-difference between the brightest and the darkest pixel within a few pixels, in stops. A
-purple object in even light has no such contrast around it and keeps its colour; the blue of
-a sky lies outside the fringe's hues. Low counts contrast from 2 stops, fully from 3.5; High
-from 1.2 to 2.5, over a slightly wider range of hues.
+**Lining up red and blue.** Each red and blue pixel then takes the value its colour has at the point
+where the lens moved its light. That value is the green at that point (filled in along the edges)
+plus the difference between the colour and green, which changes slowly and can be filled in between
+pixels of the same colour. Green carries the detail and is never touched. All this happens before
+the demosaic, which then works on aligned colours.
 
-On the graphics card both together cost about 7 ms on a 20 MP photo (plus 20 ms to read the shift, once per photo); without one about 0.17 s.
+**Purple fringe.** After the demosaic, pixels with a hue between violet and magenta are turned grey,
+keeping their brightness. How much depends on how purple they are and on the contrast around them,
+which is the difference in stops between the brightest and the darkest pixel within a few pixels. A
+purple object in even light doesn't have that contrast around it, so it keeps its colour, and the
+blue of a sky isn't among the hues of the fringe. Low starts at 2 stops of contrast and reaches full
+strength at 3.5; High goes from 1.2 to 2.5, over a slightly wider range of hues.
+
+On the graphics card the two together take about 7 ms on a 20 MP photo (plus 20 ms to measure the
+shift, once per photo). Without one they take about 0.17 s.
 
 ## Where it sits in the pipeline
 

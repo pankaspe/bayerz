@@ -1,11 +1,14 @@
 # Presets
 
-Save the adjustments of one photo under a name and give them to a whole shoot.
+Save the adjustments of a photo under a name and use them on a whole shoot.
 
 > [!TIP]
-> For the values of a single module, saved and applied in the darkroom, see [Your presets](../darkroom/sidebar.md#your-presets).
+> To save and apply the values of a single module in the darkroom, see [Your
+> presets](../darkroom/sidebar.md#your-presets).
 
-A preset keeps the adjustments of a photo (all of them, or those of some modules) with their masks, so other photos can have them. Applying it to a photo is one change of its history: undo takes it back like any other.
+A preset keeps the adjustments of a photo, with their masks, so that you can give them to other
+photos. It can hold all of them or only those of some modules. When you apply it, each photo gets
+one new entry in its history, which you can undo like any other.
 
 ```console
 bayerz preset save dusk photo.ORF
@@ -14,9 +17,14 @@ bayerz preset list
 bayerz preset show dusk
 ```
 
-Applying a preset replaces the adjustments of the same name and adds the others; the rest of the photo’s edit stays as it was. `--modules exposure` keeps only the adjustments of those modules when saving.
+Applying a preset replaces the adjustments that have the same name and adds the others. The rest of
+the photo's edit doesn't change. To keep only the adjustments of some modules when you save, use for
+example `--modules exposure`.
 
-Presets are files, `NAME.bzp`, in `~/.config/bayerz/presets`. Send one to a friend and they apply it by its path: `bayerz preset apply ~/Downloads/dusk.bzp photo.ORF`. Bayerz checks a preset from elsewhere as carefully as a sidecar.
+Presets are files called `NAME.bzp`, in `~/.config/bayerz/presets`. You can send one to a friend,
+who can apply it by its path: `bayerz preset apply ~/Downloads/dusk.bzp photo.ORF`. Bayerz checks a
+preset that comes from elsewhere as carefully as it checks a sidecar.
 
 > [!NOTE]
-> The history of each photo keeps what the preset held when it was applied: changing or deleting the preset later does not change the photos it was given to.
+> Each photo's history keeps what the preset contained when you applied it. If you change or delete
+> the preset later, those photos don't change.

@@ -1,39 +1,39 @@
 # Local contrast
 
-Brings out texture and depth without changing the photo's overall contrast: the detail of
-the light grows (or softens) at three sizes, while large steps of light, the edges, stay as
-they are, so no halos.
+Brings out texture and depth without changing the overall contrast of the photo and without creating
+halos. You can strengthen or soften detail at three different sizes.
 
 **In the darkroom:** an adjustment (Detail) · **Key** `local_contrast` · repeatable · added
 with "+ Add an adjustment mask"
 
 ## What it does
 
-Contrast is how far apart light and dark are. Global contrast (AgX's) moves the whole photo's
-light apart at once. Local contrast does it only within small neighbourhoods: a stone's grain
-against the stone around it, a ridge against its slope, the clouds' folds. The photo's darkest
-and brightest parts stay where they were.
+Contrast is the distance between light and dark. Global contrast, the one in AgX, changes it across
+the whole photo at once. Local contrast changes it only within small areas, such as the grain of a
+stone, a ridge against its slope or the folds of a cloud, and leaves the darkest and brightest parts
+of the photo where they were.
 
-It works on three sizes of detail, each with its slider:
+There is a slider for each of three sizes of detail:
 
-- **Fine · texture**: the finest detail, a few pixels across in the whole photo: grain of
+- **Fine · texture** is the finest detail, a few pixels across in the whole photo: the grain of
   rock, bark, fabric, grass.
-- **Medium**: tens of pixels: shapes within the subject, the panels of a wall, the folds of
-  a cloud.
-- **Coarse · clarity**: hundreds of pixels: large areas of light against their surroundings,
-  what gives a landscape depth.
+- **Medium** covers tens of pixels: shapes within the subject, the panels of a wall, the folds of a
+  cloud.
+- **Coarse · clarity** covers hundreds of pixels: large areas of light against their surroundings,
+  which give depth to a landscape.
 
-Moved to the right, the detail of that size grows (+100 % twice as strong); to the left it
-softens (−100 % smoothed away, as for skin). Steps of light larger than the **Edge
-threshold** are edges: they are left as they are, so the sky beside a roof gets no light or
-dark rim.
+Move a slider to the right to strengthen the detail of that size (at +100 % it is twice as strong),
+or to the left to soften it (at −100 % it is smoothed away, which is useful for skin). Changes of
+light larger than the **Edge threshold** are treated as edges and left alone, so the sky next to a
+roof doesn't get a light or dark rim.
 
 ## When to use it
 
-- **Landscapes**: depth in mountains and clouds (Coarse), texture in rock and grass (Fine).
-- **Architecture**: crisp lines and surfaces (Medium), with a lower edge threshold.
-- **Portraits**: skin softened with Fine to the left, through a mask on the face, the eyes
-  and hair untouched.
+- **Landscapes**: more depth in mountains and clouds with Coarse, more texture in rock and grass
+  with Fine.
+- **Architecture**: crisp lines and surfaces with Medium, and a lower edge threshold.
+- **Portraits**: softer skin with Fine to the left, using a mask on the face that leaves out eyes
+  and hair.
 - **Haze and flat light**: Coarse brings back the shape of the land.
 
 ## Controls
@@ -47,15 +47,15 @@ dark rim.
 | Highlights (`highlights`) | 0 to 100 % | 70 % | How much it acts in the highlights: lower it to keep clouds and skin soft. |
 | Edge threshold (`threshold`), advanced | 0.5 to 4 EV | 1.5 EV | Steps of light larger than this are edges, kept as they are: lower for no halos at all, higher for more depth. |
 
-The sizes are those of the whole photo: the fitted view shows the same detail, at its own
-size, as the photo at 100 %.
+The sizes refer to the whole photo, so a fitted view shows the same detail, in proportion, as the
+photo at 100 %.
 
 ## Looks
 
-The **Look** menu at the top of the module sets every value at once: four strengths, from
-Subtle to Dramatic, then looks for kinds of photo. A new Local contrast starts at
-**Natural**. Choosing a look is one entry in the history, taken back by one `Ctrl+Z`; once a
-slider moves, the menu (and the layer's row) says **Custom**.
+The **Look** menu at the top of the module sets all the values at once. It has four strengths, from
+Subtle to Dramatic, followed by looks for different kinds of photo. A new Local contrast starts at
+**Natural**. Choosing a look is one entry in the history, so a single `Ctrl+Z` takes it back. When
+you move a slider, the menu and the layer's row change to **Custom**.
 
 | Look | Fine | Medium | Coarse | Shadows | Highlights | Edge threshold |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -71,39 +71,38 @@ slider moves, the menu (and the layer's row) says **Custom**.
 
 ## With a mask
 
-**+ Add an adjustment mask** adds a Local contrast with its mask: **Whole photo** for all of
-it, a start to refine for a part: clarity on the sky only, soft skin on a face. Add more for
-different amounts in different places. See [Masks](../editing/masks.md).
+**+ Add an adjustment mask** adds a Local contrast with its own mask. Choose **Whole photo** to
+apply it everywhere, or a starting point to refine if you want only a part, such as more clarity in
+the sky or softer skin on a face. You can add as many as you need, with different amounts in
+different places. See [Masks](../editing/masks.md).
 
 ## How it works
 
-Local contrast works on the brightness of each pixel in stops (the logarithm of its light),
-so a detail in the shadows and the same detail in the highlights count alike. It is a **local
-Laplacian filter** (Paris, Hasinoff and Kautz, 2011, in the fast form of Aubry and others,
-2014):
+Local contrast works on the brightness of each pixel in stops (the logarithm of its light), so the
+same detail counts equally in the shadows and in the highlights. It is a **local Laplacian filter**
+(Paris, Hasinoff and Kautz, 2011, in the fast form of Aubry and others, 2014):
 
-1. The photo's brightness is taken apart into a **pyramid**: the detail of each size, from
-   the finest to the coarsest, each level half the size of the one before.
-2. For a pixel of a given brightness, only differences smaller than the edge threshold count
-   as detail; larger ones are edges. To do this for every pixel at once, the photo is remapped
-   around a series of brightnesses (a step of a third of the threshold apart) and each
-   remapped photo taken apart in its own pyramid; every pixel takes, level by level, what the
-   two brightnesses around its own give.
-3. Each level's detail is weighed by its size's slider (the three sliders blend smoothly from
-   one size to the next) and by Shadows or Highlights where the pixel is dark or bright, then
-   the pyramid is put back together: a change of brightness for every pixel.
-4. The pixel's red, green and blue are scaled alike by that change, so its colour stays the
-   same.
+1. The brightness of the photo is separated into a **pyramid**, which holds the detail of each size
+   from the finest to the coarsest. Each level is half the size of the one before.
+2. For a pixel of a given brightness, differences smaller than the edge threshold count as detail,
+   and larger ones as edges. To do this for all pixels at once, the photo is remapped around a
+   series of brightnesses, spaced a third of the threshold apart, and a pyramid is made from each
+   remapped photo. At every level, each pixel then takes its value from the two brightnesses closest
+   to its own.
+3. The detail at each level is multiplied by the slider for its size (the three blend smoothly into
+   one another), and by Shadows or Highlights where the pixel is dark or bright. Putting the pyramid
+   back together gives the change in brightness for every pixel.
+4. The red, green and blue of the pixel are all scaled by that change, so its colour stays the same.
 
-The graphics card and the processor give the same picture. On a 20-megapixel photo it adds
-about 90 ms on the graphics card (an RX 6650 XT) and 0.8 s on the processor.
+The graphics card and the processor give the same picture. On a 20-megapixel photo it adds about 90
+ms on the graphics card (an RX 6650 XT) and 0.8 s on the processor.
 
 ## Where it sits in the pipeline
 
-After the [exposures](exposure.md), before the [Colour equalizer](colour-equalizer.md) and
-[Colour grading](colour-grading.md): their shadows, midtones and highlights are read on the
-light it leaves. Before [AgX](agx.md), on the light of the scene. See
-[The pipeline](../how-it-works/pipeline.md).
+After the [exposures](exposure.md) and before the [Colour equalizer](colour-equalizer.md) and
+[Colour grading](colour-grading.md), which therefore see shadows, midtones and highlights as this
+module leaves them. It works on the light of the scene, before [AgX](agx.md). See [The
+pipeline](../how-it-works/pipeline.md).
 
 ## From the command line
 

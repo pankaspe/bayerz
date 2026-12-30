@@ -1,55 +1,56 @@
 # Black and white
 
-Makes the photo grey, its colours deciding how light each part turns out, and finishes it as a
-print: contrast, fade, toning and grain.
+Converts the photo to black and white, letting you choose how light each colour becomes, and
+finishes it like a print with contrast, fade, toning and grain.
 
 **In the darkroom:** an adjustment (Colour) · **Key** `black_white` · repeatable · added with
 "+ Add an adjustment mask" · off until added
 
 ## What it does
 
-A black and white photo is more than the colour photo without its colour. A red sky and a
-green meadow can be the same grey, or one can be near black and the other near white: it
-depends on how each colour is turned into light. On film, a coloured filter on the lens chose
-it; here the **filter** and the **eight colours** do.
+Removing the colour isn't enough to make a good black and white photo. A red sky and a green meadow
+can end up the same grey, or one almost black and the other almost white, depending on how each
+colour is turned into light. With film you decided this by putting a coloured filter on the lens.
+Here you use the **filter** and the **eight colours**.
 
-The module works in two places of the pipeline, as one layer:
+The module is a single layer, but it works at two points of the pipeline:
 
-- the **mix** turns the colours into grey on the light of the scene, before
-  [colour grading](colour-grading.md) and [AgX](agx.md): a grading after it can tone the grey,
-  and AgX forms the picture from it as from any other;
-- the **finish** (contrast, fade, toning, grain) works on the formed picture, after AgX, the
-  way a print is finished.
+- the **mix** turns the colours into grey. It works on the light of the scene, before [colour
+  grading](colour-grading.md) and [AgX](agx.md), so you can still tone the grey with a grading, and
+  AgX forms the picture as it does for any other photo;
+- the **finish** (contrast, fade, toning, grain) works after AgX on the formed picture, as you would
+  finish a print.
 
-Both read the same mask: the finish acts exactly where the mix did.
+Both use the same mask, so the finish acts exactly where the mix did.
 
 ## In the darkroom
 
-The layer's body, from the top:
+From the top, the open layer contains:
 
-- **Look**: a grid of small pictures of **this photo** in each look (Classic, Dramatic, Soft
-  matte, Vintage, Noir, High key, Infrared). A click applies one, as one history entry ("Look:
-  Noir"). Once a slider moves, the last tile reads **Custom**; with nothing changed it shows
-  a **+**. The small pictures are developed on the graphics card when the layer opens, and
-  again when the rest of the edit changes.
-- **Filter**: None, Yellow, Orange, Red, Green, Blue, as flat squares in the app's own hues,
-  the name under each; the chosen one has a ring. None is the plain brightness of the colours.
-- **Contrast**, **Fade**, **Grain**.
-- **Adjust on the photo**: press a colour on the photo and drag up to make it lighter, down to
-  make it darker (a stop per 100 pixels). The two colours nearest its hue move, as much as it
-  lies near each: one history entry per drag. A grey part of the photo moves nothing.
-- **Advanced**: the eight **colours** as a strip of bars (drag a bar up or down, Shift for fine
-  steps, double click puts it back to 0), **Toning** and its strength, the grain's **size**,
-  and the red, green and blue **mix**.
+- **Look**: a grid of small pictures of **this photo**, one for each look (Classic, Dramatic, Soft
+  matte, Vintage, Noir, High key, Infrared). Click one to apply it, which adds one entry to the
+  history ("Look: Noir"). When you move a slider the last tile says **Custom**; if nothing has
+  changed it shows a **+**. The small pictures are developed on the graphics card when you open the
+  layer, and again when the rest of the edit changes.
+- **Filter**: None, Yellow, Orange, Red, Green or Blue, shown as squares with their names below and
+  a ring around the chosen one. None simply uses the brightness of the colours.
+- **Contrast**, **Fade** and **Grain**.
+- **Adjust on the photo**: press on a colour in the photo and drag up to make it lighter, or down to
+  make it darker (one stop per 100 pixels). This moves the two colours closest to that hue, each
+  according to how close it is. Every drag is one history entry. On a grey part of the photo nothing
+  moves.
+- **Advanced**: the eight **colours** as a row of bars (drag a bar up or down, hold Shift for fine
+  steps, double click to go back to 0), **Toning** and its strength, the **size** of the grain, and
+  the **mix** of red, green and blue.
 
 ## When to use it
 
-- **A landscape with sky**: Red filter, Blue a stop down: dark skies, white clouds.
-- **Foliage**: Green filter, or Green up a stop.
-- **A portrait**: Orange filter or Orange up half a stop: smoother skin.
-- **Haze in the distance**: Blue filter keeps it; Red cuts it.
-- **Old print**: Vintage, or Fade and Sepia toning.
-- **Black and white in one part only**: a masked layer, colour elsewhere.
+- **A landscape with a sky**: a Red filter and Blue one stop down give dark skies and white clouds.
+- **Foliage**: use a Green filter, or Green one stop up.
+- **A portrait**: an Orange filter, or Orange half a stop up, makes skin smoother.
+- **Haze in the distance**: a Blue filter keeps it, a Red one cuts through it.
+- **An old print**: choose Vintage, or combine Fade with Sepia toning.
+- **Black and white in one part only**: add a layer with a mask, and the rest stays in colour.
 
 ## Controls
 
@@ -65,43 +66,45 @@ The layer's body, from the top:
 | Toning strength (`toning_strength`), advanced | 0 to 100 % | 50 % | How strong the toning is. |
 | Mix red/green/blue (`mix_red`, `mix_green`, `mix_blue`), advanced | −100 to 100 % | 0 % | More or less of that channel in the grey, beyond the filter's. |
 
-The filter's weights of red, green and blue, before the mix: None 0.263/0.678/0.059 (the
-brightness of Rec. 2020), Yellow 0.42/0.56/0.02, Orange 0.60/0.39/0.01, Red 0.85/0.15/0,
-Green 0.18/0.78/0.04, Blue 0.12/0.40/0.48. The weights are scaled to sum to one, so a grey
-stays the same grey whatever the filter.
+These are the weights each filter gives to red, green and blue, before the mix: None
+0.263/0.678/0.059 (the brightness of Rec. 2020), Yellow 0.42/0.56/0.02, Orange 0.60/0.39/0.01, Red
+0.85/0.15/0, Green 0.18/0.78/0.04, Blue 0.12/0.40/0.48. They are scaled so that they add up to one,
+and a grey therefore stays the same with any filter.
 
 ## With a mask
 
-Like every adjustment, a black and white layer takes a [mask](../editing/masks.md): the sky
-alone in black and white, or everything but a red coat. Its finish (contrast, fade, toning,
-grain) uses the same mask, read once before the mix.
+Like every adjustment, a black and white layer can have a [mask](../editing/masks.md), for example
+to convert only the sky, or everything except a red coat. The finish (contrast, fade, toning, grain)
+uses the same mask, which is read once before the mix.
 
-A layer **after** a black and white layer reads a photo that is already grey there. Its mask's
-Hue and Chroma ranges find no colour where the black and white acted: its Mask part says so.
+If you add another layer **after** a black and white one, it sees a photo that is already grey
+there. The Hue and Chroma ranges of its mask won't find any colour in those areas, and its Mask part
+tells you so.
 
 ## How it works
 
-- **The mix**: each pixel's grey is the filter's weighted sum of its red, green and blue
-  (linear light, Rec. 2020), then multiplied by 2 to the power of the stops of its colour. The
-  colour is read in Oklab: its hue picks the two neighbouring of the eight colours (hues 25,
-  60, 95, 145, 200, 260, 295, 330 degrees), blended by a raised cosine; its chroma decides how
-  much they act (none below 0.01, all above 0.09), so greys are spared.
-- **Contrast**: an S-curve about the middle grey of the formed picture, blended with a straight
-  line by the amount (an inverted S below 0).
-- **Fade**: the blacks lifted linearly, the white kept.
-- **Toning**: a shadow tint and a light tint (for sepia: brown shadows, cream lights), each
-  weighted by where the grey lies; the grey's brightness kept.
-- **Grain**: smooth value noise, two octaves, fixed to the photo's own pixels: the same grain at
-  any zoom or in a part developed alone. Its strength peaks in the midtones. At sizes smaller
-  than a screen pixel (a fitted view) it averages out, as real grain would; see it at 100 %.
+- **Mix**: the grey of each pixel is the sum of its red, green and blue, weighted by the filter
+  (linear light, Rec. 2020), then multiplied by 2 to the power of the stops set for its colour. The
+  colour is read in Oklab. Its hue selects the two nearest of the eight colours (hues 25, 60, 95,
+  145, 200, 260, 295, 330 degrees), blended with a raised cosine. Its chroma decides how much they
+  count (not at all below 0.01, fully above 0.09), so greys don't change.
+- **Contrast**: an S-curve around the middle grey of the formed picture, blended with a straight
+  line according to the amount (below 0 the S is inverted).
+- **Fade**: the blacks are lifted linearly and white stays where it is.
+- **Toning**: one tint for the shadows and one for the lights (for sepia, brown shadows and cream
+  lights), weighted by how dark or light the grey is. The brightness of the grey doesn't change.
+- **Grain**: smooth value noise in two octaves, fixed to the pixels of the photo, so you get the
+  same grain at any zoom or in a part developed on its own. It is strongest in the midtones. When it
+  is smaller than a screen pixel, as in a fitted view, it averages out as real grain would, so look
+  at it at 100 %.
 
-The mix and the finish run on the graphics card and the processor alike, with the same result
-(tests compare them). At 20 MP on the graphics card they add about 5 ms.
+The graphics card and the processor give the same result for both the mix and the finish, and our
+tests compare them. At 20 MP they add about 5 ms on the graphics card.
 
 ## Where it sits in the pipeline
 
-The mix after the [colour equalizer](colour-equalizer.md), before
-[colour grading](colour-grading.md) and [AgX](agx.md); the finish after AgX, before
+The mix comes after the [colour equalizer](colour-equalizer.md) and before [colour
+grading](colour-grading.md) and [AgX](agx.md). The finish comes after AgX and before
 [sharpen](sharpen.md).
 
 ## From the command line
@@ -117,4 +120,4 @@ bayerz edit photo.ORF set black_white:bw.fade=40 black_white:bw.toning=sepia bla
 bayerz edit photo.ORF set black_white:bw.grain=30 black_white:bw.grain_size=1
 ```
 
-`bayerz modules --schema` lists every field. The looks are offered in the darkroom only.
+`bayerz modules --schema` lists every field. The looks are available only in the darkroom.

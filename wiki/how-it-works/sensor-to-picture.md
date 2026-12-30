@@ -1,58 +1,58 @@
 # From sensor to picture
 
-What a RAW file holds, and why it is not a picture yet.
+What is inside a RAW file, and why it needs developing.
 
-A camera does not take a picture: it counts light. Each pixel of the sensor counts how
-much light fell on it while the shutter was open. A RAW file is those counts, almost as the
-sensor gave them. The picture you see is made later, by a program: by the camera itself for
-its JPEG, or by a RAW developer such as Bayerz.
+When you press the shutter, every pixel on the sensor measures the light that reaches it. A RAW file
+stores those measurements almost untouched, so it isn't a picture yet. Software has to turn it into
+one: either the camera, when it makes its JPEG, or a RAW developer like Bayerz.
 
 ## One colour per pixel
 
-A sensor cannot see colour. To get colour, a tiny filter sits over each pixel, red, green or
-blue, in a repeating pattern called the **Bayer filter** (Bayerz is named after it). So each
-pixel counts only one colour. Half of them are green, because our eyes see most detail in
-green.
+A sensor can't see colour by itself. To record it, each pixel has a tiny red, green or blue filter
+on top, laid out in a repeating pattern called the **Bayer filter**, which is where Bayerz gets its
+name. This means that each pixel measures one colour only. Half of the filters are green, because
+green is where our eyes see the most detail.
 
 ![The Bayer mosaic: each sensor pixel records one colour; the demosaic estimates the two missing colours of every pixel.](../images/bayer-mosaic.svg)
 
-The drawing, in words:
+In words, the drawing shows:
 
-- On the left, a patch of 4 × 4 sensor pixels. The rows go red, green, red, green, then
-  green, blue, green, blue, and repeat.
-- The **demosaic** estimates the two colours each pixel is missing, from its neighbours.
-- On the right, the same patch: now every pixel has red, green and blue.
+- On the left, a patch of 4 × 4 sensor pixels. The rows go red, green, red, green, then green, blue,
+  green, blue, and repeat.
+- In the middle, the **demosaic**, which looks at the neighbours of each pixel to estimate the two
+  colours it is missing.
+- On the right, the same patch, where every pixel now has red, green and blue.
 
-## Linear counts
+## Linear data
 
-The counts grow in a straight line with the light: twice the light, twice the count. This is
-called **linear** light. A screen does not work that way, and neither do our eyes. So the
-counts must be turned into a picture before they look right, and that is what a developer
-does. Until then the file is closer to a negative than to a print.
+The numbers in a RAW file grow in step with the light: twice the light gives twice the number. This
+is called **linear** light, and neither screens nor our eyes work that way. If you looked at the
+numbers directly they would seem dark and flat, a bit like a negative before printing. Developing is
+what makes them look right.
 
 ## Why develop it yourself
 
-The camera's JPEG is one way to make the picture, decided by the camera in a fraction of a
-second. It throws away most of what the sensor recorded. The RAW keeps it all:
+The camera's JPEG is one version of the picture, which the camera chose in a fraction of a second,
+and it leaves out most of what the sensor recorded. With the RAW you still have all of it:
 
-- **More light.** A modern sensor records 12 to 14 stops of light, from deep shadow to bright
-  highlight. A JPEG keeps far less. In the RAW, a sky that looks white may still hold its
-  clouds.
-- **The colour of the light is still open.** White balance is a choice you make afterwards,
-  not something burnt into the file.
-- **Nothing is lost by changing your mind.** Your changes are kept apart from the file, in a
-  small text file next to it (the sidecar). The RAW is never written to.
+- **More light.** A modern sensor records 12 to 14 stops, from deep shadows to bright highlights,
+  and a JPEG keeps far fewer. A sky that looks white in the JPEG may still have its clouds in the
+  RAW.
+- **White balance is still open.** You choose it afterwards, instead of finding it already baked
+  into the file.
+- **You can always change your mind.** Your changes are kept in a small text file next to the photo
+  (the sidecar), and the RAW is never written to.
 
 ## Reading the file safely
 
-Every RAW format is different, and reading a file is where programs are most often attacked.
-Bayerz reads each RAW inside a small sealed helper program, `bayerz-decode`, locked down by
-the operating system: it can read that one file and hand back the sensor's counts and what
-the camera says about them, nothing else. A broken or hostile file can at worst crash that
-helper, never the program you work in. See
-[Supported files](../file-formats/supported-files.md).
+Every camera maker has its own RAW format, and reading files is where programs are most often
+attacked. So Bayerz leaves this job to a small separate program, `bayerz-decode`, which the
+operating system keeps isolated. It can read that one file, hand back the sensor data and what the
+camera says about them, and do nothing else. If a file is broken or malicious, the worst it can do
+is crash the helper, while the program you are working in carries on. There is more in [Supported
+files](../file-formats/supported-files.md).
 
 ## Next
 
-[Scene-referred](scene-referred.md) explains how Bayerz treats that light, and
-[The pipeline](pipeline.md) every step from these counts to your picture.
+[Scene-referred](scene-referred.md) explains how Bayerz works with this light, and [The
+pipeline](pipeline.md) follows every step from the sensor data to your picture.

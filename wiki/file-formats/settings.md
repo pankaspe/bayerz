@@ -1,11 +1,11 @@
 # settings.zon
 
-Where the darkroom keeps its settings between runs, and what a hand edit may change.
+Where the darkroom keeps its settings, and what you can change by hand.
 
-The file is `settings.zon` in Bayerz’s folder: `$XDG_CONFIG_HOME/bayerz`, or
-`~/.config/bayerz` when that is not set. It is written as soon as a setting is changed in the
-window (a drag of the sidebar’s edge: when you let go). Options given to `bayerz darkroom` on
-the command line are never saved.
+The file is called `settings.zon` and is in Bayerz’s folder, `$XDG_CONFIG_HOME/bayerz`, or
+`~/.config/bayerz` if that variable is not set. Bayerz writes it as soon as you change a setting in
+the window, or when you let go if you are dragging the edge of the sidebar. Options you give to
+`bayerz darkroom` on the command line are never saved here.
 
 ```zig
 .{
@@ -66,18 +66,28 @@ the command line are never saved.
 | `sidebar_side` | Which side of the photo the sidebar is on: `.right`, `.left` | `.right` |
 | `navigator` | The [navigator](../darkroom/viewing.md#the-navigator) over a photo zoomed in: `.shown`, `.hidden` | `.shown` |
 
-The file may be edited by hand. A value Bayerz refuses leaves that setting at its default,
-with one warning naming the line; the other settings are still read. A file that cannot be
-read at all gives the defaults. Neither stops the window. A file written by a newer Bayerz is
-read for what this one knows and never written over. A file of schema 1 (before 0.10.17)
-reads as it is, the scope at its default; one of schema 2 (before 0.11.6) with modules open
-one at a time; one of schema 3 (before 0.11.40) exports in sRGB; one of schema 4 (before
-0.12.4) shows Bayerz's own thumbnails; one of schema 5 (before 0.12.5) at 172 pixels; one of
-schema 6 (before 0.12.8) in the system's language; one of schema 7 (before 0.12.11) lays the
-Library out in rows, with names; one of schema 8 (before 0.12.12) shows the filter bar; one of schema 9 (before 0.12.16)
-shows the darkroom's filmstrip; one of schema 10 (before 0.12.18) shows animations; one of
-schema 11 (before 0.12.21) shows the filmstrip at 54 pixels; one of schema 12 (before 0.12.22) the
-folders as a tree; one of schema 13 (before 0.12.28) logs errors only;
-one of schema 14 (before 0.13.3) draws the interface at 100 %; one of schema 15 (before 0.13.5)
-uses the best graphics card; one of schema 16 (before 0.13.6) has the sidebar at the right, its
-rows at normal density; one of schema 17 (before 0.13.7) shows the navigator.
+You can edit the file by hand. If a value isn't valid, that setting goes back to its default, you
+get a warning with the line number, and the other settings are read as usual. If the whole file
+can't be read, all the settings go back to their defaults. The window opens in either case.
+
+If the file was written by a newer Bayerz, this version reads the settings it knows and never writes
+over the file. A file from an older version works too, and the settings it doesn't have yet get
+these values:
+
+- schema 1 (before 0.10.17): the scope at its default;
+- schema 2 (before 0.11.6): modules open one at a time;
+- schema 3 (before 0.11.40): exports in sRGB;
+- schema 4 (before 0.12.4): Bayerz's own thumbnails;
+- schema 5 (before 0.12.5): thumbnails 172 pixels wide;
+- schema 6 (before 0.12.8): the system's language;
+- schema 7 (before 0.12.11): the Library in rows, with names;
+- schema 8 (before 0.12.12): the filter bar shown;
+- schema 9 (before 0.12.16): the darkroom's filmstrip shown;
+- schema 10 (before 0.12.18): animations shown;
+- schema 11 (before 0.12.21): the filmstrip at 54 pixels;
+- schema 12 (before 0.12.22): the folders as a tree;
+- schema 13 (before 0.12.28): only errors in the log;
+- schema 14 (before 0.13.3): the interface at 100 %;
+- schema 15 (before 0.13.5): the best graphics card;
+- schema 16 (before 0.13.6): the sidebar on the right, with rows at normal density;
+- schema 17 (before 0.13.7): the navigator shown.

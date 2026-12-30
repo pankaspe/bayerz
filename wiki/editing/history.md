@@ -1,21 +1,21 @@
 # History and snapshots
 
-Undo and redo, going back to any change, and snapshots: points of the edit you keep.
+Undo and redo, go back to any point of your work, and keep the points that matter as snapshots.
 
 ## The history
 
-Every change is an entry of the history: "Exposure +0.70 EV", "White balance · Light
-Daylight", "Exposure · Back to the defaults". In the darkroom, the sidebar's **History** tab
-lists them in words, the latest on top, down to the photo unedited.
+The history has an entry for every change you make, such as "Exposure +0.70 EV", "White balance ·
+Light Daylight" or "Exposure · Back to the defaults". In the darkroom you find it in the sidebar's
+**History** tab, with the latest change on top and the unedited photo at the bottom.
 
-- `Ctrl+Z` undoes the last change; `Ctrl+Shift+Z` or `Ctrl+Y` redoes it.
-- A click on a change goes back to it, or forward again. The next change you make drops what
-  came after.
-- The pointer resting on a change shows the photo as it was there, with its name over it, before
-  you go: move from row to row to compare, and away to have your edit back. Nothing is changed.
-  The same goes for a snapshot, for another variant, and for the row the keys (`↑` `↓`) are on.
-  With before and after shown, that point takes the place of "before". The crop stays the one of
-  your edit now, and so does the histogram.
+- `Ctrl+Z` undoes the last change, and `Ctrl+Shift+Z` or `Ctrl+Y` redoes it.
+- Click a change to go back to it, or forward again. If you then make a new change, everything that
+  came after that point is dropped.
+- Rest the pointer on a change to see the photo as it was then, with the name of the change over it.
+  You can move from row to row to compare, and when you move away your edit is back. Nothing is
+  changed. This works for snapshots and other variants too, and for the row you reach with the keys
+  (`↑` `↓`). If you are viewing before and after, that point takes the place of "before". The crop
+  and the histogram stay those of your current edit.
 
 On the command line:
 
@@ -27,13 +27,13 @@ bayerz edit photo.ORF redo
 
 ## Snapshots
 
-A snapshot is a point of the history pinned, with a name if you like. It keeps the edit as it
-was there, whatever the history becomes: undone and changed, the point is gone, the snapshot
-stays. A variant holds up to 16.
+A snapshot pins a point of the history, with a name if you like. If you undo and take another
+direction, that point disappears from the history, but the snapshot keeps the edit as it was. Each
+variant can hold up to 16.
 
-In the darkroom, right click a change and choose **Pin as a snapshot**. Snapshots are listed
-in the History tab; right click one to rename it, unpin it, compare with it, or start a new
-variant from it.
+In the darkroom, right click a change and choose **Pin as a snapshot**. The snapshots are listed in
+the History tab, where you can right click one to rename it, unpin it, compare with it, or start a
+new variant from it.
 
 ```console
 bayerz snapshot photo.ORF pin                 # the edit as it is now
@@ -46,6 +46,6 @@ bayerz snapshot photo.ORF variant 1 natural   # a variant from snapshot 1
 
 ## What "before" shows
 
-Before and after (`\`, `Y`) compare the photo with something. The History tab's **Before**
-list chooses what: the photo unedited (the default), one of the snapshots, or another
-[variant](variants.md). The choice lasts while the photo is open; it is not saved.
+Before and after (`\`, `Y`) compare the current photo with a point you choose from the **Before**
+list in the History tab. It can be the unedited photo (the default), one of the snapshots or another
+[variant](variants.md). Your choice lasts while the photo is open and isn't saved.

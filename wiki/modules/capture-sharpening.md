@@ -1,29 +1,29 @@
 # Capture sharpening
 
-Takes back the slight softness the lens and the sensor give every photo, without halos and
-without sharpening the noise.
+Makes up for the slight softness that lens and sensor give to every photo, without halos and without
+sharpening the noise.
 
 **In the darkroom:** DEVELOP (Detail) · **Key** `capture_sharpening` · runs once · on until you
 switch it off · no mask
 
 ## What it does
 
-Every photo leaves the camera a little soft. The lens is never perfect, many sensors have a
-filter that blurs very slightly on purpose, and the demosaic softens a little too. Capture
-sharpening estimates that blur and undoes it. It gives back the sharpness that was there in
-front of the lens; it does not invent detail, and it is not the strong, creative sharpening
-you might add for a print.
+Every photo leaves the camera slightly soft. No lens is perfect, many sensors have a filter that
+blurs a little on purpose, and the demosaic softens things a bit more. Capture sharpening estimates
+this blur and removes it, so you get back the sharpness that was there in front of the lens. It
+doesn't invent detail, and it is much gentler than the creative sharpening you might add for a
+print.
 
 ## When to use it
 
-- **Leave it on.** At its defaults it suits most cameras and lenses, and it reads how soft
-  each photo is by itself.
-- **Switch it off** (its switch in the module's header) to compare, or for a deliberately
-  soft photo.
-- **Set Radius by hand** when the photo's own reading does not suit you: higher for a softer
-  lens or an older camera, lower for a very sharp lens on a sensor without a blurring filter.
+- **Leave it on.** The defaults suit most cameras and lenses, and it works out by itself how soft
+  each photo is.
+- **Switch it off** (with the switch in the module's header) to compare, or for a photo that is soft
+  on purpose.
+- **Set Radius by hand** if you aren't happy with the value read from the photo. Go higher for a
+  softer lens or an older camera, lower for a very sharp lens on a sensor without a blurring filter.
   Moving it turns Auto radius off.
-- **Lower Amount** if fine textures (hair, grass) look harsh.
+- **Lower Amount** if fine textures such as hair or grass look harsh.
 
 ## Controls
 
@@ -37,38 +37,40 @@ you might add for a print.
 
 ## No mask
 
-Capture sharpening takes no mask: it corrects the whole photo, as the lens softened it. To
-sharpen part of a photo, use a masked [Sharpen](sharpen.md). An edit made before 0.11.9 with
-a mask here keeps it; the Mask part says so, and its × takes it off.
+Capture sharpening has no mask, because the lens softened the whole photo and the correction applies
+to all of it. If you want to sharpen just one part, use [Sharpen](sharpen.md) with a mask. Edits
+made before 0.11.9 with a mask here still keep it: the Mask part tells you, and its × removes it.
 
 ## How it works
 
-The blur is modelled as a small Gaussian. With **Auto radius**, Bayerz measures its size on
-the raw photo before anything else touches it: it looks for tiny points of light (a highlight
-on a stone, a star, a speck of snow) on the green photosites, and reads how fast each falls off
-to its neighbours. The sharpest 2 % of those points give the radius, between 0.4 and 1 pixel.
-A photo with fewer than 100 such points (a blurred background, a smooth sky) uses Radius
-instead. Reading it costs about 7 ms for a 20-megapixel photo. `bayerz analyze` shows what
-was read. On Fujifilm's X-Trans sensors only one photosite in nine can be the centre of such a point,
-so photos with too few of them are more common. On linear DNGs, small raws and monochrome sensors there is no mosaic to read:
-Radius is used, and the switch is not shown.
+The blur is described as a small Gaussian. With **Auto radius**, Bayerz measures its size on the raw
+photo, before anything else touches it. It looks for tiny points of light on the green photosites (a
+glint on a stone, a star, a speck of snow) and reads how quickly each one fades into its neighbours.
+The sharpest 2 % of these points give the radius, between 0.4 and 1 pixel. This takes about 7 ms for
+a 20-megapixel photo, and `bayerz analyze` shows you the result.
 
-Bayerz undoes the blur with a **deconvolution** (Richardson-Lucy, ten steps unless Iterations
-says otherwise) on the brightness only, so colours do not shift and no coloured fringes
-appear. Three guards keep it clean:
+If a photo has fewer than 100 of these points, as with a blurred background or a smooth sky, the
+value of Radius is used instead. This is more common on Fujifilm's X-Trans sensors, where only one
+photosite in nine can be the centre of such a point. On linear DNGs, small raws and monochrome
+sensors there is no mosaic to read, so Radius is always used and the switch isn't shown.
 
-- where the local contrast is under the threshold, nothing changes: noise in flat areas is
-  not sharpened;
-- a colour with next to no brightness, such as a dark blue purer than any screen can show, is left
-  as it is;
-- a pixel never goes beyond the range of its eight neighbours: no light or dark halos along
+The blur is then removed with a **deconvolution** (Richardson-Lucy, ten steps unless you change
+Iterations). It works on brightness only, so the colours don't shift and no coloured fringes appear.
+Three safeguards keep the result clean:
+
+- where the local contrast is below the threshold nothing changes, so the noise in flat areas isn't
+  sharpened;
+- a colour with almost no brightness, such as a dark blue purer than any screen can show, is left as
+  it is;
+- no pixel goes beyond the range of its eight neighbours, which avoids light or dark halos along the
   edges.
 
-It works on the light of the scene, so its result does not depend on your exposure. On the
-graphics card it costs about 37 ms for a 20-megapixel photo.
+Since it works on the light of the scene, the result doesn't depend on your exposure. On the
+graphics card it takes about 37 ms for a 20-megapixel photo.
 
-This is the first of three sharpenings. The [Sharpen](sharpen.md) module adds bite to the
-formed picture, and `bayerz render --sharpen-for` sharpens an export for its final size.
+Bayerz can sharpen at three different points, and this is the first. The [Sharpen](sharpen.md)
+module makes the finished picture crisper, and `bayerz render --sharpen-for` sharpens an export for
+its final size.
 
 ## Where it sits in the pipeline
 

@@ -1,24 +1,25 @@
 # Edits and sidecars
 
-How changes are kept: the sidecar, instances, keys, switching off and trying without saving.
+Where your edits are kept, how to name and repeat a module, how to switch things off, and how to try
+a change without saving it.
 
-Bayerz never changes your RAW file. The edit of `photo.ORF` lives in `photo.ORF.bz`, its
-sidecar: a short text file you can copy, back up or delete. Delete it and the photo is back
-to its default look. The darkroom and the command line read and write the same sidecar.
+Bayerz never changes your RAW files. The edit of `photo.ORF` is kept in `photo.ORF.bz`, its sidecar,
+a short text file next to the photo that you can copy, back up or delete. If you delete it, the
+photo goes back to its default look. The darkroom and the command line use the same file.
 
 ## Instances
 
-A photo is developed by [modules](../modules/overview.md), always in the same order. Some run
-once, such as the demosaic and AgX. Others can repeat: white balance and exposure. Each copy
-is an instance, with a name of your choice after a colon: `exposure` is the unnamed one, the
-picture's own (always there, first, with no mask), and `exposure:sky` and `exposure:face`
-are two more, each with its own [mask](masks.md). Further instances of a module run in the
-order they were added.
+A photo is developed by [modules](../modules/overview.md), always in the same order. Some of them,
+such as the demosaic and AgX, run only once. Others can be repeated, such as white balance and
+exposure, and each copy is called an instance. You give it a name after a colon. `exposure` without
+a name is the photo's own: it is always there, runs first and has no mask. `exposure:sky` and
+`exposure:face` are two more, each with its own [mask](masks.md). Added instances run in the order
+in which you added them.
 
 ## Keys
 
-A parameter is named by its module, an optional instance and the field: `exposure.ev`,
-`exposure:sky.ev`. `bayerz modules --schema` lists every field with its range and default.
+To name a parameter, write the module, the instance if there is one, and the field: `exposure.ev`,
+`exposure:sky.ev`. `bayerz modules --schema` lists all the fields with their ranges and defaults.
 
 ```console
 bayerz edit photo.ORF set exposure.ev=0.5 exposure:sky.ev=-0.7
@@ -32,33 +33,35 @@ exposure:sky.ev = -0.7
 …
 ```
 
-What `get` prints can be pasted back into `edit … set`: `KEY = VALUE` as three words works as
-well as `KEY=VALUE`.
+You can paste what `get` prints straight into `edit … set`, because `KEY = VALUE` in three words
+works just like `KEY=VALUE`.
 
 ## Switching off and resetting
 
-`bayerz edit photo.ORF off exposure:sky` switches an instance off: it keeps its settings and
-does nothing until `on exposure:sky` (in the darkroom, the switch in the module's header).
-The demosaic and AgX form every picture and are always on, and so are the picture's own
-white balance and exposure (`white_balance`, `exposure`); in the darkroom their switch is
-locked on. Hot pixels, highlights and capture sharpening are on until switched off.
+`bayerz edit photo.ORF off exposure:sky` switches an instance off. It keeps its settings but has no
+effect until you write `on exposure:sky`. In the darkroom, use the switch in the module's header.
 
-`bayerz edit photo.ORF reset exposure:sky` puts an instance's values back to their defaults,
-keeping it on or off and keeping its mask (in the darkroom, ↺ in the header); `reset
-exposure` and `reset white_balance` go back to the camera's.
-`remove exposure:sky` takes an instance out altogether.
+Some modules can't be switched off. The demosaic and AgX are needed to form any picture, and the
+photo's own white balance and exposure (`white_balance`, `exposure`) are always on; in the darkroom
+their switch is locked. Hot pixels, highlights and capture sharpening are on until you switch them
+off.
+
+`bayerz edit photo.ORF reset exposure:sky` puts the values of an instance back to their defaults,
+and leaves its mask and its on or off state alone (in the darkroom, ↺ in the header). `reset
+exposure` and `reset white_balance` go back to the camera's values. To remove an instance
+altogether, use `remove exposure:sky`.
 
 ## Every change is kept
 
-Each change is one entry of the [history](history.md), with its time, and is saved at once.
-All the changes of one command are saved together, or not at all; a drag in the darkroom is
-one change, saved when you let go.
+Every change is saved at once and added to the [history](history.md) with its time. The changes of
+one command are saved all together or not at all. In the darkroom, a drag counts as one change and
+is saved when you let go.
 
-You may edit the sidecar by hand: Bayerz notices, records your hand edit in the history, and
-it can be undone like any other change. Its format is described in
-[The sidecar](../file-formats/sidecar.md).
+You can also edit the sidecar by hand. Bayerz notices and records what you changed in the history,
+so you can undo it like anything else. The format is described in [The
+sidecar](../file-formats/sidecar.md).
 
 ## Trying without saving
 
-`render`, `preview`, `analyze` and `compare` take `--set KEY=VALUE` (and `--ev`) to try a
-change for one run, without writing the sidecar. `--no-sidecar` ignores it entirely.
+`render`, `preview`, `analyze` and `compare` take `--set KEY=VALUE` (and `--ev`) to try a change
+just once, without writing the sidecar. With `--no-sidecar` they ignore it completely.

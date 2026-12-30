@@ -1,30 +1,30 @@
 # Sharpen
 
-Adds bite to the formed picture's detail, on its brightness only: no coloured fringes, and
-halos kept under control.
+Makes the detail of the finished picture crisper. It works on brightness only, so it leaves no
+coloured fringes, and it keeps halos under control.
 
 **In the darkroom:** an adjustment (Detail) · **Key** `sharpen` · repeatable · added with
 "+ Add an adjustment mask"
 
 ## What it does
 
-[Capture sharpening](capture-sharpening.md) gives back what the lens and the sensor took away.
-Sharpen goes further, on purpose: it makes edges and textures stand out more than they did
-in front of the lens. It is the classic **unsharp mask**: the picture minus a blurred copy of
-it is its detail, and some of that detail is added back.
+[Capture sharpening](capture-sharpening.md) gives back the sharpness that the lens and the sensor
+took away. Sharpen deliberately goes further and makes edges and textures stand out more than they
+did in reality. It uses the classic **unsharp mask**: subtracting a blurred copy from the picture
+gives its detail, and some of that detail is added back.
 
-It works on the picture after [AgX](agx.md), the one you see, and only on its brightness, so
-an edge between two colours gets steeper without a coloured rim.
+It works after [AgX](agx.md), on the picture as you see it, and only on its brightness. The edge
+between two colours therefore gets steeper without a coloured rim.
 
 ## When to use it
 
-- **Landscapes and architecture**: a touch of bite on rock, bark, stone.
-- **With "Edges only"** on portraits and skies: the edges sharpen, the skin and the sky stay
-  smooth.
-- **With a mask**, to sharpen the subject and leave the background soft: leave Sharpen off and
-  add a masked one. Add more for different amounts in different places.
-- **Not for the export size.** Sharpen's radius is in pixels of the full photo: a picture
-  made smaller loses it. Sharpen for the final size at export (see below).
+- **Landscapes and architecture**, to make rock, bark and stone a little crisper.
+- **Portraits and skies, with "Edges only"**: the edges get sharper while skin and sky stay smooth.
+- **With a mask**, to sharpen the subject and leave the background soft. Leave Sharpen off and add
+  one with a mask, or several, with different amounts in different places.
+- **Not for the export size.** Sharpen's radius is in pixels of the full photo, and its effect is
+  lost when the picture is made smaller. Sharpen for the final size when you export, as explained
+  below.
 
 ## Controls
 
@@ -42,9 +42,9 @@ an edge between two colours gets steeper without a coloured rim.
 
 ## Presets
 
-**Low**, **Medium** and **High** sit side by side at the top of the module. Medium is the
-defaults. A click sets every control at once and switches the module on: one entry in the
-history, taken back by one `Ctrl+Z`. Once a slider moves, none of the three is lit.
+**Low**, **Medium** and **High** are side by side at the top of the module, and Medium matches the
+defaults. One click sets every control and switches the module on. It counts as one entry in the
+history, so a single `Ctrl+Z` takes it back. As soon as you move a slider, none of the three is lit.
 
 | Preset | Amount | Radius | Edges only | Other controls |
 | --- | --- | --- | --- | --- |
@@ -52,30 +52,32 @@ history, taken back by one `Ctrl+Z`. Once a slider moves, none of the three is l
 | Medium | 100 % | 1 | 0 % | the defaults |
 | High | 180 % | 1.2 | 20 % | as the defaults |
 
-Picked by eye on 100 % crops of OM System OM-1 photos at ISO 200. A masked Sharpen has the same
-presets and keeps its mask.
+We chose them by eye, on 100 % crops of OM System OM-1 photos at ISO 200. A masked Sharpen has the
+same presets, and keeps its mask when you choose one.
 
 ## With a mask
 
-**+ Add an adjustment mask** adds a Sharpen with its mask: **Whole photo** for all of it, a
-start to refine for a part. An edit from before 0.11.13 may hold Sharpen's own instance, with no
-mask: it is listed among the adjustments and works as before. The mask is read on the light of the scene, like every other mask, so it does
-not move when other modules change the picture. See [Masks](../editing/masks.md).
+**+ Add an adjustment mask** adds a Sharpen with its own mask. Choose **Whole photo** to apply it
+everywhere, or a starting point to refine for a part. An edit from before 0.11.13 may contain the
+module's own Sharpen, without a mask; you find it among the adjustments and it works as before.
+
+Like all the others, the mask is read on the light of the scene, so it doesn't move when other
+modules change the picture. See [Masks](../editing/masks.md).
 
 ## How it works
 
-The brightness of each pixel (its luma) is blurred with a Gaussian of the Radius, then of
-twice and four times it: the differences between those blurs are the fine, medium and coarse
-detail, each weighted by its control. Differences under the Threshold are let go softly. With
-Edges only, each pixel's share follows the strength of the edge it is on.
+The brightness of each pixel (its luma) is blurred with a Gaussian the size of the Radius, then with
+one twice and one four times as large. The differences between these blurs are the fine, medium and
+coarse detail, each weighted by its own control. Differences below the Threshold are gradually left
+out. With Edges only, how much each pixel is sharpened depends on the strength of the edge it is on.
 
-Halos are the rims an unsharp mask leaves along an edge: a light line on its bright side, a
-dark one on its dark side. Where a pixel would end up brighter than all its eight neighbours,
-only Light halos of that overshoot is kept; darker than all of them, Dark halos of it. A light
-halo shows more than a dark one, which is why it starts at half.
+Halos are the rims an unsharp mask leaves along an edge, a light line on the bright side and a dark
+one on the dark side. When a pixel would become brighter than all its eight neighbours, only the
+part of the excess set by Light halos is kept. When it would become darker than all of them, Dark
+halos decides. Light halos are easier to notice, which is why they start at half.
 
-The same amount of detail is added to red, green and blue, so the colour of each pixel stays
-as it was. The graphics card and the processor give the same picture.
+Red, green and blue all receive the same amount of detail, so the colour of each pixel doesn't
+change. The graphics card and the processor give the same picture.
 
 ## Where it sits in the pipeline
 
@@ -83,13 +85,14 @@ After [AgX](agx.md), before the output. See [The pipeline](../how-it-works/pipel
 
 ## Sharpening for the export
 
-`bayerz render --sharpen-for` sharpens the result after it was made smaller, at its own size:
+`bayerz render --sharpen-for` sharpens the picture after it has been made smaller, at its final
+size:
 
-- `screen`: a radius of half a pixel, for a picture seen on a screen;
-- `print`: a radius of one pixel, stronger, for paper, which softens;
-- `:low`, `:standard` (the default) or `:high` after either, for how much.
+- `screen`: a radius of half a pixel, for viewing on a screen;
+- `print`: a radius of one pixel, stronger, because paper softens the picture;
+- add `:low`, `:standard` (the default) or `:high` to either to choose how much.
 
-The darkroom's [export window](../darkroom/export.md) offers the same choice.
+You find the same choice in the darkroom's [export window](../darkroom/export.md).
 
 ## From the command line
 

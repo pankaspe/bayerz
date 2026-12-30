@@ -1,35 +1,36 @@
 # Lens
 
-Undoes the lens's distortion and its darker corners, as the camera recorded them in the file:
-straight lines, even light, the edges cut as the camera's own JPEG cuts them.
+Corrects the lens's distortion and dark corners with the data the camera recorded in the file, so
+straight lines are straight, the light is even, and the framing matches the camera's own JPEG.
 
 **In the darkroom:** DEVELOP, row **Lens** (Raw) · **Key** `lens` · runs once · on by default ·
 no mask
 
 ## What it does
 
-Small lenses, the zooms and wide primes of Micro Four Thirds above all, are designed to be
-corrected by the camera: the lens bends straight lines a little (a **barrel**, lines bowing
-outwards, or a **pincushion**, bowing inwards) and lets the corners fall darker
-(**vignetting**). The camera knows its lens, and writes into every RAW file how to undo both.
-Its own JPEG is made with those numbers; Bayerz reads the same numbers and does the same.
+Many small lenses, above all the zooms and wide primes of Micro Four Thirds, are designed to be
+corrected by the camera. On their own they bend straight lines slightly (outwards in a **barrel**
+distortion, inwards in a **pincushion**) and leave the corners darker (**vignetting**). The camera
+knows which lens is mounted and writes in every RAW file how to correct both. It uses those numbers
+to make its own JPEG, and Bayerz uses the same ones.
 
-- **Distortion**: every point of the photo is taken from where the lens drew it. Undoing a
-  barrel pulls the corners out, so the camera's picture is cut a little, exactly as much as its
-  JPEG is: no empty edges, no stretched ones. On an OM-1 with the 17 mm f/1.8 the corners move
-  about 250 px.
-- **Vignetting**: the light is raised towards the corners as much as the lens lowered it,
-  about 1.9 EV at the corners for the 17 mm at f/1.8. When the camera already evened the light
-  itself (its "shading compensation"), the file says so and nothing more is done.
+- **Distortion**: each point of the photo is taken from where the lens drew it. Correcting a barrel
+  pulls the corners outwards, so the picture is trimmed slightly, exactly as much as in the camera's
+  JPEG, with no empty or stretched edges. On an OM-1 with the 17 mm f/1.8 the corners move by about
+  250 px.
+- **Vignetting**: the light is raised towards the corners by as much as the lens lowered it, which
+  for the 17 mm at f/1.8 is about 1.9 EV. If the camera has already evened out the light itself (its
+  "shading compensation"), the file says so and Bayerz adds nothing.
 
-Nothing is guessed: a file that records neither is left as it is, and the row says so.
+Bayerz corrects only what the file records. If it records neither, the photo is left as it is and
+the row tells you.
 
 ## When to use it
 
-Leave it on. Turn **Distortion** off for a photo whose curved lines you like (a fisheye look,
-an architecture shot you will correct by hand), or to see the whole frame the sensor recorded.
-Turn **Vignetting** off when you want the lens's natural falloff, or add a
-[vignette](vignette.md) on top for a stronger one.
+Leave it on. Turn **Distortion** off if you like the curved lines in a photo (a fisheye look), if
+you want to correct an architecture shot by hand, or to see the whole frame the sensor recorded.
+Turn **Vignetting** off if you want the lens's natural falloff; for a stronger effect, add a
+[vignette](vignette.md).
 
 ## Controls
 
@@ -38,86 +39,91 @@ Turn **Vignetting** off when you want the lens's natural falloff, or add a
 | Distortion | `distortion` | on, off | on | Straight lines made straight again, the edges cut as the camera does |
 | Vignetting | `vignetting` | on, off | on | The corners' light raised as much as the lens darkened them |
 
-Under the switches, a line says what the file records: both, only one, or nothing.
+A line under the switches tells you what the file records: both, only one, or nothing.
 
 ## How it works
 
-**What the file says.** Olympus and OM System cameras write the distortion as three
-coefficients and a scale: a point at distance r from the centre of the corrected picture
-(measured in half-diagonals) lies at s·r·(1 + k1(sr)² + k2(sr)⁴ + k3(sr)⁶) in the recorded one.
-Bayerz's result was checked against the camera's own JPEGs at 17 mm and 61 mm: the two agree
-within half a pixel everywhere. The vignetting is sixteen gains from the centre to the corner;
-Bayerz fits a smooth curve to them.
+**What the file contains.** **Olympus and OM System** cameras write the distortion as three
+coefficients and a scale. A point at distance r from the centre of the corrected picture (measured
+in half-diagonals) lies at s·r·(1 + k1(sr)² + k2(sr)⁴ + k3(sr)⁶) in the recorded one. We compared
+Bayerz's result with the camera's own JPEGs at 17 mm and 61 mm, and they agree within half a pixel
+everywhere. The vignetting is written as sixteen gains from the centre to the corner, and Bayerz
+fits a smooth curve to them.
 
-**Panasonic** cameras write the distortion the other way round, in their own terms: a point of
-the recorded picture at distance u from the sensor's centre (measured in the sensor's
-half-diagonals) lies at scale·u·(1 + a·u² + b·u⁴ + c·u⁶) in the corrected one, with a switch
-that says whether to apply it. Bayerz turns that around into the form above when the file is
-read (within a tenth of a pixel). The result agrees with what Adobe's DNG converter writes for
-the same files within 0.1 px, and the photo lines up with the camera's own JPEG on the GH5, GH5 Mark II, GH6
-and GH7: Adobe's converter leaves the newer bodies uncorrected, Bayerz does not. Panasonic
-files record no vignetting.
+**Panasonic** cameras write the distortion the other way round. A point of the recorded picture at
+distance u from the sensor's centre (measured in the sensor's half-diagonals) lies at scale·u·(1 +
+a·u² + b·u⁴ + c·u⁶) in the corrected one, and a switch says whether to apply it. When Bayerz reads
+the file it inverts this into the form above, to within a tenth of a pixel. The result agrees within
+0.1 px with what Adobe's DNG converter writes for the same files, and the photo lines up with the
+camera's JPEG on the GH5, GH5 Mark II, GH6 and GH7. Adobe's converter leaves the newer bodies
+uncorrected, while Bayerz corrects them too. Panasonic files record no vignetting.
 
-**Sony** cameras write a table: how much each ring of the photo, from the centre to the corner, is moved. The
-picture is then enlarged until no empty edge shows, as the camera does for its JPEG. Sony also writes a table for the
-vignetting, but its RAW already has that light evened, so only the distortion is undone.
+**Sony** cameras write a table that says how far to move each ring of the photo, from the centre to
+the corner. The picture is then enlarged until no empty edge shows, as the camera does for its JPEG.
+There is a table for the vignetting too, but in Sony's RAW files the light has already been evened,
+so Bayerz corrects only the distortion.
 
-**Canon** CR2 and CR3 files carry, for the lens on the camera, curves of a few values from the centre to beyond the corner:
-how much light is left at each distance, and how far off a point is recorded there. Beside them is what the camera did with
-its own JPEG: which corrections were on, and how much of each (the corners are often raised by 70 % of what the lens
-lost). Bayerz makes the same ones, as much. With **Distortion correction** off in the camera's
-menu, the photo opens with its distortion, as the camera's JPEG is. Nobody
-documents these numbers: they were worked out by measuring the cameras' JPEGs, and on 15 EOS photos with 15 lenses the
-two agree within a pixel or two, but for a zoom of up to 0.3 %. The oldest bodies (20D to 40D, 350D to 450D, 1000D) record nothing.
+**Canon** CR2 and CR3 files contain curves for the lens on the camera, made of a few values from the
+centre to beyond the corner. They say how much light is left at each distance, and how far out of
+place a point is recorded there. Next to them is what the camera did for its own JPEG: which
+corrections were on, and how much of each (often the corners are raised by only 70 % of what the
+lens lost). Bayerz applies the same corrections by the same amount. If **Distortion correction** was
+off in the camera's menu, the photo opens with its distortion, like the camera's JPEG.
 
-The **PowerShot** compacts always correct. From the G16 and S120 on, Bayerz undoes nearly all of their distortion; at the
-wide end of a few (G7 X Mark III, G9 X Mark II, G1 X Mark III) a little is left near the corners. The older ones (G9 to G15, S95 to S110, SX50) open uncorrected.
+Canon doesn't document these numbers, so we worked them out by measuring the cameras' JPEGs. On 15
+EOS photos with 15 lenses the two agree within a pixel or two, apart from a zoom of up to 0.3 %. The
+oldest bodies (20D to 40D, 350D to 450D, 1000D) record nothing.
 
-**Nikon** Z cameras write three coefficients and a switch that says whether the camera corrects the lens: a point at
-distance r from the centre of the corrected picture (1 at the corner) lies at r·(1 + a·r² + b·r³ + c·r⁴) in the recorded
-one. The result agrees with what Adobe's DNG converter writes within a pixel on 25 photos with four lenses. The
-reflex bodies, the 1 series and the Coolpix record nothing Bayerz can use: their photos open uncorrected.
+The **PowerShot** compacts always correct the lens. From the G16 and S120 on, Bayerz removes nearly
+all of their distortion, though a little is left near the corners at the wide end of a few models
+(G7 X Mark III, G9 X Mark II, G1 X Mark III). Older ones (G9 to G15, S95 to S110, SX50) open
+uncorrected.
 
-**Fujifilm** RAF files carry two tables of values at nine or more distances from the centre: by how many hundredths a point is
-recorded farther out than it should be, at the place where it is recorded, and how much light is left there. Bayerz fits the curves
-above to them. On the GFX bodies the result was checked against the cameras' own JPEGs.
+**Nikon** Z cameras write three coefficients and a switch that says whether the camera corrects the lens. A point at distance r from the centre of the corrected picture (1 at the corner) lies at r·(1 + a·r² + b·r³ + c·r⁴) in the recorded one. The result agrees within a pixel with what Adobe's DNG converter writes, on 25 photos with four lenses. The reflex bodies, the 1 series and the Coolpix record nothing Bayerz can use, so their photos open uncorrected.
 
-**Pentax** and **Samsung** files: Bayerz does not read what they say of the lens. Their photos open uncorrected.
+**Fujifilm** RAF files contain two tables with values at nine or more distances from the centre. One
+says by how many hundredths a point is recorded too far out, at the place where it is recorded, and
+the other how much light is left there. Bayerz fits the curves above to them. On the GFX bodies we
+checked the result against the cameras' own JPEGs.
 
-**DNG files** (drones, phones, files from a converter) carry the same corrections as
-**opcodes**, small instructions the file asks a reader to carry out. Bayerz makes these:
+For **Pentax** and **Samsung** files, Bayerz can't read the lens data yet, and the photos open
+uncorrected.
 
-- **WarpRectilinear**: the distortion, around the lens's optical centre, which need not be the
-  middle of the crop. Its radial terms become the distortion above (for a file that gives one
-  per colour, the green one's).
-- **FixVignetteRadial**: the vignetting as a curve from that centre.
-- **GainMap** after the demosaic: a grid of gains laid over the photo, one per colour, that
-  evens the light point by point and takes out the tint some lenses leave in the corners
-  (DJI's drones raise their corners up to 2.6 times, the blue more than the red). The
-  Vignetting switch turns it off with the rest.
+**DNG files** (from drones, phones or converters) contain the same corrections as **opcodes**, small
+instructions for the program that reads the file. Bayerz carries out these:
 
-The opcodes a DNG asks for before the demosaic (bad sites to fill, a phone's gain maps per
-colour site, tables and curves) are not lens corrections: they are always made, when the file
-is read.
+- **WarpRectilinear**: the distortion, around the optical centre of the lens, which may not be the
+  middle of the crop. Its radial terms become the distortion described above (if the file gives one
+  per colour, the green one is used).
+- **FixVignetteRadial**: the vignetting, as a curve from that same centre.
+- **GainMap** after the demosaic: a grid of gains laid over the photo, one per colour. It evens out
+  the light point by point and removes the tint some lenses leave in the corners (on DJI's drones
+  the corners are raised up to 2.6 times, blue more than red). The Vignetting switch turns this off
+  too.
 
-**One resampling.** The correction is the last step of the first half of the pipeline, right
-after the demosaic: each pixel of the result is read from the demosaiced picture where the
-lens put it, and the same step also scales it to the size on screen, so the photo is resampled
-only once. At full size the reading is sharp (a Catmull-Rom curve, kept within its four
-nearest pixels so it never rings); smaller, it averages several points spread over the pixel.
-A zoomed view develops as much more of the sensor around it as the warp needs, so it is the
-same as the same place in the whole photo.
+A DNG can also ask for opcodes before the demosaic, such as bad sites to fill, a phone's gain maps
+for each colour site, tables and curves. These aren't lens corrections, and they are always carried
+out when the file is read.
 
-**The white balance picker** reads the area you point at in the corrected photo, where the
-lens put it.
+**The photo is resampled only once.** The correction is the last step of the first half of the
+pipeline, right after the demosaic. Each pixel of the result is read from the demosaiced picture at
+the point where the lens put it, and the same step scales the photo to its size on screen. At full
+size the reading is sharp (a Catmull-Rom curve, kept within its four nearest pixels so that it never
+creates halos). At smaller sizes it averages several points spread over the pixel. A zoomed view
+develops as much extra sensor area around it as the correction needs, so it looks the same as that
+part of the whole photo.
 
-On the graphics card it costs about 4.4 ms on a 20 MP photo; on the processor about 0.2 s.
+**The white balance picker** reads the area you point at in the corrected photo, wherever the lens
+put it.
+
+On a 20 MP photo the correction takes about 4.4 ms on the graphics card and about 0.2 s on the
+processor.
 
 ## Where it sits in the pipeline
 
-After the [demosaic](demosaic.md) and its purple fringe, before
-[white balance](white-balance.md). Everything after it, masks included, works on the corrected
-photo. See [The pipeline](../how-it-works/pipeline.md).
+After the [demosaic](demosaic.md) and the purple fringe, before [white balance](white-balance.md).
+Everything that follows, masks included, works on the corrected photo. See [The
+pipeline](../how-it-works/pipeline.md).
 
 ## From the command line
 
@@ -128,6 +134,7 @@ bayerz edit photo.orf set lens.distortion=false
 bayerz render photo.orf -o photo.jpg --set lens.enabled=false   # both off
 ```
 
-Supported today: Olympus and OM System (ORF), Panasonic (RW2), Sony (ARW, distortion), Canon (CR2, CR3), Nikon Z (NEF, distortion) and Fujifilm (RAF) RAW files, and DNG files that carry the opcodes
-above (DJI's drones among them). Other cameras' files record their corrections differently;
-they will come.
+Bayerz corrects RAW files from Olympus and OM System (ORF), Panasonic (RW2), Sony (ARW, distortion),
+Canon (CR2, CR3), Nikon Z (NEF, distortion) and Fujifilm (RAF), and DNG files with the opcodes
+above, including those from DJI's drones. Other cameras record their corrections differently, and
+support for them will come.

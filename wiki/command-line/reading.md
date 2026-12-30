@@ -1,62 +1,62 @@
 # Reading this section
 
-What a command line is, how to read the commands on these pages, and three to try. Start
-here if you have never typed a command.
+What a command line is, how to read the commands on these pages, and three commands to try. Start
+here if you have never typed one.
 
-Everything Bayerz does in the darkroom it can also do from a **command line**: a window
-where you type an instruction and press `Enter`. You never need it to edit your photos. It is
-useful to develop a whole folder at once, to repeat the same steps on many photos, or to let a
-script or an AI assistant work with Bayerz.
+You can do everything the darkroom does from a **command line** too, which is a window where you
+type an instruction and press `Enter`. You never need it to edit your photos. It helps when you want
+to develop a whole folder at once, repeat the same steps on many photos, or let a script or an AI
+assistant work with Bayerz.
 
 ## Opening a terminal
 
-The command line runs in a program called a **terminal**. On most Linux desktops, open your
-applications menu and type "terminal"; on GNOME and KDE, `Ctrl` + `Alt` + `T` often opens one
-straight away. A line ending in `$` waits for you to type.
+The command line runs in a program called a **terminal**. On most Linux desktops you find it by
+typing "terminal" in the applications menu. On GNOME and KDE, `Ctrl` + `Alt` + `T` often opens one
+straight away. When you see a line ending in `$`, you can start typing.
 
 ## How to read a command
 
-Every command starts with `bayerz`, then what to do, then what to do it to:
+Every command starts with `bayerz`, followed by what to do and the file to do it on:
 
 ```console
 bayerz render photo.ORF -o photo.jpg
 ```
 
 - `bayerz` is the program.
-- `render` is the **command**: what to do (here, develop a photo to a file).
-- `photo.ORF` is the **file** to work on. Type your own file's name; if the file is in
-  another folder, type its path, such as `~/Pictures/photo.ORF`.
-- `-o photo.jpg` is an **option**: something extra. Options start with `-` or `--`. Here, `-o`
-  says where to write the result.
+- `render` is the **command**, which says what to do. This one develops a photo to a file.
+- `photo.ORF` is the **file** to work on. Type the name of your own file. If it is in another
+  folder, type its path, such as `~/Pictures/photo.ORF`.
+- `-o photo.jpg` is an **option**, which adds a detail to the command. Options start with `-` or
+  `--`, and `-o` says where to write the result.
 
-On the pages of this section, the usage lines follow a few conventions:
+The lines on these pages that show how to use a command follow a few conventions:
 
-| Written as | Means |
+| You see | It means |
 | --- | --- |
-| `FILE` | Words in capitals: put your own value there, such as `photo.ORF`. |
-| `[--json]` | In square brackets: optional, you may leave it out. |
-| `FILE...` | Three dots: one or more, such as several files. |
-| `a\|b` | A bar: one or the other, such as `--backend gpu` or `--backend cpu`. |
-| `# words` | After `#` in an example: a comment for you, not part of the command. |
+| `FILE` | A word in capitals stands for a value of yours, such as `photo.ORF`. |
+| `[--json]` | What is in square brackets is optional. |
+| `FILE...` | Three dots mean one or more, such as several files. |
+| `a\|b` | A bar means one or the other, such as `--backend gpu` or `--backend cpu`. |
+| `# words` | In an example, what follows `#` is a comment for you and is not part of the command. |
 
-Each example box has a **Copy** button: copy, paste into the terminal (`Ctrl` + `Shift` +
-`V` in most terminals), change the file name, press `Enter`.
+Each example has a **Copy** button. Copy it, paste it into the terminal (`Ctrl` + `Shift` + `V` in
+most of them), change the file name and press `Enter`.
 
 ## Three to try
 
-Show what a RAW file says about itself: the camera, the lens, the shot.
+See the information stored in a RAW file, such as the camera, the lens and the exposure:
 
 ```console
 bayerz info photo.ORF
 ```
 
-Develop it to a JPEG, with its edit if it has one.
+Develop it to a JPEG, with its edit if it has one:
 
 ```console
 bayerz render photo.ORF -o photo.jpg
 ```
 
-Make it half a stop brighter, and keep that in its edit (the darkroom will show it too).
+Make it half a stop brighter and save that in its edit, so that you see it in the darkroom too:
 
 ```console
 bayerz edit photo.ORF set exposure.ev=0.5
@@ -64,7 +64,7 @@ bayerz edit photo.ORF set exposure.ev=0.5
 
 ## Getting help
 
-Every command explains itself:
+You can ask for help on every command:
 
 ```console
 bayerz help            # every command, one line each
@@ -73,11 +73,11 @@ bayerz help render     # one command in full
 
 ## Good to know
 
-- **Nothing touches your RAW files.** Edits go into the small sidecar next to each photo,
-  the same one the darkroom uses. See [Edits and sidecars](../editing/edits.md).
-- **Mistakes are safe.** A command that is not understood says why and changes nothing.
-  `bayerz edit photo.ORF undo` takes back the last change.
+- **Your RAW files are never changed.** Edits are saved in the small sidecar next to each photo, the
+  same one that the darkroom uses. See [Edits and sidecars](../editing/edits.md).
+- **You can make mistakes.** If Bayerz doesn't understand a command, it tells you why and changes
+  nothing. To take back the last change, use `bayerz edit photo.ORF undo`.
 - **Names with spaces** go in quotes: `bayerz info "My photo.ORF"`.
 
-Then go on to the [Overview](overview.md), which lists every command and the options all of
-them share.
+From here you can go on to the [Overview](overview.md), which lists all the commands and the options
+they share.

@@ -1,10 +1,11 @@
 # How fast it is
 
-How long Bayerz takes to read a RAW file and to develop it, measured against other programs, the
-cases where it is slower included.
+How long Bayerz takes to read and develop a RAW file, compared with other programs, including the
+cases where it is slower.
 
-All the numbers come from one computer: a Ryzen 7 5700G processor (8 cores), a Radeon RX 6650 XT
-graphics card, 16 GB of memory. On yours they will differ; the proportions should be similar.
+All these numbers come from the same computer: a Ryzen 7 5700G processor (8 cores), a Radeon RX 6650
+XT graphics card and 16 GB of memory. Yours will give different ones, but the proportions should be
+similar.
 
 ## From RAW to JPEG
 
@@ -16,17 +17,17 @@ One 20 MP photo of an OM-1, from the file to a finished JPEG, the program's star
 | Bayerz 0.4.6, on the processor alone | 0.82 s |
 | darktable-cli 5.6, with its defaults | 3.6 s |
 
-The work is not the same: darktable has more modules and its own look, and writes the whole
-sensor area. Read it as an order of magnitude, not as a race.
+The programs don't do exactly the same work: darktable has more modules, its own look, and writes
+the whole sensor area. Take the table as an order of magnitude rather than a race.
 
 ## Reading the RAW data
 
-The first step of developing is to unpack the numbers the camera wrote. Bayerz does it with
-decoders of its own; other editors share a few libraries.
+Developing starts by unpacking the numbers the camera wrote. Bayerz has its own decoders for this,
+while most other editors share a few libraries.
 
 ![Bars of the time four decoders take on seven files. Bayerz is the fastest on five; rawspeed is a little faster on the GH5 II, rawler on the DJI. The table below has every number.](../images/decoding.svg)
 
-The same numbers, in milliseconds (shorter is faster):
+Here are the same numbers in milliseconds (lower is faster):
 
 | File | Bayerz 0.12.2 | rawspeed (darktable) | rawler (RapidRAW) | LibRaw |
 |---|---|---|---|---|

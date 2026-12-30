@@ -1,52 +1,55 @@
 # Retouch
 
-Covers small things (sensor dust, a twig, a trail in the sky) with the picture from nearby.
+Covers small things you don't want in the photo, such as sensor dust, a twig or a trail in the sky,
+using picture from nearby.
 
 **In the darkroom:** DEVELOP, row **Retouch** (Raw) · tool **Q** in the bar under the photo ·
 **Key** `retouch` · runs once · off until a spot is added · no mask
 
 ## What it does
 
-Each **spot** is a shape (a circle, or a line drawn around something longer) and a **source**,
-a part of the photo nearby of the same shape. The spot is covered with the source:
+You work with **spots**. Each one has a shape (a circle, or an outline drawn around something
+longer) and a **source**, which is a part of the photo nearby with the same shape. There are two
+ways to cover the spot with its source:
 
-- **Heal** (the default) takes the source's texture (its grain, its fine detail) and gives it
-  the light and colour just around the spot. No edge shows, even when the source is a little
-  lighter or darker than the spot.
-- **Clone** copies the source as it is: for a spot whose surroundings are busy, where heal
-  would smear their colours into it.
+- **Heal** (the default) takes the texture of the source, with its grain and fine detail, and gives
+  it the light and colour found just around the spot. The edges don't show, even if the source is a
+  little lighter or darker.
+- **Clone** copies the source as it is. Use it where the surroundings are busy, because there Heal
+  would smear their colours into the spot.
 
-Spots are placed on the camera's picture itself, before the lens is corrected, the photo
-cropped or turned upright: sensor dust lies at the same place on every photo of a shoot, so a
-spot copied with the edit to another photo lands on the same speck. Nothing is thrown away:
-the sidecar keeps the spots, the RAW is untouched, and the row's eye shows the photo without
-them.
+Spots are placed on the picture as the camera took it, before the lens correction, the crop and the
+rotation. Since sensor dust sits in the same place in every photo of a shoot, you can copy the edit
+to another photo and the spot will land on the same speck. Nothing is lost: the spots are in the
+sidecar, the RAW isn't touched, and the row's eye shows the photo without them.
 
 ## On the photo
 
-Press **Q**, or **Retouch on the photo** in the row, or the retouch icon in the bar under the
-photo. Every spot is drawn with a solid outline, its source dashed, and a line between them:
+Press **Q**, choose **Retouch on the photo** in the row, or click the retouch icon in the bar under
+the photo. Each spot has a solid outline and its source a dashed one, with a line between them:
 
-- **click** something small: a circle there; the source is found nearby, where the photo
-  around it matches best ("Finding a patch…" in the row meanwhile);
-- **drag around** something longer (a vapour trail, a wire): the line becomes a closed shape;
-- **drag a spot** to move it (its source stays where it was), **drag its dashed source** to
+- **click** something small to put a circle there. Bayerz looks nearby for the source whose
+  surroundings match best (meanwhile the row says "Finding a patch…");
+- **drag around** something longer, such as a vapour trail or a wire, and your line becomes a closed
+  shape;
+- **drag a spot** to move it while its source stays where it was, or **drag the dashed source** to
   choose another place;
-- the **wheel** over a spot makes it larger or smaller (the next circle takes that size);
-- **Delete** takes the chosen spot away.
+- turn the **wheel** over a spot to make it larger or smaller (your next circle will have the same
+  size);
+- press **Delete** to remove the chosen spot.
 
-A strip over the photo holds **Heal / Clone**, the chosen spot's **Feather** and **Opacity**,
-and **Done**. **Enter** or **Esc** ends too. Each spot added, moved or changed is one entry in
-the history ("Spot 3").
+The strip over the photo has **Heal / Clone**, the **Feather** and **Opacity** of the chosen spot,
+and **Done**. **Enter** or **Esc** finish too. Each spot you add, move or change is one entry in the
+history ("Spot 3").
 
-The row lists every spot (**Spot 1 · Circle · Heal**), a click choosing it, its × taking it
-away; the chosen spot's fill, feather and opacity are there too.
+The row in the sidebar lists all the spots (**Spot 1 · Circle · Heal**). Click one to choose it, or
+its × to remove it; the fill, feather and opacity of the chosen spot are there too.
 
 ## When to use it
 
-- Sensor dust in a sky: zoom to 100 %, click each speck.
-- A vapour trail, a power line: one drag around it, a little wider than it.
-- A spot on a busy background (leaves, stones): **Clone**, then drag the source onto a part
+- There is sensor dust in a sky: zoom to 100 % and click each speck.
+- There is a vapour trail or a power line: drag around it once, keeping a little wide of it.
+- The spot is on a busy background (leaves, stones): use **Clone**, then drag the source onto a part
   that continues the pattern.
 
 ## Controls
@@ -57,16 +60,18 @@ away; the chosen spot's fill, feather and opacity are there too.
 | Feather | `soft S` | 0 to 10 % of the longer side | 0.2 % | How far beyond the outline the patch fades |
 | Opacity | `opacity O` | 0 to 1 | 1 | How much of the patch is kept |
 
-From the command line, spots are added and taken away with `bayerz edit FILE retouch add SPOT`
-and `retouch remove N` (see [edit](../command-line/edit.md)); `bayerz get` lists them.
+On the command line you add and remove spots with `bayerz edit FILE retouch add SPOT` and `retouch
+remove N` (see [edit](../command-line/edit.md)), and `bayerz get` lists them.
 
 ## How it works
 
-A spot runs on the picture right after the demosaic: linear light, balanced, as the sensor saw
-it. **Clone** copies the source pixel for pixel. **Heal** measures, on a ring of points just
-outside the spot, how much the spot's surroundings differ from the source's (in stops, per
-colour), spreads that difference smoothly inside (a membrane through the ring, with mean-value
-coordinates: each pixel computed on its own, the same on the graphics card and the processor),
-and adds it to the source. Spots run in order, each on what the ones before it left. A source
-not given is chosen among places around the spot, the one whose own ring matches the spot's
-best. On the graphics card a spot costs well under a millisecond at 20 MP.
+Retouching happens right after the demosaic, on linear, white-balanced light. **Clone** copies the
+source pixel for pixel. **Heal** looks at a ring of points just outside the spot and measures how
+much its surroundings differ from the source's (in stops, for each colour). It then spreads that
+difference smoothly inside the spot and adds it to the source. The technique is a membrane through
+the ring with mean-value coordinates, which computes each pixel on its own, with the same result on
+the graphics card and on the processor.
+
+Spots are applied in order, each on the result of the previous ones. If you don't choose a source,
+Bayerz tries several places around the spot and takes the one whose ring matches best. On the
+graphics card a spot takes well under a millisecond at 20 MP.
