@@ -9,7 +9,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Review of the code since 0.15.0.
 
 ### Added
-- Forms for GitHub issues (a camera, a system, anything else) and a section of the README on trying Bayerz and reporting.
+- Forms for GitHub issues (a camera, a system, anything else) and a **Community testing** section in the README.
+
+### Changed
+- The README is shorter and easier to read: the brands read instead of every model (those are in the wiki), what each part of the program is for, how to help.
 
 ### Fixed
 - **A rating or tags taken away in the Library came back** with the next change in the darkroom, when the photo was open in a tab and its sidecar held nothing else.

@@ -24,98 +24,71 @@
 </p>
 
 > [!NOTE]
-> Bayerz is pre-alpha. It is written on Linux, its first platform (native Wayland). Ports to
-> macOS and Windows have started.
+> Bayerz is pre-alpha. It works, and we use it on our own photos, but formats and commands can still
+> change. It runs on Linux with Wayland. Ports to Windows and macOS have started.
 
-Bayerz is a free, non-destructive RAW developer, born from a photographer and inspired by
-darktable. Your edits go into a small sidecar file next to the photo (`photo.ORF.bz`), so you
-can undo, try a second version or start over at any time. The name comes from the *Bayer
-filter*, the red, green and blue mosaic over most camera sensors.
+Bayerz is a free RAW developer made by a photographer who loves darktable and wanted something
+simpler, with the modules you really need to go from the camera to a finished picture. Your photos
+are never modified. Every edit goes into a small text file beside the RAW, so you can always go back,
+try another version or start again.
 
-It is independent. The RAW decoder, the colour pipeline, the graphics card code, the window
-and the font renderer are all in this repository, with no outside library. Think of it as the
-must-have modules that take a picture from the camera to a finished image, in the spirit of
-darktable without the complexity of its pipeline.
+The name comes from the *Bayer filter*, the mosaic of red, green and blue that covers most camera
+sensors.
 
-It does three things. **The Library** finds your photos, **the image viewer** shows them large or
-side by side, and **the darkroom** develops them.
+## What you can do with it
 
-Every adjustment can be limited to part of the photo with a mask, drawn on it or read from its
-light and colour, named and shared by several layers. The export window writes a photo for the
-web, Instagram, full size or print, and the command line uses the same presets.
+- **Find your photos in the Library.** It shows your folders as they are on the disk, by place or by
+  day, with stars, tags, galleries and filters. Nothing is imported or moved unless you ask.
+- **Look at them in the image viewer.** Press Space to see a photo large, or select a few and compare
+  them side by side.
+- **Develop them in the darkroom.** Adjustments are layers, and a mask can limit each one to the
+  part of the photo you want. History, snapshots and variants keep every attempt.
+- **Export** to JPEG, WebP, TIFF or PNG while you keep working, one photo or a whole shoot.
 
-The Library keeps an index of the folders you add, on the internal disk or an external one,
-and never copies or moves a file by itself. It shows the photos as Bayerz develops them, by
-folder or by date in outings, with JPEGs, PNGs, TIFFs and WebPs beside the RAWs to look at (a RAW and the JPEG of its shot are one photo), and it handles them as a file manager does. You rate with the
-keys 1 to 5, tag photos with words of your own, mark the ones to come back to, gather them in galleries and narrow them with filters
-by stars, camera mode, camera, lens, day, ISO, focal length and tag. Space shows a photo large over
-the grid, and with several selected it compares them side by side with the values that differ
-in orange. Exports run in the background while you keep working.
+The interface speaks English and Italian. Everything is explained in the [wiki](wiki/README.md).
 
-The window speaks English and Italian. Settings have a tab of their own, with a
-sample photo that shows what each choice does. On a touchpad lists and photos follow your
-fingers and glide on when you lift them.
+## Which cameras
 
-## Philosophy
+Bayerz grew up on Micro Four Thirds and still gives small sensors the most care, but it reads the RAW
+files of Canon, Fujifilm (X-Trans too), Leica, Nikon, OM System and Olympus, Panasonic, Pentax,
+Samsung and Sony, as well as DNG. [Supported cameras](wiki/file-formats/supported-cameras.md) lists
+every model we have tried and how it went.
 
-**Micro Four Thirds first.** Bayerz is shaped around the small sensor, starting with the OM System
-OM-1. Noise at high ISO and fine detail from small pixels get the most care. It reads the ORF files
-of every OM System and Olympus body tried so far, back to the E-1, Panasonic's RW2 from the GH1 to
-the GH7 with their recorded lens distortion undone, Sony's ARW from the A100 to the A1 II, Canon's
-CR2 and CR3 from the 20D to the R5 Mark II with the lens corrections the camera made, Nikon's NEF from the D1H to the Z 7II, the small raws of all three (sRAW, mRAW, M and S), Fujifilm's RAF, X-Trans and Bayer sensors alike, from the X-Pro1 to the X-T50 and the GFX, Pentax's PEF, Samsung's SRW, Leica's RWL, and DNG, linear ones and monochrome sensors included, with the corrections the file asks for. It knows what the camera did, High Res, Live ND, a bracket or a burst. Nikon's High Efficiency files are not read,
-because their compression (TicoRAW) is covered by patents. On those cameras choose Lossless compression. Other formats
-are not second class, and more are added along the way. Every camera tried, and how it went, is in
-[Supported cameras](wiki/file-formats/supported-cameras.md).
+The main gap is Nikon's High Efficiency format, which is covered by patents. If your Nikon offers it,
+choose Lossless compression instead.
 
-**Safety.** Decoders written in C have a long record of memory bugs a crafted file can exploit.
-Bayerz never reads a RAW inside the program you use. A small separate program,
-`bayerz-decode`, opens it, locked down by the kernel (seccomp, landlock, resource limits), and
-can only hand back the pixels. Every part that reads outside data is fuzzed.
+## How it is made
 
-**A demosaic of our own for X-Trans.** Fujifilm's X-Trans sensors have a method written for them, with
-weights fitted on public photos. On photos of known colours it comes 1.1 dB closer to the truth than
-Markesteijn's in three passes. How it was made is in the
-[study diary](wiki/notes/x-trans.md).
+Everything is written from scratch in Zig, from the RAW decoders to the window you see, without any
+outside library. A few choices shape the rest.
 
-**GPU by default.** Developing runs on the graphics card through Vulkan, and on the processor
-when there is none. The two agree to within one step in 8 bits.
+- **It is careful with your files.** RAW files are opened by a separate program that the system keeps
+  locked away from your documents and the network, so a damaged or malicious file has
+  nothing within its reach.
+- **It uses your graphics card.** Developing runs on Vulkan, and on the processor when there is no
+  usable card. The picture is the same to within one step in 8 bits.
+- **It works on the light of the scene.** Exposure and white balance behave as they would have when
+  you took the photo, and AgX brings the result to your screen as gently as film did.
+- **It can be scripted.** The command line edits and exports photos without the window, and an MCP
+  server (`bayerz mcp`) lets AI agents do the same.
 
-**A scene-referred pipeline.** Exposure and white balance act as they would on the light itself,
-and only at the end does AgX tone mapping fit that light to the display, softly, as film did.
-
-**Made for agents too.** A full command line with `--json` and an MCP server (`bayerz mcp`) let
-AI agents develop photos with the same tools you use.
+If you are curious about the details, start from [how Bayerz works](wiki/how-it-works/pipeline.md) or
+from the [study diary](wiki/notes/project.md).
 
 ## Speed
 
-Reading a RAW file, against the decoders inside darktable (rawspeed), dnglab and RapidRAW
-(rawler) and many other programs (LibRaw), on a Ryzen 7 5700G with the same files for each.
-Bayerz is the fastest on the OM-1's ORF, on Panasonic's newest RW2 and on most DNG, and close
-to the fastest on the rest. The method and every number are in
-[`docs/benchmarks.md`](docs/benchmarks.md).
+A shoot of 100 photos from an OM-1 exports in 15 seconds on our desktop's graphics card. The chart
+shows how long it takes just to read a RAW file, compared with the decoders used by darktable
+(rawspeed), RapidRAW (rawler) and many other programs (LibRaw). Bayerz is often the fastest, though
+not always. The method and all the numbers are in [`docs/benchmarks.md`](docs/benchmarks.md).
 
 <p align="center">
   <img alt="Reading the RAW data, time per file and decoder (Bayerz, rawspeed, rawler, LibRaw): OM-1 ORF 165, 221, 308, 416 ms; OM-1 High Res 647, 897, 1132, 1569 ms; GH7 RW2 90, 146, 209, 151 ms; GH5 II RW2 16.1, 14.0, 39, 90 ms; Leica M240 DNG 120, 133, 213, 508 ms; DJI FC3170 DNG 10.5, 58, 9.7, 173 ms; Samsung GX20 DNG 3.8, 11.3, 4.1, 136 ms" src="assets/chart-decode.svg" width="100%">
 </p>
 
-A shoot of 100 OM-1 files exports in 15 s on the graphics card.
-
-## Command line
-
-Every command, the darkroom's keys and the file formats are explained in the
-[wiki](wiki/README.md).
-
-```console
-$ bayerz info _8310007.ORF                       # camera, lens, exposure, white balance...
-$ bayerz render *.ORF -o jpeg/                   # a whole shoot, on the graphics card
-$ bayerz render _8310007.ORF -o print.tif --profile adobe-rgb
-$ bayerz edit _8310007.ORF set exposure.ev=0.7   # saved in _8310007.ORF.bz
-$ bayerz preset apply dusk *.ORF
-```
-
 ## Install
 
-Linux on x86-64:
+On Linux, x86-64:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/pankaspe/bayerz/main/install.sh
@@ -123,32 +96,38 @@ less install.sh      # read it first
 sh install.sh
 ```
 
-It needs `minisign` to check the signature and installs to `~/.local/share/bayerz` and
-`~/.local/bin/bayerz`. How releases are made is explained in [`docs/release.md`](docs/release.md).
+The script needs `minisign` to check that the release is really ours. The [requirements](wiki/getting-started/requirements.md)
+say what your computer needs, and [your first photo](wiki/getting-started/first-photo.md) takes you from there.
 
-## Build from source
+### Build from source
 
 Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and nothing else.
-For the graphics card, the Vulkan driver your system already has.
 
 ```sh
 git clone --branch v0.15.6 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
-./zig-out/bin/bayerz render photo.ORF -o photo.jpg
+./zig-out/bin/bayerz darkroom photo.ORF
 ```
 
-Keep `bayerz` and `bayerz-decode` side by side. `zig build test` runs the tests.
+`bayerz` and `bayerz-decode` must stay in the same folder. `zig build test` runs the tests.
 
-## Trying it and reporting
+## Community testing
 
-Bayerz has been tried on few computers so far, so every report helps, above all from other
-distributions, desktops and graphics cards (NVIDIA has never been tried). It needs Wayland.
+On Linux, Bayerz has only been tested on two computers so far, a desktop with an AMD card and a laptop with Intel graphics.
+We need to know how it behaves on yours, and you don't have to be a programmer to help.
 
-- **A camera is missing or looks wrong.** Look in [Supported cameras](wiki/file-formats/supported-cameras.md),
-  give a sample to [raw.pixls.us](https://raw.pixls.us/) and [open an issue](https://github.com/pankaspe/bayerz/issues/new/choose).
-- **Something breaks.** Choose *Report a problem…* in the gear menu. It fills in the issue for you,
-  without the names of your photos, and nothing is sent until you send it.
+| You have | What helps us |
+| --- | --- |
+| A camera that isn't listed, or whose colours look wrong | Give a RAW file to [raw.pixls.us](https://raw.pixls.us/), where it becomes public, then open an issue with its link |
+| An NVIDIA card | Tell us if it works at all, because nobody has tried one yet |
+| Any other distribution, desktop or screen scaling | Install it, open a few photos and tell us what looks wrong |
+| Half an hour and some photos to develop | Tell us where you got stuck, or what you couldn't find |
+
+The easiest way to report something is **Report a problem…** in the gear menu. It prepares the issue
+with your version, system and graphics card, leaves out the names of your photos, and sends nothing
+until you decide to. You can also [open an issue](https://github.com/pankaspe/bayerz/issues/new/choose)
+by hand. If all went well, we would like to hear that too.
 
 ## License
 
