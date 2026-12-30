@@ -64,8 +64,47 @@ test "read small, and an animation's first frame" {
     try testing.expectEqual(samples[0].crc, std.hash.Crc32.hash(p.samples.bytes));
 }
 
+test "an animation's first frame smaller than the whole lies in its place, white around it" {
+    const gpa = testing.allocator;
+    for ([_]usize{ 0, 5 }) |which| {
+        const still = samples[which].bytes;
+        var file: std.ArrayList(u8) = .empty;
+        defer file.deinit(gpa);
+        // 60 × 50, the frame at 4, 6.
+        try file.appendSlice(gpa, "RIFF\x00\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x02\x00\x00\x00\x3b\x00\x00\x31\x00\x00ANMF");
+        var len: [4]u8 = undefined;
+        std.mem.writeInt(u32, &len, @intCast(16 + still.len - 12), .little);
+        try file.appendSlice(gpa, &len);
+        const place = file.items.len;
+        try file.appendSlice(gpa, "\x02\x00\x00\x03\x00\x00");
+        try file.appendNTimes(gpa, 0, 10);
+        try file.appendSlice(gpa, still[12..]);
+        var own = try webp.decode(gpa, still, 0);
+        defer own.deinit(gpa);
+        var p = try webp.decode(gpa, file.items, 0);
+        defer p.deinit(gpa);
+        try testing.expectEqual(60, p.width);
+        try testing.expectEqual(50, p.height);
+        for (0..50) |y| for (0..60) |x| {
+            const inside = x >= 4 and x < 49 and y >= 6 and y < 41;
+            const wanted: [3]u8 = if (inside) own.samples.bytes[((y - 6) * 45 + x - 4) * 3 ..][0..3].* else @splat(255);
+            try testing.expectEqual(wanted, p.samples.bytes[(y * 60 + x) * 3 ..][0..3].*);
+        };
+        var small = try webp.decode(gpa, file.items, 20);
+        defer small.deinit(gpa);
+        try testing.expectEqual(20, small.width);
+        file.items[place] = 8;
+        try testing.expectError(error.InvalidData, webp.decode(gpa, file.items, 0));
+    }
+}
+
 fn decodeAny(gpa: Allocator, bytes: []const u8) !void {
     _ = webp.profile(bytes);
+    if (std.mem.indexOf(u8, bytes, "VP8X")) |at| if (bytes.len >= at + 18) {
+        const w = @as(u64, std.mem.readInt(u24, bytes[at + 12 ..][0..3], .little)) + 1;
+        const h = @as(u64, std.mem.readInt(u24, bytes[at + 15 ..][0..3], .little)) + 1;
+        if (w * h > 1 << 18) return error.Unsupported;
+    };
     // Sizes that take a while to fill are for the other tests.
     if (std.mem.indexOf(u8, bytes, "VP8L")) |at| if (bytes.len >= at + 13) {
         const s = @import("../vp8l.zig").size(bytes[at + 8 ..]) catch return error.InvalidData;

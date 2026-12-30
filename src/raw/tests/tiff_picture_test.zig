@@ -20,6 +20,7 @@ const samples = [_]struct { name: []const u8, bytes: []const u8, crc: u32 }{
     .{ .name = "words_be", .bytes = @embedFile("tiff/words_be.tif"), .crc = 0x20d3eea0 },
     .{ .name = "palette", .bytes = @embedFile("tiff/palette.tif"), .crc = 0xf1777e76 },
     .{ .name = "bits", .bytes = @embedFile("tiff/bits.tif"), .crc = 0xd49abfb0 },
+    .{ .name = "turned", .bytes = @embedFile("tiff/turned.tif"), .crc = 0x95be48a4 },
 };
 
 test "the pixels another reader gives" {
@@ -104,6 +105,15 @@ test "white at 0, colour already less by what shows through, whole numbers of 32
         defer gpa.free(f);
         try testing.expectError(error.Unsupported, picture.decode(gpa, f, 0));
     }
+}
+
+test "bytes written from their lowest bit" {
+    const gpa = testing.allocator;
+    const f = try plain(gpa, 1, 1, 8, &.{ 0x01, 0xd0 }, &.{.{ .tag = tag.fill_order, .value = .{ .shorts = &.{2} } }});
+    defer gpa.free(f);
+    var p = try picture.decode(gpa, f, 0);
+    defer p.deinit(gpa);
+    try testing.expectEqualSlices(u8, &.{ 0x80, 0x80, 0x80, 0x0b, 0x0b, 0x0b }, p.samples.bytes);
 }
 
 test "a RAW built as a TIFF is not a finished picture" {

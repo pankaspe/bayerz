@@ -715,6 +715,7 @@ pub const tag = struct {
     pub const bits_per_sample: u16 = 258;
     pub const compression: u16 = 259;
     pub const photometric: u16 = 262;
+    pub const fill_order: u16 = 266;
     pub const image_description: u16 = 270;
     pub const make: u16 = 271;
     pub const model: u16 = 272;

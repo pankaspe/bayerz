@@ -85,6 +85,8 @@ const Layout = struct {
     /// The size of a strip or tile.
     part_w: u32,
     part_h: u32,
+    /// The bits of each byte written the lowest first.
+    turned: bool,
     offsets: Tiff.Ints,
     lengths: ?Tiff.Ints,
 
@@ -134,6 +136,7 @@ const Layout = struct {
             .tiled = i.find(tag.tile_offsets) != null,
             .part_w = @intCast(width),
             .part_h = @intCast(height),
+            .turned = i.int(tag.fill_order) == 2,
             .offsets = undefined,
             .lengths = null,
         };
@@ -251,7 +254,7 @@ fn decodeAs(comptime T: type, gpa: Allocator, l: *const Layout, box: u32) Error!
 /// Rows straight from their strips, however tall these are.
 fn strips(comptime T: type, gpa: Allocator, l: *const Layout, out: *shrink.Shrink(T)) Error!bool {
     const planes: usize = if (l.apart) l.channels.count() else 1;
-    var streams: [4]Stream = @splat(.{ .kind = l.compression });
+    var streams: [4]Stream = @splat(.{ .kind = l.compression, .turned = l.turned });
     defer for (&streams) |*s| s.deinit(gpa);
     const rows: Rows = try .init(gpa, l);
     defer rows.deinit(gpa);
@@ -276,7 +279,7 @@ fn strips(comptime T: type, gpa: Allocator, l: *const Layout, out: *shrink.Shrin
 /// A row of tiles at a time.
 fn tiles(comptime T: type, gpa: Allocator, l: *const Layout, out: *shrink.Shrink(T)) Error!bool {
     const planes: usize = if (l.apart) l.channels.count() else 1;
-    var stream: Stream = .{ .kind = l.compression };
+    var stream: Stream = .{ .kind = l.compression, .turned = l.turned };
     defer stream.deinit(gpa);
     const rows: Rows = try .init(gpa, l);
     defer rows.deinit(gpa);
@@ -325,17 +328,15 @@ fn jpegParts(gpa: Allocator, l: *const Layout, out: *shrink.Shrink(u8)) Error!bo
         for (0..across) |tx| {
             const data = l.part(ty * across + tx) orelse continue;
             if (data.len < 4 or data[0] != 0xff or data[1] != 0xd8) continue;
-            // The TIFF says whether they are luma and chroma, not the JPEG: said to its reader
-            // as Adobe's programs do.
             file.clearRetainingCapacity();
-            try file.appendSlice(gpa, "\xff\xd8\xff\xee\x00\x0eAdobe\x00\x64\x00\x00\x00\x00");
-            try file.append(gpa, @intFromBool(l.ycc));
+            try file.appendSlice(gpa, "\xff\xd8");
             try file.appendSlice(gpa, tables);
             try file.appendSlice(gpa, data[2..]);
             const said = jpeg.info(file.items) catch continue;
             // No larger than its place, but for whole blocks.
             if (@as(u64, said.width) > @as(u64, l.part_w) + 16 or @as(u64, said.height) > @as(u64, l.part_h) + 16) continue;
-            var p = jpeg.decode(gpa, file.items, .full) catch |err| switch (err) {
+            // The TIFF says whether they are luma and chroma, not the JPEG.
+            var p = jpeg.decodeAs(gpa, file.items, .full, !l.ycc) catch |err| switch (err) {
                 error.InvalidData => continue,
                 else => return err,
             };
@@ -483,6 +484,9 @@ fn fromFloat24(v: u24) f32 {
 /// A part's bytes, decompressed as they are asked for.
 const Stream = struct {
     kind: Compression,
+    turned: bool,
+    /// A turned part's bytes, turned back.
+    back: std.ArrayList(u8) = .empty,
     data: []const u8 = &.{},
     inflate: ?*Inflate = null,
     lzw: ?*Lzw = null,
@@ -491,11 +495,18 @@ const Stream = struct {
     repeated: ?u8 = null,
 
     fn deinit(s: *Stream, gpa: Allocator) void {
+        s.back.deinit(gpa);
         if (s.inflate) |i| i.destroy(gpa);
         if (s.lzw) |z| gpa.destroy(z);
     }
 
-    fn start(s: *Stream, gpa: Allocator, data: []const u8) Allocator.Error!void {
+    fn start(s: *Stream, gpa: Allocator, given: []const u8) Allocator.Error!void {
+        var data = given;
+        if (s.turned) {
+            try s.back.resize(gpa, data.len);
+            for (s.back.items, data) |*o, v| o.* = @bitReverse(v);
+            data = s.back.items;
+        }
         s.data = data;
         s.run = 0;
         switch (s.kind) {

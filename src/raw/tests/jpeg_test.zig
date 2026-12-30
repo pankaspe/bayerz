@@ -84,6 +84,35 @@ fn with(gpa: Allocator, file: []const u8, segments: []const struct { u8, []const
     return out.toOwnedSlice(gpa);
 }
 
+test "JFIF before Adobe's marker, whatever their order; bytes of no segment passed" {
+    const gpa = testing.allocator;
+    const jfif = "JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00";
+    const adobe_rgb = "Adobe\x00\x64\x00\x00\x00\x00\x00";
+    // Written with JFIF's marker, then with Adobe's.
+    for ([_]struct { []const u8, u8, []const u8 }{ .{ "quarter", 0xee, adobe_rgb }, .{ "rgb", 0xe0, jfif } }, 0..) |c, i| {
+        const file = try with(gpa, named(c[0]), &.{.{ c[1], c[2] }});
+        defer gpa.free(file);
+        var p = try jpeg.decode(gpa, file, .full);
+        defer p.deinit(gpa);
+        var ycc = try jpeg.decodeAs(gpa, file, .full, false);
+        defer ycc.deinit(gpa);
+        try testing.expectEqualSlices(u8, ycc.pixels, p.pixels);
+        var rgb = try jpeg.decodeAs(gpa, file, .full, true);
+        defer rgb.deinit(gpa);
+        try testing.expect(!std.mem.eql(u8, rgb.pixels, p.pixels));
+        // The first is as it was without the other marker.
+        if (i == 0) try testing.expectEqual(samples[4].crc, std.hash.Crc32.hash(p.pixels));
+    }
+    for ([_][]const u8{ "\x00\x12abc", "\xff\x00", "\xff\x01\xff\xd3" }) |stray| {
+        const file = try std.mem.concat(gpa, u8, &.{ named("quarter")[0..2], stray, named("quarter")[2..] });
+        defer gpa.free(file);
+        try testing.expectEqual(37, (try jpeg.info(file)).width);
+        var p = try jpeg.decode(gpa, file, .full);
+        defer p.deinit(gpa);
+        try testing.expectEqual(samples[4].crc, std.hash.Crc32.hash(p.pixels));
+    }
+}
+
 test "size, EXIF and colour profile" {
     const gpa = testing.allocator;
     const plain = try jpeg.info(named("rgb"));

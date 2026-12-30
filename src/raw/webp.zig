@@ -1,6 +1,6 @@
 //! Reads a WebP picture into RGB, whole or averaged down: lossy (`vp8.zig`) or lossless
-//! (`vp8l.zig`), what is see-through laid on white; of an animation, its first frame. The bytes
-//! are untrusted.
+//! (`vp8l.zig`), what is see-through laid on white; of an animation, its first frame, where it
+//! lies in the whole. The bytes are untrusted.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -58,38 +58,85 @@ pub fn decode(gpa: Allocator, bytes: []const u8, box: u32) Error!Picture {
     var c: Chunks = .{ .bytes = bytes[12..] };
     var alpha: ?[]const u8 = null;
     var framed = false;
+    var whole: ?[2]u32 = null;
+    var place: ?Place = null;
     while (c.next()) |k| {
-        if (std.mem.eql(u8, &k.kind, "ANMF") and !framed) {
+        if (std.mem.eql(u8, &k.kind, "VP8X") and !framed and whole == null) {
+            if (k.data.len >= 10) whole = .{ int24(k.data[4..7]) + 1, int24(k.data[7..10]) + 1 };
+        } else if (std.mem.eql(u8, &k.kind, "ANMF") and !framed) {
             // Its place and time, then chunks of its own.
             if (k.data.len < 16) return error.InvalidData;
             c = .{ .bytes = k.data[16..] };
             framed = true;
+            if (whole) |s| place = .{ .width = s[0], .height = s[1], .x = 2 * int24(k.data[0..3]), .y = 2 * int24(k.data[3..6]) };
             alpha = null;
         } else if (std.mem.eql(u8, &k.kind, "ALPH")) {
             if (alpha == null) alpha = k.data;
         } else if (std.mem.eql(u8, &k.kind, "VP8L")) {
-            return lossless(gpa, k.data, box);
+            return lossless(gpa, k.data, place, box);
         } else if (std.mem.eql(u8, &k.kind, "VP8 ")) {
-            return lossy(gpa, k.data, alpha, box);
+            return lossy(gpa, k.data, alpha, place, box);
         }
     }
     return error.InvalidData;
 }
 
-fn lossless(gpa: Allocator, data: []const u8, box: u32) Error!Picture {
+fn int24(b: *const [3]u8) u32 {
+    return std.mem.readInt(u24, b, .little);
+}
+
+/// The size of an animation, and where its frame lies in it.
+const Place = struct { width: u32, height: u32, x: u32, y: u32 };
+
+/// Where a frame's rows go: the picture, or their place in an animation's, white around them.
+const Canvas = struct {
+    out: shrink.Shrink(u8),
+    x: usize = 0,
+    width: usize,
+    below: u32 = 0,
+
+    fn init(gpa: Allocator, width: u32, height: u32, place: ?Place, box: u32) Error!Canvas {
+        const p = place orelse return .{ .out = try .init(gpa, width, height, box), .width = width };
+        // A frame out of its animation: damaged.
+        if (@as(u64, p.x) + width > p.width or @as(u64, p.y) + height > p.height) return error.InvalidData;
+        var c: Canvas = .{ .out = try .init(gpa, p.width, p.height, box), .x = p.x, .width = width, .below = p.height - p.y - height };
+        c.blank(p.y);
+        return c;
+    }
+
+    fn blank(c: *Canvas, rows: u32) void {
+        for (0..rows) |_| {
+            @memset(c.out.line(), 255);
+            c.out.push();
+        }
+    }
+
+    /// The frame's next row.
+    fn line(c: *Canvas) []u8 {
+        const all = c.out.line();
+        if (all.len != c.width * 3) @memset(all, 255);
+        return all[c.x * 3 ..][0 .. c.width * 3];
+    }
+
+    fn finish(c: *Canvas, gpa: Allocator) Picture {
+        c.blank(c.below);
+        return c.out.finish(gpa);
+    }
+};
+
+fn lossless(gpa: Allocator, data: []const u8, place: ?Place, box: u32) Error!Picture {
     var p = try vp8l.decode(gpa, data);
     defer p.deinit(gpa);
     // Whether anything is see-through at all is a bit of its own.
     const through = data[4] >> 4 & 1 == 1;
-    var out: shrink.Shrink(u8) = try .init(gpa, p.width, p.height, box);
-    errdefer out.deinit(gpa);
+    var out: Canvas = try .init(gpa, p.width, p.height, place, box);
     for (0..p.height) |y| {
         const line = out.line();
         for (p.pixels[y * p.width ..][0..p.width], 0..) |v, x| {
             const a = if (through) v >> 24 else 255;
             for (line[x * 3 ..][0..3], [3]u5{ 16, 8, 0 }) |*o, s| o.* = onWhite(@truncate(v >> s), a);
         }
-        out.push();
+        out.out.push();
     }
     return out.finish(gpa);
 }
@@ -98,7 +145,7 @@ inline fn onWhite(v: u8, a: u32) u8 {
     return if (a == 255) v else @intCast((@as(u32, v) * a + (255 - a) * 255 + 127) / 255);
 }
 
-fn lossy(gpa: Allocator, data: []const u8, coded_alpha: ?[]const u8, box: u32) Error!Picture {
+fn lossy(gpa: Allocator, data: []const u8, coded_alpha: ?[]const u8, place: ?Place, box: u32) Error!Picture {
     var f = try vp8.decode(gpa, data);
     defer f.deinit(gpa);
     const alpha: ?[]u8 = if (coded_alpha) |a| alphaOf(gpa, a, f.width, f.height) catch |err| switch (err) {
@@ -107,15 +154,14 @@ fn lossy(gpa: Allocator, data: []const u8, coded_alpha: ?[]const u8, box: u32) E
         else => null,
     } else null;
     defer if (alpha) |a| gpa.free(a);
-    var out: shrink.Shrink(u8) = try .init(gpa, f.width, f.height, box);
-    errdefer out.deinit(gpa);
+    var out: Canvas = try .init(gpa, f.width, f.height, place, box);
     for (0..f.height) |y| {
         const line = out.line();
         f.row(y, line);
         if (alpha) |all| for (all[y * f.width ..][0..f.width], 0..) |a, x| if (a != 255) {
             for (line[x * 3 ..][0..3]) |*o| o.* = onWhite(o.*, a);
         };
-        out.push();
+        out.out.push();
     }
     return out.finish(gpa);
 }

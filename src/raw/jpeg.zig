@@ -124,7 +124,12 @@ pub fn profile(gpa: Allocator, bytes: []const u8) Error!?[]u8 {
 
 /// The picture in `bytes`, at `scale`.
 pub fn decode(gpa: Allocator, bytes: []const u8, scale: Scale) Error!Picture {
-    var r: Reader = .{ .bytes = bytes, .scale = @backingInt(scale) };
+    return decodeAs(gpa, bytes, scale, null);
+}
+
+/// As `decode`; `rgb`, when given, says whether three components are RGB, whatever the file does.
+pub fn decodeAs(gpa: Allocator, bytes: []const u8, scale: Scale, rgb: ?bool) Error!Picture {
+    var r: Reader = .{ .bytes = bytes, .scale = @backingInt(scale), .said_rgb = rgb };
     defer r.deinit(gpa);
     try r.read(gpa);
     return r.picture(gpa);
@@ -191,7 +196,9 @@ const Reader = struct {
     restart: u16 = 0,
     /// An Adobe marker's transform: 0 says three components are RGB.
     adobe_transform: ?u8 = null,
+    /// A JFIF file is luma and chroma, whatever Adobe's marker says (libjpeg's rule).
     jfif: bool = false,
+    said_rgb: ?bool = null,
     progressive: bool = false,
     width: u32 = 0,
     height: u32 = 0,
@@ -224,11 +231,14 @@ const Reader = struct {
         return r.bytes[r.pos];
     }
 
+    /// The next marker, past what is written between two segments and belongs to none.
     fn marker(r: *Reader) Error!u8 {
-        if (try r.byte() != 0xff) return error.InvalidData;
-        var m = try r.byte();
-        while (m == 0xff) m = try r.byte();
-        return m;
+        while (true) {
+            while (try r.byte() != 0xff) {}
+            var m = try r.byte();
+            while (m == 0xff) m = try r.byte();
+            if (m != 0) return m;
+        }
     }
 
     /// The body of the segment starting at `pos` (its length read and checked).
@@ -243,7 +253,9 @@ const Reader = struct {
     fn pass(r: *Reader, m: u8) Error!void {
         switch (m) {
             0xc3, 0xc5...0xc7, 0xc9...0xcb, 0xcd...0xcf => return error.Unsupported,
-            0xd0...0xda, 0x00, 0x01 => return error.InvalidData,
+            // Alone, no segment after them.
+            0xd0...0xd7, 0x01 => {},
+            0xd8...0xda, 0x00 => return error.InvalidData,
             else => _ = try r.segment(),
         }
     }
@@ -604,8 +616,7 @@ const Reader = struct {
         defer gpa.free(lines);
         const sums = try gpa.alloc(u16, room);
         defer gpa.free(sums);
-        const rgb = r.count == 3 and if (r.adobe_transform) |t| t == 0 else !r.jfif and
-            r.components[0].id == 'R' and r.components[1].id == 'G' and r.components[2].id == 'B';
+        const rgb = r.count == 3 and (r.said_rgb orelse if (r.jfif) false else if (r.adobe_transform) |t| t == 0 else r.components[0].id == 'R' and r.components[1].id == 'G' and r.components[2].id == 'B');
         for (0..h) |y| {
             var rows: [max_components][]const u8 = undefined;
             for (r.components[0..r.count], 0..) |*c, i|

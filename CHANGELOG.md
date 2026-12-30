@@ -26,6 +26,9 @@ Review of the code since 0.15.0.
 - Made-up files that kept the isolated helper busy for minutes (a JPEG of empty scans, a TIFF of hundreds of millions of tiles) are refused; a WebP that made it stop with an error is read.
 - A TIFF that packs nothing but still names a predictor opens with its own values.
 - Info calls a JPEG of a kind not read by its reason, not damaged.
+- A JPEG with both JFIF's and Adobe's markers takes its colours from the first, as libjpeg does; one with stray bytes between its segments is read, where it was refused.
+- A TIFF whose bytes are written from their lowest bit (`FillOrder` 2) opened as noise or not at all.
+- An animated WebP whose first frame is smaller than the whole is shown at its full size, the frame in its place on white.
 
 ### Tests
 - New fuzz seeds (PNG of 16 bits with every filter, TIFF in tiles and in floating point, small lossless WebP) and a target over a whole picture with its EXIF and profile.
