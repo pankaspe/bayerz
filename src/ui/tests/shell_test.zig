@@ -271,7 +271,7 @@ test "the logo shows our name, version and engine beside it, sliding; a second c
     s.ui.requestFrame();
     try s.run();
     try testing.expect(s.shows("Version 1.2.3"));
-    try testing.expect(s.shows("Developing on Test GPU"));
+    try testing.expect(s.shows("Developing with Test GPU"));
     try testing.expectEqual(3, s.shapes());
 }
 
@@ -691,7 +691,7 @@ test "the settings change what they name at once, section by section, with the p
     try s.click(centre(s.textRect("English").?));
 
     try s.click(centre(settings.sectionRect(&s.ui, &s.sh, .darkroom).?));
-    try testing.expect(s.shows("Behind the photo") and !s.shows("Animations"));
+    try testing.expect(s.shows("Photo background") and !s.shows("Animations"));
     try s.click(centre(s.textRect("Black").?));
     try testing.expectEqual(.black, s.sh.backdrop);
     try s.click(centre(s.textRect("40 px").?));
@@ -700,27 +700,27 @@ test "the settings change what they name at once, section by section, with the p
     try testing.expectEqual(@as(f32, 0.03), s.sh.frame);
     try s.click(centre(s.textRect("Stripes").?));
     try testing.expect(s.sh.stripes);
-    try s.click(centre(s.textRect("Any number").?));
+    try s.click(centre(s.textRect("More than one").?));
     try testing.expect(!s.sh.one_module);
 
     // The graphics card: the program is asked for the cards, then offers them.
     try testing.expect(s.sh.cards == null and s.sh.cards_ask);
     s.sh.device = "Card A";
     s.sh.cards = &.{ .{ .id = .{ .vendor = 1, .device = 2 }, .name = "Card A" }, .{ .id = .{ .vendor = 1, .device = 3 }, .name = "Card B" } };
-    try testing.expect(s.showsPart("In use") and !s.showsPart("started again"));
+    try testing.expect(s.showsPart("In use") and !s.showsPart("next time you start"));
     try s.click(centre(s.textRect("Automatic").?));
     try s.click(centre(s.textRect("Card B").?));
     try testing.expectEqual(shell.Graphics{ .card = .{ .vendor = 1, .device = 3 } }, s.sh.graphics);
-    try testing.expect(s.showsPart("started again"));
+    try testing.expect(s.showsPart("next time you start"));
     try s.click(centre(s.textRect("Card B").?));
-    try s.click(centre(s.textRect("Off: the CPU").?));
+    try s.click(centre(s.textRect("Off: CPU only").?));
     try testing.expectEqual(shell.Graphics.off, s.sh.graphics);
     // One taken out of the machine is still said, and stays chosen until another is.
     s.sh.graphics = .{ .card = .{ .vendor = 0x10, .device = 0x20 } };
     s.sh.graphics_started = s.sh.graphics;
     s.ui.requestFrame();
     try s.run();
-    try testing.expect(s.shows("Not found (0010:0020)") and !s.showsPart("started again"));
+    try testing.expect(s.shows("Not found (0010:0020)") and !s.showsPart("next time you start"));
 
     try s.click(centre(settings.sectionRect(&s.ui, &s.sh, .library).?));
     try s.click(centre(s.textRect("Camera's previews").?));
@@ -742,10 +742,10 @@ test "the settings change what they name at once, section by section, with the p
     try testing.expect(!s.sh.detailed_log);
     try s.click(centre(s.textRect("Save the log…").?));
     try testing.expectEqual(.save, s.sh.log_ask.?);
-    try s.click(centre(s.textRect("Show its folder").?));
+    try s.click(centre(s.textRect("Show folder").?));
     try testing.expectEqual(.folder, s.sh.log_ask.?);
     s.sh.log_folder = "/state/bayerz";
-    for (std.enums.values(@import("../shell.zig").LogSaid), [_][]const u8{ "Saved as x.txt.", "could not be saved", "There is no log", "/state/bayerz", "/state/bayerz" }) |said, words| {
+    for (std.enums.values(@import("../shell.zig").LogSaid), [_][]const u8{ "Saved as x.txt.", "Can't save it there", "There's no log", "/state/bayerz", "/state/bayerz" }) |said, words| {
         s.sh.log_said = said;
         s.sh.log_copy[0..5].* = "x.txt".*;
         s.sh.log_copy_len = 5;

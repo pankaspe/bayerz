@@ -18,10 +18,10 @@ aberration and the demosaic share a single row, **Sensor**.
 | --- | --- | --- | --- |
 | [Crop](crop.md) | Base | Straightens the photo and cuts it to a rectangle | 8th |
 | [White balance](white-balance.md) | Base | Makes neutral what was neutral under the light of the scene | 9th |
-| [Exposure](exposure.md) | Base | Brightens or darkens the light, in stops | 11th |
+| [Exposure](exposure.md) | Base | Brightens or darkens the photo, in stops | 11th |
 | [AgX](agx.md) | Base | Forms the picture from the light and fits it to the screen | 18th |
 | [Hot pixels](hot-pixels.md) | Raw | Fixes the sensor's hot pixels, lone coloured dots | 1st |
-| [Highlights](highlights.md) | Raw | Gives clipped highlights a likely colour, not a pink cast | 2nd |
+| [Highlights](highlights.md) | Raw | Gives clipped highlights a plausible colour, instead of a pink cast | 2nd |
 | [Chromatic aberration](chromatic-aberration.md) | Raw | Takes out the lens's colour fringes: lateral, read from the photo, and purple | 3rd |
 | [Raw denoise](denoise.md) | Raw | Takes the sensor's noise out, reading it from the photo | 4th |
 | [Demosaic](demosaic.md) | Raw | Turns the sensor's mosaic into full colour pixels, false colours out | 5th |

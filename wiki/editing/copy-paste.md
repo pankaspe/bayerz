@@ -5,7 +5,7 @@ Put all the edits of one photo on another, as a single change you can undo.
 In the darkroom:
 
 1. On the photo whose edit you like, press `Ctrl+Shift+C` (or **Copy edit** in the History tab). The
-   tab then says "Copied: the edit of NAME".
+   tab then says "Copied the edit of NAME".
 2. On another photo, press `Ctrl+Shift+V` (or **Paste edit**).
 
 The second photo takes the whole edit, with every module, every instance and its mask. This counts

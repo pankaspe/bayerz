@@ -13,7 +13,7 @@ because a gallery only points to its photos. Nothing is copied, and the files st
   choose **Add to …** in the menu. A photo that is already there isn't added twice.
 - **Changing the order.** Drag the photos where you want them; an orange line shows where they will
   land. When no filter is on, this is the order you see, and it is kept.
-- **Taking photos out.** Press `Delete`, or choose **Take out of the gallery** in the menu. The
+- **Taking photos out.** Press `Delete`, or choose **Remove from the gallery** in the menu. The
   photos leave the gallery and nothing else happens to them.
 - **Copying a gallery.** **Copy to folder…**, in the line at the top, copies every photo shown, with
   its sidecar, to a folder you choose, such as an external disk or a folder to send to someone.

@@ -87,7 +87,7 @@ test "the tab names the camera and asks what is clicked" {
     var f: Failure = try .init(gpa, "format not read yet", sony);
     defer f.deinit(gpa);
     for (0..5) |_| try s.frame(&f);
-    try testing.expect(s.says("photos of the SONY ILCE-7M4"));
+    try testing.expect(s.says("photos from the SONY ILCE-7M4"));
     inline for (.{ .{ unsupported.reportId, .report }, .{ unsupported.samplesId, .samples }, .{ unsupported.openId, .open } }) |x| {
         try s.click(&f, x[0](s.id));
         try testing.expectEqual(@as(unsupported.Asked, x[1]), s.asked);
@@ -96,7 +96,7 @@ test "the tab names the camera and asks what is clicked" {
     const titles = [_]struct { unsupported.Missing, []const u8 }{
         .{ .{ .kind = .colours, .format = "ORF", .camera = "OLYMPUS E-M1X" }, "colours of the OLYMPUS E-M1X" },
         .{ .{ .kind = .format, .format = "dng", .camera = "Apple iPhone" }, "this kind of DNG" },
-        .{ .{ .kind = .format, .format = "x3f", .camera = "" }, "read X3F files" },
+        .{ .{ .kind = .format, .format = "x3f", .camera = "" }, "support X3F files" },
     };
     for (titles) |x| {
         var g: Failure = try .init(gpa, "why", x[0]);
@@ -110,10 +110,10 @@ test "a photo that is simply not there: no report" {
     var s: Scene = undefined;
     try s.init();
     defer s.ui.deinit();
-    var f: Failure = try .init(gpa, "no such file", null);
+    var f: Failure = try .init(gpa, "the file doesn't exist", null);
     defer f.deinit(gpa);
     for (0..3) |_| try s.frame(&f);
-    try testing.expect(s.says("no such file") and !s.says("GitHub"));
+    try testing.expect(s.says("the file doesn't exist") and !s.says("GitHub"));
     try testing.expectError(error.NotShown, s.click(&f, unsupported.reportId(s.id)));
 }
 

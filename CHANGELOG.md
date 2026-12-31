@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-31
+
+The interface's English written again, and every RAW format offered to Bayerz by the desktop.
+
+### Added
+- **"Open with" for Samsung's SRW, Leica's RWL and Olympus' ORI**, which most desktops have no name for: the menu entry now comes with a small file that names them
+  (`~/.local/share/mime/packages/bayerz.xml`). An update writes it at the first start, unless the menu entry was removed by hand; `bayerz launcher --remove` takes it away too.
+
+### Changed
+- **The English of the whole window is plainer**: hints, messages and descriptions, more than 540 of them, are shorter and say what a button does. A few names change with them: "Flip" (crop) is "Swap", "Grade on the
+  photo" is "Adjust on the photo" as in the other modules, a retouch's "patch" is the "copied area". The command line and the Italian are as they were.
+- The English wiki names buttons, menus and messages as the window now does.
+
+### Fixed
+- Saving an edit scanned its folder in the Library twice: a file still being written is now waited for, and scanned once. The log no longer has a line for a scan that found nothing new.
+
 ## [0.16.3] - 2026-12-31
 
 The interface's Italian written again.

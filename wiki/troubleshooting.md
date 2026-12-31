@@ -77,7 +77,7 @@ the names of your photos. If you like, add a line about what you were doing, the
 - **Open GitHub** to open your browser on a new issue that is already filled in. Read it, then send
   it. You need a GitHub account, and anyone can read what you write there.
 - **Copy** to put the report on the clipboard.
-- **Save with the whole log…** to write a text file with everything in the log. Attach it to the
+- **Save with the full log…** to write a text file with everything in the log. Attach it to the
   issue when the report alone doesn't say enough.
 
 Bayerz never sends anything by itself. If you can repeat the problem, first set the log to

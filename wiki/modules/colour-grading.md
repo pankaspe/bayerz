@@ -56,16 +56,16 @@ zone as sliders (turn the wheel over a knob to adjust it, double click for the d
 
 Each drag is one entry in the history ("Tint").
 
-## Grade on the photo
+## Adjust on the photo
 
-With **Grade on the photo** you work directly on the picture. Press on a spot, and the zone with
+With **Adjust on the photo** you work directly on the picture. Press on a spot, and the zone with
 that brightness is chosen (its wheel gets the ring). Then, keeping the button down:
 
 - drag **up or down** to change its saturation;
 - drag **left or right** to change its brilliance.
 
 While you drag, a line under the button shows the zone and both values. Each drag is one entry in
-the history ("Grade on the photo"). To stop, press Esc or click the button again.
+the history ("Adjust on the photo"). To stop, press Esc or click the button again.
 
 ## Looks
 
@@ -94,7 +94,7 @@ into the zone's **Hue**, **Strength** and **Saturation**. Since it is about colo
 rest of the edit but without this grading. The result is approximate, and you can adjust it with the
 sliders like any other values.
 
-After a match, a line under the look shows where it came from (**Measured from the camera**, or
+After a match, a line under the look shows where it came from (**Measured from the camera's JPEG**, or
 **from another photo**), with an **Amount**. At 100 % you get the full match; lower it to take only
 part (it scales the strengths and saturations of all the zones together). It is one entry in the
 history ("Match: the camera", "Match: another photo"). If you then choose a look, it replaces the

@@ -169,7 +169,7 @@ test "offered, seen whole without names, then what the person asks" {
     try s.init();
     defer s.deinit();
     for (0..5) |_| try s.frame();
-    try testing.expect(s.says("stopped because of an error"));
+    try testing.expect(s.says("closed because of an error"));
     try s.click(crash_report.seeId(s.strip));
     try testing.expect(!s.state.offering);
     try testing.expect(s.says("Segmentation fault"));
@@ -189,7 +189,7 @@ test "dismissed: nothing more is said" {
     for (0..5) |_| try s.frame();
     try s.click(crash_report.dismissId(s.strip));
     try testing.expect(!s.open and !s.state.offering);
-    try testing.expect(!s.says("stopped because of an error"));
+    try testing.expect(!s.says("closed because of an error"));
 }
 
 test "looked for in the log's folder, the old file too" {

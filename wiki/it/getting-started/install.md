@@ -82,11 +82,11 @@ nella versione 0.17.1, da `ziglang.org/download`; non ci sono librerie o altri c
 installare.
 
 ```console
-git clone --branch v0.16.3 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.16.4 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast       # circa 3 minuti la prima volta
 ./zig-out/bin/bayerz version
-bayerz 0.16.3
+bayerz 0.16.4
 ```
 
 > [!NOTE]

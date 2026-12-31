@@ -50,7 +50,7 @@ On the left you find the layouts, the names, the number of photos and folders, a
 selected. In the middle are the shooting data of the photo under the pointer (or of the chosen one),
 taken from the index: `_7230018.ORF · OM-1 · M.12-100mm F4.0 · 35 mm · f/8 · 1/800 s · ISO 200`. On
 the right you see the copy or move in progress, how far the thumbnails are (a bar whose tooltip says
-"Making previews, 120 of 500") and the **thumbnail size**.
+"Making thumbnails: 120 of 500") and the **thumbnail size**.
 
 When you scroll through the timeline, the **header** of the current outing stays at the top until
 the next one pushes it away.
@@ -64,7 +64,7 @@ happens in the background, starting with the photos on screen:
 2. If not, you see the **camera's preview** (the JPEG inside the RAW) within a second or two, with a
    small **camera** in its corner.
 3. Bayerz then develops the photo and replaces the preview. The bar at the right, under the grid,
-   shows how far it is (its tooltip: "Making previews, 120 of 500"). On the reference machine a
+   shows how far it is (its tooltip: "Making thumbnails: 120 of 500"). On the reference machine a
    20-megapixel OM-1 photo takes about a ninth of a second, which makes 500 photos in a minute.
 
 While the darkroom is working on a photo the Library waits, so it never slows the darkroom down.

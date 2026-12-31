@@ -34,7 +34,7 @@ galleries the photo is in. To hide the sidebar or bring it back, use the button 
 line above the grid, or `Ctrl+B`.
 
 RAW files in a format Bayerz can't read yet (3FR, X3F…) appear in the grid as a grey card with their
-type and the words **not read yet**. Open one to see [what is
+type and the words **not supported yet**. Open one to see [what is
 missing](../darkroom/opening-photos.md#a-camera-not-supported-yet) and to report it. You can rename,
 copy, move and trash them like any other file, but you can't rate, mark, export or compare them, and
 the filmstrip skips them. The bar under the grid says how many the folder has, and if you rest the

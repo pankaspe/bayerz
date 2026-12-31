@@ -399,8 +399,8 @@ test "the bar: a sun and a moon for the clipping switches, each naming itself an
         .{ .x = 383, .s = "Clipped shadows · Shift+J" },
         .{ .x = 415, .s = "Before the edit · \\" },
         .{ .x = 447, .s = "Before and after · Y" },
-        .{ .x = 479, .s = "Colour assessment: the photo in a white frame on 18 % grey · A" },
-        .{ .x = 30, .s = "Fit or 100 % · Z" },
+        .{ .x = 479, .s = "Colour assessment: shows the photo in a white frame on 18 % grey · A" },
+        .{ .x = 30, .s = "Fit to window or 100 % · Z" },
     };
     for (tips) |tip| {
         try d.send(&.{motion(tip.x, 415)});

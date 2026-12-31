@@ -10,7 +10,7 @@ another.
 ## In the darkroom
 
 The variants are at the top of the History tab. Click one to switch to it, or right click to rename
-or delete it. To start a new one from a change or a snapshot, choose **New variant from this**.
+or delete it. To start a new one from a change or a snapshot, choose **Create a variant from here**.
 
 ## On the command line
 

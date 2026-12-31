@@ -172,7 +172,7 @@ test "nothing found is said" {
     try s.init();
     defer s.deinit();
     try s.find("qqq");
-    try testing.expect(s.shows("No command for “qqq”"));
+    try testing.expect(s.shows("No commands match “qqq”"));
     try s.key(.enter, .{});
     try testing.expect(s.sh.palette.open);
 }
@@ -246,7 +246,7 @@ test "hiding the panels is not offered while photos are compared, where its key 
     try s.init();
     defer s.deinit();
     s.ctx = .{ .place = .viewer, .chosen = true };
-    try s.find("every panel");
+    try s.find("all panels");
     const name = strings.get(.english, .command_hide_panels);
     try testing.expect(s.shows(name));
     s.ctx.comparing = true;

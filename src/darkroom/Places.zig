@@ -46,6 +46,8 @@ unsaved: bool = false,
 reader: ?Reader = null,
 /// What the last finished scan did, for the log.
 last: ?struct { place: u16, outcome: scan.Outcome } = null,
+/// Scans finished since the start.
+scans: u32 = 0,
 
 /// A place's folders, relative to it, its own ("") among them.
 pub const Dirs = struct {
@@ -513,7 +515,8 @@ fn giveNext(ps: *Places) !void {
         const o = c.outcome;
         if (o.added + o.changed + o.removed + c.plan.marks.len > 0) ps.unsaved = true;
         ps.last = .{ .place = c.place, .outcome = o };
-        std.log.info("library: {s}: {d} added, {d} changed, {d} removed, {d} moved", .{ c.root, o.added, o.changed, o.removed, o.moved });
+        ps.scans += 1;
+        if (o.added + o.changed + o.removed + o.moved > 0) std.log.info("library: {s}: {d} added, {d} changed, {d} removed, {d} moved", .{ c.root, o.added, o.changed, o.removed, o.moved });
         c.deinit(ps.gpa);
         ps.current = null;
         ps.save();

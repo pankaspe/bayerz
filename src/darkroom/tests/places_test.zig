@@ -91,6 +91,31 @@ test "a place added is scanned, watched, saved, and read back" {
     (try d.openFile(io, "photos/a.ORF", .{})).close(io);
 }
 
+test "a sidecar saved is one scan of its place" {
+    const bz_edit = @import("bz_edit");
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try write(tmp.dir, "a.ORF", "not a raw file");
+    const base = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    defer gpa.free(base);
+    var ps = try Places.init(gpa, io, null);
+    defer ps.deinit();
+    try ps.start(.in_process);
+    defer ps.stop();
+    _ = try ps.add(base);
+    try settle(&ps, null);
+    if (ps.watch == null) return error.SkipZigTest;
+    const before = ps.scans;
+    try bz_edit.rating.write(gpa, io, tmp.dir, "a.ORF", .four);
+    // Past the longest wait of the watch, whatever else would come has come.
+    for (0..300) |_| {
+        _ = try ps.step();
+        try std.Io.sleep(io, .fromMilliseconds(3), .awake);
+    }
+    try testing.expectEqual(before + 1, ps.scans);
+    try testing.expectEqual(@as(u8, 4), ps.index.photos.items[ps.index.find(0, "a.ORF").?].stars());
+}
+
 test "a damaged index file is set aside for a fresh one" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();

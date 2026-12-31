@@ -39,7 +39,7 @@ the light becomes **Custom**, starting from there.
 
 With **Pick a neutral area** you click, or drag over, something that should be grey or white, and
 Bayerz sets the light to make it neutral. Avoid clipped whites, which have no colour left to read.
-`Esc` gives up.
+`Esc` cancels.
 
 ## With a mask: two lights
 

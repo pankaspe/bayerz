@@ -32,5 +32,5 @@ in [Settings](../darkroom/settings.md).
 
 The next photo appears at once because Bayerz prepares the ones on either side while you look at the
 current one. If you go faster than that, you see the enlarged thumbnail until the sharp picture is
-ready ("Making it sharp…" in the bar). On the reference machine that takes about a fifth of a second
+ready ("Loading detail…" in the bar). On the reference machine that takes about a fifth of a second
 for a 20-megapixel OM-1 photo. These pictures stay in memory and are never written to the cache.

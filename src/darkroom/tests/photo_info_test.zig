@@ -77,7 +77,7 @@ test "info of a Library photo: its shot, mode and series, the file, its place an
         "1/800 s",   "200",                           "Tripod High Res",  "Exposure bracket, frame 2 of 5",
         "File",      "_D130042.ORF",                  "Dolomites",        "23.5 MB",
         "Edited",    "In Folders",                    "Photos",           "Connected",
-        "1c2d-77aa", "The thumbnail is not made yet",
+        "1c2d-77aa", "The thumbnail isn't ready yet",
     });
     try testing.expect(!d.shows("Rejected"));
     // A long UUID cut short.
@@ -95,10 +95,10 @@ test "info of a Library photo: its shot, mode and series, the file, its place an
     d.shown.?.rating = .rejected;
     d.shown.?.edited = false;
     try d.run();
-    try d.expectShown(&.{ "From the camera's preview", "Not connected", "Rejected", "Not edited" });
+    try d.expectShown(&.{ "Measured from the camera's preview", "Not connected", "Rejected", "Not edited" });
     d.shown.?.source = .render;
     try d.run();
-    try d.expectShown(&.{"From the thumbnail"});
+    try d.expectShown(&.{"Measured from the thumbnail"});
 
     // In no place, nothing known of the shot: the file's rows stay, no disk.
     d.shown = .{ .name = "loose.dng", .folder = "/tmp/x" };

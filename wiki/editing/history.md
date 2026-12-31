@@ -5,7 +5,7 @@ Undo and redo, go back to any point of your work, and keep the points that matte
 ## The history
 
 The history has an entry for every change you make, such as "Exposure +0.70 EV", "White balance ·
-Light Daylight" or "Exposure · Back to the defaults". In the darkroom you find it in the sidebar's
+Light Daylight" or "Exposure · Reset to defaults". In the darkroom you find it in the sidebar's
 **History** tab, with the latest change on top and the unedited photo at the bottom.
 
 - `Ctrl+Z` undoes the last change, and `Ctrl+Shift+Z` or `Ctrl+Y` redoes it.
@@ -31,7 +31,7 @@ A snapshot pins a point of the history, with a name if you like. If you undo and
 direction, that point disappears from the history, but the snapshot keeps the edit as it was. Each
 variant can hold up to 16.
 
-In the darkroom, right click a change and choose **Pin as a snapshot**. The snapshots are listed in
+In the darkroom, right click a change and choose **Save as snapshot**. The snapshots are listed in
 the History tab, where you can right click one to rename it, unpin it, compare with it, or start a
 new variant from it.
 

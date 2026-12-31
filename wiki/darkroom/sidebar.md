@@ -105,15 +105,15 @@ open it, each correction has its own line, with a short hint under the name and 
 right:
 
 - **Hot pixels** (stuck bright dots): a switch. See [Hot pixels](../modules/hot-pixels.md).
-- **Highlights** (clipped light): Reconstruct, Clip or Off. See
+- **Highlights** (clipped areas): Reconstruct, Clip or Off. See
   [Highlights](../modules/highlights.md).
-- **Chromatic aberration** (colour edges to the corners): a switch. See
+- **Chromatic aberration** (colour edges towards the corners): a switch. See
   [Chromatic aberration](../modules/chromatic-aberration.md).
-- **Purple fringe** (purple rims on dark edges): Off, Low or High. See
+- **Purple fringe** (purple rims against bright light): Off, Low or High. See
   [Chromatic aberration](../modules/chromatic-aberration.md).
-- **False colours** (dots on fine detail): Off, Low or High. See
+- **False colours** (coloured dots on fine detail): Off, Low or High. See
   [Demosaic](../modules/demosaic.md).
-- **Demosaic** (how colour is filled in): RCD, or X-Trans on Fujifilm's X-Trans sensors; shown only.
+- **Demosaic** (how colours are worked out): RCD, or X-Trans on Fujifilm's X-Trans sensors; shown only.
 
 The threshold for hot pixels is under **Advanced**. **↺** puts everything back to its defaults. Each
 correction is still a separate module, and that is how the history, the sidecar and the command line
@@ -137,7 +137,7 @@ says how many spots there are, and its eye shows the photo without them. See
 ### Crop
 
 The **Crop** row, between White balance and Lens, shows the size you are keeping, in pixels. It has
-the **Shape** menu, **Flip**, the **Angle** slider and two buttons that start the tools on the
+the **Shape** menu, **Swap**, the **Angle** slider and two buttons that start the tools on the
 photo, **Crop on the photo** (C) and **Straighten** (R). The closed row shows the shape and the
 angle. Its eye brings back the whole photo without forgetting the crop. See
 [Crop](../modules/crop.md).
@@ -145,7 +145,7 @@ angle. Its eye brings back the whole photo without forgetting the crop. See
 ### Names and groups
 
 To rename an adjustment, press **F2** or choose **Rename** in the layer's right-click menu, and type
-directly in the row: `Enter` confirms, `Esc` gives up. If you type the original name again, yours is
+directly in the row: `Enter` confirms, `Esc` cancels. If you type the original name again, yours is
 removed. The new name is only for display. The history and the command line go on using the original
 one (`exposure:sky`), and renaming counts as one change in the history.
 
@@ -173,7 +173,7 @@ choose **Animations: Reduced** in [Settings](settings.md).
 
 **Shift+click** a second row to keep both open, for example to compare two exposures. A normal click
 on another row goes back to one. If you would rather open and close each row independently, choose
-**Modules open: any number** in [Settings](settings.md).
+**Modules open: more than one** in [Settings](settings.md).
 
 Less common parameters are folded under **Advanced**, in a slightly darker drawer inside the module.
 If a module's parameters are divided into groups (AgX has Input range, Curve and Look), each group
@@ -211,7 +211,7 @@ Flash and Custom. When you choose one, Temperature and Tint show its values. If 
 of them, the light becomes Custom, starting from there.
 
 With **Pick a neutral area** you click, or drag over, something in the photo that should be grey,
-and Bayerz sets the light so that it is. `Esc` gives up.
+and Bayerz sets the light so that it is. `Esc` cancels.
 
 ## When the sidecar cannot be read
 

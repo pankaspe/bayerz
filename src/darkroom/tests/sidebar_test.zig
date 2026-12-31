@@ -271,7 +271,7 @@ test "the layer stack: DEVELOP's modules from their declarations, AgX on top; ea
         try testing.expect(d.shows(s));
     }
     try testing.expect(!d.shows("Highlights") and !d.shows("Hot pixels") and !d.shows("Demosaic") and !d.shows("Sharpen"));
-    try testing.expect(d.showsPart("Nothing added yet"));
+    try testing.expect(d.showsPart("No adjustments yet"));
     const order = [_][]const u8{ "ADJUSTMENTS", "DEVELOP", "AgX", "Exposure", "Capture sharpening", "White balance", "Raw denoise", "Sensor", "+ Add an adjustment mask" };
     for (order[0 .. order.len - 1], order[1..]) |above, below| try testing.expect(d.at(above, 0).?[1] < d.at(below, 0).?[1]);
     // What each is set to, at its right.
@@ -355,7 +355,7 @@ test "the layer stack: DEVELOP's modules from their declarations, AgX on top; ea
     try d.click("High", 0);
     try testing.expectEqualStrings("chromatic_aberration.fringe=high", try lastEntry(tmp.dir, &buf));
     try testing.expectEqual(.high, doc.edit.find(.chromatic_aberration, "").?.params.chromatic_aberration.fringe);
-    const lateral = d.at("colour edges to the corners", 0).?;
+    const lateral = d.at("colour edges towards the corners", 0).?;
     try d.clickAt(eye_x - 8, lateral[1] - 8);
     try testing.expectEqualStrings("chromatic_aberration.lateral=false", try lastEntry(tmp.dir, &buf));
     try testing.expect(!doc.edit.find(.chromatic_aberration, "").?.params.chromatic_aberration.lateral);
@@ -387,7 +387,7 @@ test "the layer stack: DEVELOP's modules from their declarations, AgX on top; ea
         try d.clickAt(eye_x - 8, dots[1] - 8);
         try d.click("Sensor", 0);
         try d.click("Raw denoise", 0);
-        try testing.expect(d.showsPart("raw denoise works on the sensor's own mosaic"));
+        try testing.expect(d.showsPart("raw denoise works on the sensor's colour mosaic"));
         try d.click("Raw denoise", 0);
         try d.click("White balance", 0);
         try testing.expectEqual(holds == .pixels, d.shows("Temperature"));
@@ -610,7 +610,7 @@ test "a locked edit says so and changes nothing" {
     var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
-    try testing.expect(d.shows("Shown as it is: nothing is changed"));
+    try testing.expect(d.shows("This photo is read-only: nothing will be changed"));
     try d.click("Sensor", 0);
     try d.click("Reconstruct", 0);
     try d.clickLast("Clip");
@@ -666,7 +666,7 @@ test "history: the changes listed, a click goes back, Ctrl+Z and Ctrl+Y; a pin, 
     try testing.expectEqual(@as(f32, 1), exposureEv(&doc));
 
     // The pin of the heading pins the edit as it is: a snapshot, what "before" shows now.
-    const head = d.at("Changes, the latest on top", 0).?;
+    const head = d.at("Changes, latest first", 0).?;
     try d.clickAt(320 - 18, head[1] - 4);
     try testing.expectEqual(1, doc.sidecar.active().snapshots.items.len);
     try testing.expectEqual(Document.Compare{ .snapshot = 0 }, doc.compare);
@@ -707,7 +707,7 @@ test "history: the changes listed, a click goes back, Ctrl+Z and Ctrl+Y; a pin, 
     try testing.expect(!d.ui.typing());
 
     // "Before": the other variant, from the list.
-    try d.click("The photo unedited", 0);
+    try d.click("The unedited photo", 0);
     try d.click("Variant default", 0);
     try testing.expectEqualStrings("default", doc.compare.variant.slice());
 
@@ -777,7 +777,7 @@ test "copy and paste: the tab's buttons and Ctrl+Shift+C, Ctrl+Shift+V; one entr
     try testing.expectEqual(2, first.sidecar.active().history.items.len);
 
     try d.click("Copy edit", 0);
-    try testing.expect(d.shows("Copied: the edit of first.orf"));
+    try testing.expect(d.shows("Copied the edit of first.orf"));
     try testing.expectEqualStrings("first.orf", d.scene.clip.?.from());
 
     // Another photo shown: its button pastes, the history says from where.
@@ -792,7 +792,7 @@ test "copy and paste: the tab's buttons and Ctrl+Shift+C, Ctrl+Shift+V; one entr
     s.deinit(testing.allocator);
     // Again: the same edit, nothing recorded, and it says so.
     try d.click("Paste edit", 0);
-    try testing.expect(d.shows("This photo has that edit already"));
+    try testing.expect(d.shows("This photo already has that edit"));
     s = try history(tmp.dir);
     try testing.expectEqual(2, s.active().history.items.len);
     s.deinit(testing.allocator);
@@ -807,7 +807,7 @@ test "copy and paste: the tab's buttons and Ctrl+Shift+C, Ctrl+Shift+V; one entr
     // Ctrl+Shift+C copies this photo's edit, a change made on it after the paste included.
     try doc.change("exposure.ev", "2");
     try d.send(&.{key(.c, .{ .ctrl = true, .shift = true })});
-    try testing.expect(d.shows("Copied: the edit of shot.orf"));
+    try testing.expect(d.shows("Copied the edit of shot.orf"));
     try testing.expectEqual(2, d.scene.clip.?.edit.find(.exposure, "").?.params.exposure.ev);
 }
 
@@ -859,7 +859,7 @@ test "info: the camera, the shot and the file in rows; a group the file says not
     d.scene.info.facts = null;
     d.ui.requestFrame();
     try d.run();
-    try testing.expect(d.shows("What the file says about the shot could not be read.") and d.shows("shot.orf") and !d.shows("Lens"));
+    try testing.expect(d.shows("Can't read the shooting data from the file.") and d.shows("shot.orf") and !d.shows("Lens"));
 }
 
 test "the panel's mask: three ranges met together, a whole scale left out" {
@@ -1273,9 +1273,9 @@ test "masks: an exposure added with a start, a range dragged as one entry shown 
     try d.send(&.{key(.m, .{})});
     try testing.expectEqual(null, doc.maskShown());
     // So does the switch in its Mask part.
-    try d.click("Show over the photo", 0);
+    try d.click("Show on the photo", 0);
     try testing.expectEqualStrings("exposure:shadows", doc.maskShown() orelse return error.NotShown);
-    try d.click("Show over the photo", 0);
+    try d.click("Show on the photo", 0);
     try testing.expectEqual(null, doc.maskShown());
 
     // Saved under a name: the edit holds it, the instance starts from it.
@@ -1292,7 +1292,7 @@ test "masks: an exposure added with a start, a range dragged as one entry shown 
     try testing.expect(d.shows("Dark"));
     try testing.expect(!d.shows("Save as a named mask"));
     // The layer is that named mask alone: the panel changes the mask itself, for all its users.
-    try testing.expect(d.showsPart("Used by this layer only."));
+    try testing.expect(d.showsPart("Only used by this layer."));
 }
 
 test "one module open at a time: opening one closes the other, Shift opens a second beside it, the rest step back" {
@@ -1305,8 +1305,8 @@ test "one module open at a time: opening one closes the other, Shift opens a sec
     var d: Driver = .{ .ui = .init(testing.allocator, .{ .regular = &regular, .semibold = &semibold }, try .fromLogical(620, 1400, .one), .{}), .scene = .{ .doc = &doc } };
     defer d.ui.deinit();
     try d.run();
-    const exposure = "Brightens or darkens the light, in stops.";
-    const agx = "Forms the picture from the light: its range, curve and look.";
+    const exposure = "Brightens or darkens the photo, in stops.";
+    const agx = "Turns light into a picture: range, curve and look.";
     const t = &d.ui.theme;
     // Nothing open, nothing stepping back.
     try testing.expect(!d.showsPart(exposure) and !d.showsPart(agx));
@@ -1536,7 +1536,7 @@ test "adjustments: the last applied on top, in their own room above DEVELOP; × 
     const sharp = d.at("Shadows", 0) orelse return error.NotShown;
     const sky = d.at("Sky", 0) orelse return error.NotShown;
     try testing.expect(sharp[1] < sky[1] and sky[1] < d.at("DEVELOP", 0).?[1]);
-    try testing.expect(!d.showsPart("Nothing added yet"));
+    try testing.expect(!d.showsPart("No adjustments yet"));
     // "Show" Base: the sky stays, the sharpening goes.
     try d.click("All", 0);
     try d.clickLast("Base");
@@ -1606,7 +1606,7 @@ test "a module's own instance with a mask from an older edit: said so, × takes 
     defer d.ui.deinit();
     d.scene.side.fold(keyOf("capture_sharpening"), .toggle, false);
     try d.run();
-    try testing.expect(d.showsPart("A mask from an older edit"));
+    try testing.expect(d.showsPart("an edit made with an older version"));
     try testing.expect(!d.shows("Lightness"));
     const x = d.crossOf("Mask", 0) orelse return error.NoCross;
     try d.clickAt(x[0], x[1]);
@@ -1632,7 +1632,7 @@ test "a masked raw denoise from an older edit: an adjustment, said so, × takes 
     const row = d.at("Sky", 0) orelse return error.NotShown;
     try testing.expect(row[1] < d.at("DEVELOP", 0).?[1]);
     try d.click("Sky", 0);
-    try testing.expect(d.showsPart("no longer offered") and !d.shows("Lightness"));
+    try testing.expect(d.showsPart("can't add new ones") and !d.shows("Lightness"));
     const x = d.crossOf("Sky", 0) orelse return error.NoCross;
     try d.clickAt(x[0], x[1]);
     try testing.expectEqual(null, doc.edit.find(.denoise, "sky"));
@@ -1849,7 +1849,7 @@ test "colour equalizer: an adjustment; a look from its menu; a node placed, drag
     try d.run();
     const inst = doc.edit.find(.colour_equalizer, "layer") orelse return error.NotAdded;
     try testing.expect(std.meta.eql(inst.params, modules.defaults(.colour_equalizer)));
-    try testing.expect(d.shows("Adjust on the photo") and d.shows("No node chosen"));
+    try testing.expect(d.shows("Adjust on the photo") and d.shows("No node selected"));
 
     // A look: one entry under its name, named in the layer's row.
     try d.click("None", 0);
@@ -1900,7 +1900,7 @@ test "colour equalizer: an adjustment; a look from its menu; a node placed, drag
     d.now += 500 * ms;
     try d.run();
     try testing.expect(std.meta.eql(doc.edit.find(.colour_equalizer, "layer").?.params, modules.defaults(.colour_equalizer)));
-    try testing.expect(d.shows("No node chosen"));
+    try testing.expect(d.shows("No node selected"));
     // The history names them.
     try d.click("History", 0);
     try testing.expect(d.shows("Look: Deeper sky") and d.shows("Look: None") and d.shows("Curves"));
@@ -1987,7 +1987,7 @@ test "colour grading: an adjustment; a look; a wheel dragged, mirrored with Shif
     try d.click("Colour grading · Whole photo", 0);
     try d.run();
     _ = doc.edit.find(.colour_grading, "layer") orelse return error.NotAdded;
-    try testing.expect(d.shows("Grade on the photo") and d.shows("Shadows") and d.shows("Midtones") and d.shows("Highlights"));
+    try testing.expect(d.shows("Adjust on the photo") and d.shows("Shadows") and d.shows("Midtones") and d.shows("Highlights"));
     try testing.expect(d.shows("Strength") and d.shows("Brilliance") and d.shows("Vibrance"));
 
     // A look: one entry under its name.
@@ -2067,12 +2067,12 @@ test "colour grading: Match from the camera (greyed without one) or another phot
     try d.clickLast("Colour grading");
     try d.click("Colour grading · Whole photo", 0);
     try d.run();
-    try testing.expect(d.shows("Match") and !d.shows("Measured from the camera"));
+    try testing.expect(d.shows("Match") and !d.shows("Measured from the camera's JPEG"));
 
     // No camera JPEG: its row is shown, and does nothing.
     try d.click("Match", 0);
     try d.run();
-    try testing.expect(d.shows("Like the camera") and d.shows("No other photo open"));
+    try testing.expect(d.shows("Like the camera") and d.shows("No other photo is open"));
     try d.clickLast("Like the camera");
     try d.run();
     try testing.expectEqual(null, side.match);
@@ -2115,7 +2115,7 @@ test "colour grading: Match from the camera (greyed without one) or another phot
     try doc.changeParams("colour_grading:layer", "match_camera", .{ .colour_grading = G.matched(.{}, .{ .{}, .{ .tint = .{ 0.02, 0 }, .gain = 1.2 }, .{} }, .camera) });
     d.ui.requestFrame();
     try d.run();
-    try testing.expect(d.shows("Measured from the camera") and d.shows("Amount"));
+    try testing.expect(d.shows("Measured from the camera's JPEG") and d.shows("Amount"));
     {
         var h = try history(tmp.dir);
         defer h.deinit(testing.allocator);
@@ -2181,7 +2181,7 @@ test "the graduated density tool: G adds a layer on the whole photo with its gui
     try testing.expectEqualStrings("graduated_density:layer", s.toolKey(&doc).?.slice());
     try testing.expect(s.opened(s.toolKey(&doc).?));
     try testing.expect(d.showsPart("Graduated density") and d.showsPart("Density -1.00 EV Hardness 50 %"));
-    try testing.expect(d.showsPart("Drag on the photo"));
+    try testing.expect(d.showsPart("Drag the line or its centre"));
     const g = s.guideOf(&doc, .{ 400, 300 }).?.line;
     try testing.expectEqual(@as(f64, 0.5), g.centre[1]);
     try testing.expectApproxEqAbs(@as(f64, 0.3), g.band, 1e-6);
@@ -2331,7 +2331,7 @@ test "the vignette tool: V adds a layer with its oval; a drag is one entry; G sw
     try testing.expectEqual(modules.Id.vignette, s.toolModule(&doc).?);
     try testing.expect(s.opened(s.toolKey(&doc).?));
     try testing.expect(d.showsPart("Vignette") and d.showsPart("Amount -1.00 EV Size 50 % Feather 50 % Roundness 0 %"));
-    try testing.expect(d.showsPart("the solid oval sets the size"));
+    try testing.expect(d.showsPart("the solid oval to resize it"));
     // A 400 × 300 photo: the oval inscribed in it (half axes 200 and 150: half of each side).
     const o = s.guideOf(&doc, .{ 400, 300 }).?.oval;
     try testing.expectEqual([2]f64{ 0.5, 0.5 }, o.axes);
@@ -2543,7 +2543,7 @@ test "the mask panel on a named mask: a range moved changes it for every layer, 
     try testing.expectEqual(moved, doc.edit.findMask("sky_2").?.components[0].source.range.points);
     try testing.expectEqual(before + 3, try entries(tmp.dir));
     try d.run();
-    try testing.expect(d.showsPart("Used by this layer only.") and d.shows("Sky 2"));
+    try testing.expect(d.showsPart("Only used by this layer.") and d.shows("Sky 2"));
 
     // Esc closes the panel; another layer in focus takes it, one without a mask closes it.
     try d.send(&.{key(.escape, .{})});
@@ -2553,7 +2553,7 @@ test "the mask panel on a named mask: a range moved changes it for every layer, 
     d.ui.requestFrame();
     try d.run();
     try testing.expectEqualStrings("exposure:c", s.panel.?.slice());
-    try testing.expect(d.shows("Own mask"));
+    try testing.expect(d.shows("Layer mask"));
     s.fold(keyOf("exposure"), .toggle, false);
     d.ui.requestFrame();
     try d.run();
@@ -2575,7 +2575,7 @@ test "the Masks tab: named masks with their users, renamed, duplicated, deleted 
     try d.click("Masks", 0);
     try testing.expectEqual(@as(usize, 3), s.tab);
     try testing.expect(d.shows("NAMED MASKS") and d.shows("Sky") and d.shows("2 layers"));
-    try testing.expect(d.shows("IN ONE LAYER") and d.shows("Exposure · C"));
+    try testing.expect(d.shows("IN ONE LAYER ONLY") and d.shows("Exposure · C"));
     try testing.expect(!d.shows("Exposure · A"));
 
     // Unfolded: its users, and what can be done.
@@ -2609,7 +2609,7 @@ test "the Masks tab: named masks with their users, renamed, duplicated, deleted 
     try d.click("Cielo", 0);
     const x2 = d.crossOf("Duplicate", 0) orelse return error.NoCross;
     try d.clickAt(x2[0], x2[1]);
-    try testing.expect(d.showsPart("Each of its 2 layers keeps a copy"));
+    try testing.expect(d.showsPart("Each of the 2 layers using it will keep a copy"));
     try d.click("Cancel", 0);
     try testing.expect(doc.edit.findMask("cielo") != null);
     try d.clickAt(x2[0], x2[1]);
@@ -2654,7 +2654,7 @@ test "retouching: Q takes the tool up with its row open; the spots listed, one c
     try testing.expect(s.opened(sb.Key.fromSlice("retouch")));
     try testing.expect(d.shows("Spot 1 · Circle · Heal") and d.shows("Spot 2 · Lasso · Clone"));
     // The strip over the photo: no spot chosen, the next one's fill.
-    try testing.expect(d.shows("Click a spot, or drag around one"));
+    try testing.expect(d.shows("Click a spot or draw an outline"));
     const before = try entries(tmp.dir);
 
     // Chosen from the list: its controls, in the row and on the strip.
@@ -2863,7 +2863,7 @@ test "a person's presets: saved from a module's menu, applied, shown, renamed, d
     try d.click("Save these values…", 0);
     try testing.expect(d.shows("Save a preset: AgX"));
     try d.click("Save", 0);
-    try testing.expect(d.showsPart("A name of 1 to 32 characters"));
+    try testing.expect(d.showsPart("must be 1 to 32 characters"));
     try d.send(&.{ typed("Città al sole"), key(.enter, .{}) });
     try testing.expectEqual(null, own.naming);
     try testing.expectEqual(1, own.list.items.items.len);
@@ -2898,7 +2898,7 @@ test "a person's presets: saved from a module's menu, applied, shown, renamed, d
     try d.click("Rename or delete…", 0);
     try d.click("Rename", 1);
     try d.send(&.{ typed("Città al sole"), key(.enter, .{}) });
-    try testing.expect(d.showsPart("a preset of this name already"));
+    try testing.expect(d.showsPart("A preset with this name already exists"));
     try d.send(&.{ typed("Shade"), key(.enter, .{}) });
     try testing.expect(own.list.find(.agx, "Other") == null and own.list.find(.agx, "Shade") != null);
     const row = d.at("Rename", 0).?;

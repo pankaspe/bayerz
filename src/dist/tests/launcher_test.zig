@@ -8,6 +8,8 @@ const io = testing.io;
 const entry_path = "data/applications/bayerz.desktop";
 const icon_path = "data/icons/hicolor/scalable/apps/bayerz.svg";
 
+const types_path = "data/mime/packages/bayerz.xml";
+
 const Home = struct {
     tmp: testing.TmpDir,
     arena: std.heap.ArenaAllocator,
@@ -74,6 +76,7 @@ test "the entry and its icon are put once, brought up to date, and taken away" {
     defer h.deinit();
     try expectPut(true, false, try launcher.put(gpa, io, h.place, .start));
     try testing.expectEqualStrings(launcher.icon, try h.read(icon_path));
+    try testing.expectEqualStrings(launcher.mime_types, try h.read(types_path));
     const first = try h.read(entry_path);
     try expectPut(false, false, try launcher.put(gpa, io, h.place, .start));
 
@@ -84,19 +87,35 @@ test "the entry and its icon are put once, brought up to date, and taken away" {
     std.crypto.hash.sha2.Sha256.hash(old, &digest, .{});
     var buf: [128]u8 = undefined;
     try h.tmp.dir.writeFile(io, .{ .sub_path = "root/launcher", .data = try std.fmt.bufPrint(&buf, "entry {x}\n", .{&digest}) });
-    // The icon's line is lost: what is there is taken for the person's, and left.
+    // The icon's line and the types' are lost: what is there is taken for the person's, and left.
     try expectPut(true, true, try launcher.put(gpa, io, h.place, .start));
     try testing.expectEqualStrings(first, try h.read(entry_path));
     try h.tmp.dir.deleteFile(io, icon_path);
+    try h.tmp.dir.deleteFile(io, types_path);
     try expectPut(true, false, try launcher.put(gpa, io, h.place, .start));
 
     try expectPut(true, false, try launcher.remove(io, h.place));
-    try testing.expect(!h.has(entry_path) and !h.has(icon_path));
+    try testing.expect(!h.has(entry_path) and !h.has(icon_path) and !h.has(types_path));
     // Taken away: a start leaves it so, the command puts it back.
     try expectPut(false, false, try launcher.put(gpa, io, h.place, .start));
     try testing.expect(!h.has(entry_path));
     try expectPut(true, false, try launcher.put(gpa, io, h.place, .asked));
-    try testing.expect(h.has(entry_path) and h.has(icon_path));
+    try testing.expect(h.has(entry_path) and h.has(icon_path) and h.has(types_path));
+
+    // An install of before the types: a start adds them, but not where the entry was taken away.
+    try h.tmp.dir.deleteFile(io, types_path);
+    const stamp = try h.read("root/launcher");
+    const at = std.mem.indexOf(u8, stamp, "types ").?;
+    const end = std.mem.indexOfScalarPos(u8, stamp, at, '\n').? + 1;
+    const before = try std.mem.concat(h.arena.allocator(), u8, &.{ stamp[0..at], stamp[end..] });
+    try h.tmp.dir.writeFile(io, .{ .sub_path = "root/launcher", .data = before });
+    try expectPut(true, false, try launcher.put(gpa, io, h.place, .start));
+    try testing.expect(h.has(types_path));
+    try h.tmp.dir.deleteFile(io, types_path);
+    try h.tmp.dir.deleteFile(io, entry_path);
+    try h.tmp.dir.writeFile(io, .{ .sub_path = "root/launcher", .data = before });
+    try expectPut(false, false, try launcher.put(gpa, io, h.place, .start));
+    try testing.expect(!h.has(types_path) and !h.has(entry_path));
 }
 
 test "an entry that is not Bayerz's own, or edited since, is neither written over nor removed" {

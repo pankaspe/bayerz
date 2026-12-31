@@ -90,7 +90,7 @@ IBM Plex Sans (SIL Open Font License 1.1).
 ## After a crash
 
 If Bayerz stopped because of an error, a line under the tabs tells you the next time you start it,
-once. **See the report** shows what Bayerz recorded when it stopped, and **Dismiss** removes the
+once. **View report** shows what Bayerz recorded when it stopped, and **Dismiss** removes the
 line. Until you dismiss it, or save, copy or open its report, **Report a problem…** in the gear menu
 shows that crash; afterwards it shows the current session. Nothing is sent unless you send it
 yourself: see [Reporting a bug](../troubleshooting.md#reporting-a-bug).

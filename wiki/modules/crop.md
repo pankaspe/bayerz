@@ -27,7 +27,7 @@ rest dimmed:
 - use the grid to place the subject. It shows the **thirds** (or the **golden** ratio, which you
   choose in the strip), and gets brighter while you drag.
 
-The strip over the photo has **Shape**, **Flip** (the same shape turned the other way), **Angle**,
+The strip over the photo has **Shape**, **Swap** (the same shape turned the other way), **Angle**,
 the grid, **Whole photo** and **Done**. **Enter** or **Esc** finish too, and you see the cropped
 photo. Each drag is one entry in the history ("Crop changed").
 

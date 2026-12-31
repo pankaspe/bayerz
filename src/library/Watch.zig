@@ -68,13 +68,28 @@ pub fn drop(w: *Watch, place: ?u16) void {
     };
 }
 
+/// Quiet waited for after a change, so that a file being written (made, filled, renamed into
+/// place) is one change and not three.
+const settle_ms = 60;
+/// Looks at most: a folder that never rests is told all the same.
+const settle_looks = 8;
+
 /// Places changed since the last call, as one bit each in `out` (cleared first); waits up to
-/// `timeout_ms` for a first event. True when anything happened.
+/// `timeout_ms` for a first event, then until they pause. True when anything happened.
 pub fn changed(w: *Watch, out: *std.StaticBitSet(256), timeout_ms: i32) bool {
     out.* = .empty;
     var pfd = [1]linux.pollfd{.{ .fd = w.fd, .events = linux.POLL.IN, .revents = 0 }};
-    const rc = linux.poll(&pfd, 1, timeout_ms);
-    if (linux.errno(rc) != .SUCCESS or rc == 0) return false;
+    var any = false;
+    for (0..settle_looks) |i| {
+        const rc = linux.poll(&pfd, 1, if (i == 0) timeout_ms else settle_ms);
+        if (linux.errno(rc) != .SUCCESS or rc == 0) break;
+        if (w.drain(out)) any = true;
+    }
+    return any;
+}
+
+/// Reads the events waiting; true when there were any.
+fn drain(w: *Watch, out: *std.StaticBitSet(256)) bool {
     w.mutex.lockUncancelable(w.io);
     defer w.mutex.unlock(w.io);
     var any = false;

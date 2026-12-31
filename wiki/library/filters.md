@@ -15,7 +15,7 @@ readable: the text has a contrast of at least 4.5:1 in every theme, and the fade
 | Group | Choices |
 |---|---|
 | **Type** | **RAW**, **JPG**, **Others** (PNG, TIFF, WebP) or **All**. The row is there only when the photos are not all of one kind. A RAW with its JPEG is of both. |
-| **Stars** | **Any**, then five stars: click the third and only the photos with three stars show (again: any). **and more** beside them shows that many stars or more. The small number after the stars counts the photos of the star under the pointer, or of the one chosen. Then **Not rejected** and **Rejected**, **Edited** and **Not edited**. |
+| **Stars** | **Any**, then five stars: click the third and only the photos with three stars show (again: any). **or more** beside them shows that many stars or more. The small number after the stars counts the photos of the star under the pointer, or of the one chosen. Then **Not rejected** and **Rejected**, **Edited** and **Not edited**. |
 | **Mode** | The camera's modes: **Single** (none), **High Res**, **Live ND**, **HDR**, **Focus stack**, **Bracket**, **Burst** (and **Other** when there are some: live composite, live time, multiple exposure). Several at once show any of them. |
 | **Camera**, **Lens** | The most common first, each camera by its model (its full name in the tooltip); the others behind **+N**, in a list. |
 | **Day** | The newest days first; the others behind **+N**. |
@@ -23,7 +23,7 @@ readable: the text has a contrast of at least 4.5:1 in every theme, and the fade
 | **Focal** | A histogram: one bar for each focal length (lengths share a bar when there are more than 16), as tall as the photos it would show. Two handles under it stop at the bars' edges: drag the nearer one; `←` `→` move the low one, with `Shift` the high one; a double click takes them all. A click on a bar takes only it, a second click all again. Beside it, the lengths chosen and how many photos they show. |
 | **Tags** | The [tags](ratings.md#tags) of the photos, the most used first; the others behind **+N**. Several at once show the photos with any of them. **Untagged** shows those with none. The row is there only when some photo has a tag. |
 
-The groups add up, so three stars with **and more** plus **Live ND** shows the Live ND photos with
+The groups add up, so three stars with **or more** plus **Live ND** shows the Live ND photos with
 three stars or more. As soon as you choose an ISO or a focal length, photos where that value isn't
 known are left out.
 

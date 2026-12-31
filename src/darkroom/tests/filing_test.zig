@@ -131,10 +131,10 @@ test "what the user is told once done" {
     try testing.expectEqualStrings("3 photos copied to Backup", try filing.reportText(a, .english, .copy, .{ .done = 3 }, "Backup"));
     try testing.expectEqualStrings("1 photo moved to the trash", try filing.reportText(a, .english, .trash, .{ .done = 1 }, ""));
     try testing.expectEqualStrings(
-        "2 photos moved to Alpi; 1 photo already there, left as they were; 1 photo not done (the disk is full); 4 photos not done (stopped)",
+        "2 photos moved to Alpi; 1 photo already there, left unchanged; 1 photo not completed (the disk is full); 4 photos not completed (stopped)",
         try filing.reportText(a, .english, .move, .{ .done = 2, .exists = 1, .failed = 1, .left = 4, .first_error = error.NoSpaceLeft }, "Alpi"),
     );
-    try testing.expectEqualStrings("1 photo not done (no trash can be used on that disk)", try filing.reportText(a, .english, .trash, .{ .failed = 1, .first_error = error.NoTrash }, ""));
+    try testing.expectEqualStrings("1 photo not completed (the trash isn't available on that disk)", try filing.reportText(a, .english, .trash, .{ .failed = 1, .first_error = error.NoTrash }, ""));
     try testing.expectEqualStrings("WeirdError", filing.why(.english, error.WeirdError));
     try testing.expectEqualStrings("Copia in Backup completata: 3 foto", try filing.reportText(a, .italian, .copy, .{ .done = 3 }, "Backup"));
     try testing.expectEqualStrings("Operazione non riuscita (il disco è pieno): 1 foto", try filing.reportText(a, .italian, .move, .{ .failed = 1, .first_error = error.NoSpaceLeft }, ""));
@@ -189,7 +189,7 @@ test "a JPEG that stays when its RAW is deleted: the RAW told done, the JPEG tol
     try testing.expectEqual(@as(u32, 1), r.jpegs_left);
     try testing.expectError(error.FileNotFound, d.access(io, "b.ORF", .{}));
     try testing.expectEqualStrings(
-        "2 photos deleted; JPEGs of those photos left behind: 1 (not allowed)",
+        "2 photos deleted; JPEGs of these photos left behind: 1 (permission denied)",
         try filing.reportText(a, .english, .delete, .{ .done = 2, .jpegs_left = 1, .jpeg_error = error.AccessDenied }, ""),
     );
 }

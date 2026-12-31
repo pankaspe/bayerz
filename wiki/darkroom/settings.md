@@ -31,10 +31,10 @@ frame.
 | Sidebar | At the right (the default) or at the left, both in the darkroom and in the Library. The mask panel follows it, always between the sidebar and the photo |
 | Navigator | Shown (the default) or hidden. It is the [small view of the whole photo](viewing.md#the-navigator) that appears when you zoom in (`N`) |
 | Clipping marks | Colour (the default) or stripes |
-| Behind the photo | 18 % grey (the default), the theme's grey, black or white. The Library keeps the theme |
+| Photo background | 18 % grey (the default), the theme's grey, black or white. The Library keeps the theme |
 | Space around the photo | 12, 24 (the default) or 40 pixels |
 | Assessment frame | The width of the white frame: 3, 6 or 10 % (the default) of the shorter side |
-| Modules open | One at a time (the default, with the open module in focus: see [the sidebar](sidebar.md#one-module-at-a-time)) or any number |
+| Modules open | One at a time (the default, with the open module in focus: see [the sidebar](sidebar.md#one-module-at-a-time)) or more than one |
 | Graphics card | Automatic (the default: the best card there is), Off, or one of your cards by name. With Off, the CPU develops the photos and draws the window: the photos are the same, but it is slower. Below the choice you see what is in use now. A change takes effect the next time you start Bayerz |
 | Export colour profile | sRGB (the default), Display P3, Adobe RGB (1998), ProPhoto RGB, Rec. 2020 or CMYK (coated press). Photos are written in this profile unless an export says otherwise. The darkroom always shows sRGB, and `bayerz render` follows only `--profile` |
 | Animations | Shown (the default) or reduced. When shown, modules slide open and closed, the mask panel slides in beside the photo, menus and sheets fade, and a photo shown large grows out of its thumbnail, all in about 0.15 s; touchpad scrolling glides on a little when you lift your fingers. When reduced, everything appears and disappears at once, and scrolling stops with your fingers |

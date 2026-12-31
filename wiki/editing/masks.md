@@ -32,7 +32,7 @@ you see whose mask it is ("Mask of Exposure · Sky"), with ↺ to go back to the
 with, and × (or **Esc**) to close the panel.
 
 In the sidebar, the open layer has its sliders and one line about the mask, **Mask · Sky · 2
-layers** (or *this layer's own*, *the whole photo*). Click that line, or the mask's thumbnail in the
+layers** (or *this layer only*, *the whole photo*). Click that line, or the mask's thumbnail in the
 layer's row, to open and close the panel. If you keep one module open at a time, the panel follows
 the layer you open, and closes when that layer has no mask.
 
@@ -50,7 +50,7 @@ the layer you open, and closes when that layer has no mask.
   reds can cross 0°.
 - **Pick from the photo** sets the three ranges from the photo. Click or drag over what you want the
   mask to take, and Bayerz reads its lightness, hue and chroma as this instance sees them, after
-  everything that comes before it. Esc gives up.
+  everything that comes before it. Esc cancels.
 - **Opacity** follows, and under **Refine** you find follow edges (`feather`), blur and contrast.
 - **Save as a named mask** keeps the mask for other layers. Type a name and press Enter. Any other
   layer can then **start from** it (in the **Start from** menu) and narrow it with its own ranges.
@@ -81,7 +81,7 @@ Enter, Esc or **Done** finish the editing, and the shape stays in the mask.
   - **point by point**, like the pen tool. Click to add a corner, or press and drag for a smooth
     point whose handles you pull (with Alt you move only the handle you are pulling, for a sharp
     change of direction). To close the path, click the first point, double click, or press **Close**
-    or Enter. Backspace removes the last point, and Esc or **Cancel** gives up.
+    or Enter. Backspace removes the last point, and Esc or **Cancel** discards the path.
 
   When the path is closed, drag inside it or along its line to move all of it, drag a point to move
   just that one, and drag the handles of the chosen point to shape its curves (with Alt, one at a
@@ -95,7 +95,7 @@ have up to 8 shapes. If its shapes come after its ranges, which can only be done
 line, you see a note instead.
 
 The mask appears over the photo in yellow, with the rest in dim grey, while you drag a range. You
-can keep it visible with **Show over the photo** at the top of the panel, or press **M** to show the
+can keep it visible with **Show on the photo** at the top of the panel, or press **M** to show the
 last mask you touched. When you close the layer's row or the panel, the mask is hidden. If you are
 still drawing a path or a shape, the panel stays open until you finish it or give up with Esc. To
 remove the layer, use the × in its header. Every change is one entry in the history.
@@ -107,7 +107,7 @@ still works; the Mask part of the module tells you about it, and its × removes 
 
 When a layer uses a named mask as it is (chosen under **Start from**, with no ranges or refinements
 of its own), the panel edits **the named mask itself**. The title is the name of the mask, and a
-line reminds you how many layers use it ("Used by 2 layers: a change here changes them all"). Only
+line reminds you how many layers use it ("Used by 2 layers: changes apply to all of them"). Only
 the **Opacity** belongs to the layer. **Detach** gives the layer its own copy (`sky_2`): the photo
 stays exactly the same, and from then on your changes affect only this layer. You can also leave the
 named mask by choosing *its own ranges* or another mask under **Start from**.

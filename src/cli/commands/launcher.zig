@@ -12,10 +12,11 @@ pub const command: cli.commands.Command = .{
     .usage = "[--remove]",
     .description =
     \\Writes the menu's entry and its icon in your own data folder (~/.local/share), so that
-    \\Bayerz starts from the applications menu and is offered to open RAW files. install.sh
+    \\Bayerz starts from the applications menu and is offered to open RAW files; names the
+    \\kinds of RAW file the desktop does not know (SRW, RWL, ORI). install.sh
     \\does it for you, and so does the first start after an update.
     \\
-    \\  --remove  take the entry and the icon away; they are not put back until asked for
+    \\  --remove  take what it wrote away; it is not put back until asked for
     \\
     \\An entry you changed by hand is left as it is. Works on an install made by install.sh.
     ,
@@ -44,7 +45,7 @@ fn run(ctx: *const cli.Context) cli.Error!cli.ExitCode {
     try ctx.out.writeAll(if (did.written)
         (if (remove) "Bayerz is out of the applications menu.\n" else "Bayerz is in the applications menu.\n")
     else if (did.kept) "Nothing was changed.\n" else if (remove) "Bayerz was not in the applications menu.\n" else "Bayerz is in the applications menu already.\n");
-    if (did.kept) try ctx.out.print("A file of that name that Bayerz did not write, or changed since, was left as it is: look at applications/bayerz.desktop and icons/hicolor/scalable/apps/bayerz.svg in {s}.\n", .{place.data_home});
+    if (did.kept) try ctx.out.print("A file of that name that Bayerz did not write, or changed since, was left as it is: look at applications/bayerz.desktop, icons/hicolor/scalable/apps/bayerz.svg and mime/packages/bayerz.xml in {s}.\n", .{place.data_home});
     return .ok;
 }
 
