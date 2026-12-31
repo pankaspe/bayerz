@@ -6,7 +6,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Review of the code since 0.15.0.
+## [0.16.0] - 2026-12-31
+
+Phase 15 closed: pictures other than RAWs (0.15.1-0.15.6). WebP export, JPEG, PNG, TIFF and WebP files in the Library and the viewer, a RAW and its JPEG as one
+photo, and tags. This version holds what the review of all that code found, and the long tests.
 
 ### Added
 - Forms for GitHub issues (a camera, a system, anything else) and a **Community testing** section in the README.
@@ -34,6 +37,15 @@ Review of the code since 0.15.0.
 
 ### Tests
 - New fuzz seeds (PNG of 16 bits with every filter, TIFF in tiles and in floating point, small lossless WebP) and a target over a whole picture with its EXIF and profile.
+
+### Checked
+- The code since 0.15.0 was read again by three reviewers: what they found is above, but for a RAW and a JPEG of one name in a folder never scanned, left in the bug log.
+- The whole corpus (2230 files, none failed) and the Windows tests under Wine: clean. The long fuzz found the TIFF palette above; run again on the readers after the fix, clean, as were the other parts (the interface for 103,000 runs).
+- Speed: two cases of the bench read 5-7 % slower than the saved figures, with the same machine code as 0.15.0 placed elsewhere in memory (`docs/benchmarks.md`).
+
+### Known limits
+- Tags, and a RAW with its JPEG as one photo, were not tried by hand in the window yet. Nothing since 0.14.0 was tried on the laptop by hand.
+- A real update from the window waits for a published release.
 
 ## [0.15.6] - 2026-12-30
 

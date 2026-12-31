@@ -48,6 +48,9 @@ nel visualizzatore, ma non si possono sviluppare. Anche queste vengono lette da 
 Le zone trasparenti vengono mostrate sul bianco. I file con più di 134 milioni di pixel vengono
 rifiutati.
 
+Un JPEG troncato o danneggiato si apre comunque con la parte che si riesce a leggere, mentre il
+resto è grigio.
+
 ### Small raw
 
 Gli **sRAW e mRAW** di Canon, i file senza perdita **M e S** di Sony e lo **small raw** di Nikon

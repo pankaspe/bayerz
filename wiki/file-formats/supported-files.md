@@ -46,6 +46,9 @@ the image viewer, but can't be developed. They too are read by `bayerz-decode`.
 
 Transparent areas are shown on white. Files with more than 134 million pixels are refused.
 
+A JPEG that is cut short or damaged still opens with whatever part of it can be read, and the rest
+is grey.
+
 ### Small raws
 
 Canon's **sRAW and mRAW**, Sony's lossless **M and S** and Nikon's **small raw** have fewer pixels,

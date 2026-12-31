@@ -865,7 +865,7 @@ driver allows.
 
 ## Solved
 
-### A TIFF with a palette of sixteen bits holding white stopped the helper (seen and fixed 2026-12-31, after 0.15.6)
+### A TIFF with a palette of sixteen bits holding white stopped the helper (seen and fixed 2026-12-31, 0.16.0)
 - **Seen**: the 0.16.0 close's fuzz, "integer overflow" in `tiff_picture.paletteOf`. Any palette entry over 65407 does it, so ordinary files too.
 - **Cause**: `@min(65535, x)` of a u64 gives a u16 in Zig, and `+ 128` then passes its end. No other `@min` against a constant in the code is added to like this.
 - **Fixed** with a test (failing before). `--fuzz` ends with exit code 0 after a crash: look for "terminated with signal" in its log.

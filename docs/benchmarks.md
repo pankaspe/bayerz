@@ -437,6 +437,18 @@ The device reads the commands, the atlas and the picture from host memory across
 900 × 600 picture is 2.1 MB a frame): the darkroom's photo will stay on the device. Both keep
 60 frames/s.
 
+#### 0.16.0 (2026-12-31; quiet machine, boost on)
+
+`zig build bench` against the baseline saved with 0.14.12: two cases over the 5 % limit, both explained by where the linker puts the code.
+
+| Case | baseline (0.14.12) | 0.16.0 | |
+|---|---|---|---|
+| `kernel.matrix_log_20mp_mt` | 55.6 ms | 59.3 ms | a loop of the bench alone, not in the program: `log2f` sits 16 bytes elsewhere |
+| `raw.dng_ljpeg_24mp` | 105.4 ms | 110.9 ms | 112.4 ms against 107.7 ms of v0.15.0 in turn; every function of the decoder identical, placed 16 bytes elsewhere |
+
+`kernel.highlights_survey_20mp_mt` had come out 8 % slower than v0.15.0 with identical machine code: its three functions are now aligned to 64 bytes
+(6.73 ms, as the baseline). The saved baseline stays 0.14.12's.
+
 #### 0.15.0 (2026-12-28; quiet machine, boost on)
 
 `zig build bench` against the baseline saved with 0.14.12: no case slower. Two cases flagged in single runs were repeated in turn with v0.14.12:

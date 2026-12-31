@@ -16,7 +16,7 @@
   <img alt="Zig 0.17.1" src="https://img.shields.io/badge/Zig-0.17.1-f7a41d?style=flat-square&logo=zig&logoColor=white">
   <img alt="Vulkan" src="https://img.shields.io/badge/GPU-Vulkan-ac162c?style=flat-square&logo=vulkan&logoColor=white">
   <img alt="License AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-3a3a3a?style=flat-square">
-  <img alt="Current version 0.15.6" src="https://img.shields.io/badge/version-0.15.6-8250df?style=flat-square">
+  <img alt="Current version 0.16.0" src="https://img.shields.io/badge/version-0.16.0-8250df?style=flat-square">
 </p>
 
 <p align="center">
@@ -110,7 +110,7 @@ say what your computer needs, and [your first photo](wiki/getting-started/first-
 Requires **Zig 0.17.1** exactly ([download](https://ziglang.org/download/)) and nothing else.
 
 ```sh
-git clone --branch v0.15.6 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.16.0 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast           # ~3 min the first time
 ./zig-out/bin/bayerz darkroom photo.ORF
