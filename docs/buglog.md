@@ -10,6 +10,11 @@ what to do if it shows again.
 
 ## Open
 
+### Windows: 22 tests of the whole suite fail and 2 crash, under Wine (2026-12-31, 0.16.5, port)
+The first time the whole suite was run for Windows (`zig build test -Dtarget=x86_64-windows -fwine -j1`): 2097 of 2164 pass, 43 skipped. The engine's own (`test-windows`) all pass. The others are in
+the Library (`files`, `thumbs`), the export (`recipe`, `write`), the command line (`dump`, `batch`) and the darkroom (`library`, `places`, `logging`, `exports`, `sources`, `filing`, `grid`). One test program also
+stopped answering for 100 s, as under Wine before. Suspect, not looked into: paths taken to start with `/` and to be joined by it. To do in the Windows phase, on a real Windows too.
+
 ### X-Trans: a burnt green in the very corner stays at its clip (2026-12-28, 0.14.17, kernels)
 From the review before 0.15.0, by reading. Where the pattern puts four greens in the corner of the picture, a clipped one there finds no other colour beside it
 (`highlights.siteIn`) and is not rebuilt. One site, the same on card and processor. Not fixed: the cure is in the inner loop of every highlight.

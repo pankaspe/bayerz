@@ -135,6 +135,8 @@ with your version, system and graphics card, leaves out the names of your photos
 until you decide to. You can also [open an issue](https://github.com/pankaspe/bayerz/issues/new/choose)
 by hand. If all went well, we would like to hear that too.
 
+To help with the code, or to try Bayerz on macOS or Windows, start from [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [AGPL-3.0-or-later](LICENSE). The interface's font, IBM Plex Sans, is under the SIL Open Font

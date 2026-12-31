@@ -101,6 +101,7 @@ passa a [Come funziona Bayerz](how-it-works/sensor-to-picture.md).
 ## Aiuto
 
 - [Risolvere i problemi](troubleshooting.md)
+- [Dare una mano](contributing.md)
 
 ## Riga di comando
 

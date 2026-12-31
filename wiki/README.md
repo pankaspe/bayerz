@@ -106,6 +106,7 @@ how Bayerz is made. The command line comes last, since you never need it to edit
 ## Help
 
 - [Troubleshooting](troubleshooting.md)
+- [Helping with Bayerz](contributing.md)
 
 ## Command line
 

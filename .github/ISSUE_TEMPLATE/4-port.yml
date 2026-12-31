@@ -1,0 +1,44 @@
+name: I tried Bayerz on macOS or Windows
+description: The build and the tests on a Mac or a Windows PC, whether they pass or fail.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Bayerz can't be used on macOS or Windows yet, so failures are expected. Each one tells us what to fix first.
+        How to run the tests: [CONTRIBUTING.md](https://github.com/pankaspe/bayerz/blob/main/CONTRIBUTING.md#try-the-ports).
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - macOS
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: computer
+    attributes:
+      label: Version and computer
+      placeholder: macOS 26.2, MacBook Air M1, 8 GB; or Windows 11 25H2, Ryzen 7, RTX 4060
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: What `git rev-parse --short HEAD` prints.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What the terminal says
+      description: The command you ran, the errors and the last line. Remove your user name from the paths if you don't want it to be public.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: How long it took, what wasn't clear in the instructions, whether you'd like to try a fix.
