@@ -7,7 +7,17 @@
 //! Only reference these from tests: `fuzzParser` needs the test runner.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
+
+/// Whether these tests run as root, whom no permission stops. False where there is no such user.
+pub fn isRoot() bool {
+    return switch (builtin.os.tag) {
+        .linux => @import("linux.zig").linux.geteuid() == 0,
+        .windows => false,
+        else => std.c.geteuid() == 0,
+    };
+}
 
 /// The shape of a parser under test. `anyerror` is deliberate here, and only here: these
 /// helpers accept any parser, whatever its error set, and `std.testing.fuzz` requires it.

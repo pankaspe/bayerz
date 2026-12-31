@@ -10,7 +10,7 @@
 //! Never installed.
 
 const std = @import("std");
-const linux = std.os.linux;
+const linux = @import("bz_core").linux;
 const isolate = @import("bz_isolate");
 const helper = isolate.helper;
 
@@ -30,7 +30,7 @@ pub fn main(init: std.process.Init) !u8 {
         var head: [5]u8 = @splat(0);
         _ = linux.pread(fd, &head, head.len, 0);
         if (std.mem.eql(u8, &head, "CRASH")) {
-            _ = isolate.sandbox.enter(.{}) catch return isolate.sandbox.exit_no_sandbox;
+            _ = isolate.sandbox.enter(.{}) catch return isolate.protocol.exit_no_sandbox;
             _ = linux.openat(linux.AT.FDCWD, "/etc/passwd", .{}, 0);
             return 4; // not reached
         }
@@ -38,7 +38,7 @@ pub fn main(init: std.process.Init) !u8 {
             while (true) _ = linux.pause();
         }
         if (std.mem.eql(u8, &head, "DEAF!")) deaf = true;
-        if (std.mem.eql(u8, &head, "NOBOX")) return isolate.sandbox.exit_no_sandbox;
+        if (std.mem.eql(u8, &head, "NOBOX")) return isolate.protocol.exit_no_sandbox;
         if (std.mem.eql(u8, &head, "CLOSE")) {
             _ = linux.close(0);
             while (true) _ = linux.pause();

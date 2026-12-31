@@ -9,6 +9,7 @@
 //! compositor in (i915: 640 ms), and a slow integrated GPU runs a whole develop for seconds.
 
 const std = @import("std");
+const linux = @import("bz_core").linux;
 const builtin = @import("builtin");
 const vk = @import("vk.zig");
 const Context = @import("Context.zig");
@@ -162,8 +163,8 @@ fn awaitSent(r: *Recording) Context.Error!void {
 fn monotonic() u64 {
     switch (builtin.os.tag) {
         .linux => {
-            var ts: std.os.linux.timespec = undefined;
-            _ = std.os.linux.clock_gettime(.MONOTONIC, &ts);
+            var ts: linux.timespec = undefined;
+            _ = linux.clock_gettime(.MONOTONIC, &ts);
             return @as(u64, @intCast(ts.sec)) * std.time.ns_per_s + @as(u64, @intCast(ts.nsec));
         },
         .windows => {

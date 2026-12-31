@@ -101,7 +101,7 @@ pub const Error = Writer.Error || Allocator.Error;
 
 /// How RAW files are decoded.
 pub const Decoder = union(enum) {
-    /// In this process: tests, and platforms without a sandbox.
+    /// In this process: tests only, never a user's file.
     in_process,
     /// By sandboxed helpers: the path of `bayerz-decode`.
     helper: []const u8,

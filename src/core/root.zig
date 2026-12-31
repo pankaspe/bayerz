@@ -35,6 +35,10 @@ pub const profile = @import("profile.zig");
 pub const lut = @import("lut.zig");
 /// A generic coated offset press: its colours, its separation, its profile's grids.
 pub const press = @import("press.zig");
+/// Linux's system calls; nothing on another system.
+pub const linux = @import("linux.zig").linux;
+/// Who may use a file, on the systems that say it with a mode.
+pub const permissions = @import("permissions.zig").permissions;
 /// Data parallelism on `std.Io`.
 pub const parallel = @import("parallel.zig");
 /// Small systems of linear equations.

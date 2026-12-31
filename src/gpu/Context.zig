@@ -5,6 +5,7 @@
 //! transfer buffers are each taken in turn, and each recording has a command pool of its own.
 
 const std = @import("std");
+const linux = @import("bz_core").linux;
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const vk = @import("vk.zig");
@@ -143,7 +144,7 @@ pub const Locks = struct {
 /// Leaves the core for about `ns` nanoseconds.
 pub fn nap(comptime ns: u32) void {
     switch (builtin.os.tag) {
-        .linux => _ = std.os.linux.nanosleep(&.{ .sec = 0, .nsec = ns }, null),
+        .linux => _ = linux.nanosleep(&.{ .sec = 0, .nsec = ns }, null),
         .windows => {
             // Relative, in 100 ns units; the system rounds it up to its timer's tick.
             const interval: std.os.windows.LARGE_INTEGER = -@as(i64, ns / 100);

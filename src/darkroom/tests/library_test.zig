@@ -81,6 +81,7 @@ test "listing a folder fails cleanly when memory runs out" {
 }
 
 test "the file dialog's thread starts with a GPU driver loaded (its TLS needs a full stack)" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     const gpu = @import("bz_gpu");
     const dbus = @import("bz_platform").dbus;
     var ctx = gpu.Context.init(testing.allocator, .{ .validation = false }) catch |e| switch (e) {

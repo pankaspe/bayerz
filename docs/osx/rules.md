@@ -41,6 +41,9 @@ against them.
   references to documents, plans or step numbers in the code.
 - `@setRuntimeSafety(false)` only in hot numeric loops whose indices were validated at the
   boundary, with a comment saying why.
+- What only one system has goes in that system's file behind the common names (the table in
+  `README.md`), not in a branch in the middle of shared code. Linux's system calls are reached
+  through `core.linux` only: `std.os.linux` compiles on a Mac too, and would ask the wrong kernel.
 - Bindings to the OS: declared by hand with `extern`, typed as narrowly as possible (handles as
   distinct types, not `*anyopaque` everywhere), with a test that checks layouts or calls where
   one is possible. Objective-C objects follow the frameworks' ownership rules
@@ -69,6 +72,7 @@ Every pull request, on the Mac:
 | Format | `zig build fmt-check` | clean |
 | Tests | `zig build test --summary line` | all pass; skips listed in the PR |
 | Release-safe tests | `zig build test -Doptimize=safe --summary line` | all pass |
+| Other systems | `zig build check-ports` | builds, whatever system you are on |
 | Golden | `zig build golden` | pass (CPU renders, exact hashes) or a `buglog.md` entry if `aarch64` differs |
 
 When the GPU path changed, also:

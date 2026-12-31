@@ -8,7 +8,6 @@ const platform = @import("bz_platform");
 const gpu = @import("bz_gpu");
 const kernels = @import("bz_kernels");
 const present = @import("bz_present");
-const Window = platform.wayland.Window;
 const Presenter = present.Presenter;
 
 const usage = "usage: present-demo [--mode auto|dmabuf|shm] [--frames N] [--size WxH] [--system-bar]";
@@ -16,7 +15,7 @@ const usage = "usage: present-demo [--mode auto|dmabuf|shm] [--frames N] [--size
 pub fn main(init: std.process.Init) !u8 {
     const gpa = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    var options: Window.Options = .{ .title = "Bayerz — present demo" };
+    var options: platform.desktop.Options = .{ .title = "Bayerz — present demo" };
     var mode: ?Presenter.Mode = null;
     var frames: u32 = 600;
     var a: usize = 1;
@@ -46,18 +45,15 @@ pub fn main(init: std.process.Init) !u8 {
 
     var c = try gpu.Context.init(gpa, .{ .validation = false });
     defer c.deinit();
-    const env: platform.wayland.Env = .{
-        .wayland_display = init.environ_map.get("WAYLAND_DISPLAY"),
-        .xdg_runtime_dir = init.environ_map.get("XDG_RUNTIME_DIR"),
-    };
-    const w = try Window.open(gpa, env, options);
+    const env: platform.desktop.Env = .of(init.environ_map);
+    const w = try platform.desktop.open(gpa, env, options);
     defer w.deinit();
     const p = w.platform();
     const bar: platform.Chrome = .{ .bar = .{ .w = 1 << 16, .h = 32 } };
     p.setChrome(&bar);
     var kernel = try gpu.Kernel.init(&c, kernels.spirv.pattern, .{ .buffers = 1, .push_bytes = @sizeOf(kernels.pattern.Push) });
     defer kernel.deinit(&c);
-    var presenter = Presenter.init(&c, p, .{ .wayland = w }, .{ .mode = mode });
+    var presenter = Presenter.init(&c, p, .of(w), .{ .mode = mode });
     defer presenter.deinit();
     if (mode == .dmabuf and presenter.mode != .dmabuf) {
         std.log.err("dma-buf not possible: {?t}", .{presenter.why_not});
@@ -93,7 +89,7 @@ pub fn main(init: std.process.Init) !u8 {
             ready = false;
         }
         const batch = p.wait(&buf, null) catch |err| {
-            std.log.err("{t} ({?})", .{ err, w.last_error });
+            if (@import("builtin").os.tag == .linux) std.log.err("{t} ({?})", .{ err, w.last_error }) else std.log.err("{t}", .{err});
             return 1;
         };
         for (batch.events) |e| switch (e.kind) {
@@ -109,8 +105,9 @@ pub fn main(init: std.process.Init) !u8 {
         if (batch.events.len > 0 and batch.events[batch.events.len - 1].kind == .close) break;
     }
     const elapsed = p.now() - start;
+    if (@import("builtin").os.tag == .linux) std.log.info("buffer: {d}×{d}", .{ w.layout().width, w.layout().height });
     if (presenter.why_not) |why| std.log.info("device: {s}; path: {t} (dma-buf not used: {t})", .{ c.deviceName(), presenter.mode, why }) else std.log.info("device: {s}; path: {t}", .{ c.deviceName(), presenter.mode });
-    std.log.info("{d} frames of {d}×{d} content ({d}×{d} buffer) in {d:.2} s: {d:.1} frames/s", .{ shown, size.w, size.h, w.layout().width, w.layout().height, ns(elapsed) / 1e3, @as(f64, @floatFromInt(shown)) / (ns(elapsed) / 1e3) });
+    std.log.info("{d} frames of {d}×{d} content in {d:.2} s: {d:.1} frames/s", .{ shown, size.w, size.h, ns(elapsed) / 1e3, @as(f64, @floatFromInt(shown)) / (ns(elapsed) / 1e3) });
     if (shown < 3) return 0;
     // The first frames make the buffers: left out.
     const kept = samples[3..shown];

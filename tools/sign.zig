@@ -7,6 +7,7 @@
 //!   bayerz-sign verify PUBLIC.pub FILE                   (reads FILE.minisig)
 
 const std = @import("std");
+const core = @import("bz_core");
 const dist = @import("bz_dist");
 const minisign = dist.minisign;
 
@@ -145,8 +146,8 @@ fn usage(err: *std.Io.Writer) !u8 {
     return 2;
 }
 
-fn writeNew(io: std.Io, path: []const u8, data: []const u8, mode: std.posix.mode_t) !void {
-    var file = try std.Io.Dir.cwd().createFile(io, path, .{ .exclusive = true, .permissions = .fromMode(mode) });
+fn writeNew(io: std.Io, path: []const u8, data: []const u8, mode: u16) !void {
+    var file = try std.Io.Dir.cwd().createFile(io, path, .{ .exclusive = true, .permissions = core.permissions(mode) });
     defer file.close(io);
     try file.writeStreamingAll(io, data);
 }

@@ -107,7 +107,7 @@ const Sidebar = sidebar_mod.Sidebar;
 const Thumbs = sidebar_mod.Thumbs;
 const LookThumbs = sidebar_mod.LookThumbs;
 const Grading = modules.colour_grading;
-const dbus = platform.dbus;
+const desktop = platform.desktop;
 
 /// What the bar calls the mask of instance `key`: its label, else its name.
 fn maskName(doc: *const Document, key: sidebar_mod.Key) []const u8 {
@@ -120,9 +120,7 @@ pub const usage = "[FILE...] [--cpu] [--timings] [--memory MIB] [--language auto
 
 /// What the program needs from its environment.
 pub const Env = struct {
-    wayland_display: ?[]const u8 = null,
-    xdg_runtime_dir: ?[]const u8 = null,
-    dbus_session_bus_address: ?[]const u8 = null,
+    desktop: desktop.Env = .{},
     home: ?[]const u8 = null,
     /// Bayerz's own folder (`$XDG_CONFIG_HOME/bayerz`, else `~/.config/bayerz`), absolute;
     /// null: settings are not kept.
@@ -1529,7 +1527,7 @@ const App = struct {
     retired: std.ArrayList(*Photo) = .empty,
     /// The last address asked of the portal: it may drop a request whose caller has gone while
     /// the user is still choosing the program.
-    browsing: ?dbus.Connection = null,
+    browsing: ?desktop.Browsing = null,
     /// A develop failed: the program ends.
     develop_failed: ?anyerror = null,
     library: Library,
@@ -1671,7 +1669,7 @@ const App = struct {
     /// The photos' menu: where it opens.
     menu_at: Ui.Point = .{ .x = 0, .y = 0 },
     /// The file dialog, while it is open.
-    dialog: ?*dbus.Dialog = null,
+    dialog: ?desktop.Dialog = null,
     /// Woken when the dialog closes.
     window: ?platform.Platform = null,
     /// The tab the last frame showed.
@@ -1744,7 +1742,7 @@ const App = struct {
         app.report.deinit();
         app.gpa.free(app.cards_shown);
         app.gpa.free(app.cards);
-        if (comptime builtin.os.tag == .linux) if (app.browsing) |*c| c.deinit();
+        if (app.browsing) |*c| c.deinit();
         for (app.retired.items) |p| p.destroy();
         app.retired.deinit(app.gpa);
         for (app.pending.items) |p| app.gpa.free(p.path);
@@ -1979,12 +1977,10 @@ const App = struct {
 
     /// `url` opened in the browser; false when the desktop cannot.
     fn browse(app: *App, url: []const u8) bool {
-        const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch return false;
-        const asked = dbus.open_uri.open(app.gpa, socket, url) catch |err| {
+        const connection = desktop.browse(app.gpa, app.env.desktop, url) catch |err| {
             std.log.warn("browser: {t}", .{err});
             return false;
-        };
-        const connection = asked.connection orelse return false;
+        } orelse return false;
         if (app.browsing) |*c| c.deinit();
         app.browsing = connection;
         return true;
@@ -2530,14 +2526,13 @@ const App = struct {
     /// The desktop's file dialog, on its thread; none to be had → the Library.
     fn startDialog(app: *App) void {
         if (app.dialog != null) return app.say_notice(.open_busy);
-        const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch return app.noDialog();
         app.dialog_for = .open;
         const folder = if (app.active()) |p| std.fs.path.dirname(p.path) else app.library.folder;
         const filters = [_]platform.chooser.Filter{
             .{ .name = app.say(.open_filter_raw), .globs = &raw_globs },
             .{ .name = app.say(.open_filter_all), .globs = &.{"*"} },
         };
-        app.dialog = dbus.Dialog.start(app.gpa, socket, .{
+        app.dialog = desktop.Dialog.start(app.gpa, app.env.desktop, .{
             .title = app.say(.open_title),
             .accept_label = app.say(.open_accept),
             .multiple = true,
@@ -4545,12 +4540,8 @@ const App = struct {
             app.dropWaiting();
             return app.say_notice(.open_busy);
         }
-        const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch {
-            app.dropWaiting();
-            return app.say_notice(.library_no_dialog);
-        };
         app.dialog_for = .folder;
-        app.dialog = dbus.Dialog.start(app.gpa, socket, .{
+        app.dialog = desktop.Dialog.start(app.gpa, app.env.desktop, .{
             .title = app.say(switch (purpose) {
                 .place => .sources_place_add,
                 .browse => .library_open_folder,
@@ -4710,7 +4701,7 @@ const App = struct {
         // Without a data folder, only the disks' own trashes.
         return .{
             .home = if (app.env.data_dir) |d| (if (std.fs.path.dirname(d)) |share| std.fmt.bufPrint(buf, "{s}/Trash", .{share}) catch "" else "") else "",
-            .uid = std.os.linux.getuid(),
+            .uid = lib_files.userId(),
         };
     }
 
@@ -4872,12 +4863,10 @@ const App = struct {
             lib_files.percentEncode(&out.writer, p) catch return error.OutOfMemory;
             u.* = out.written();
         }
-        const socket = dbus.address.session(app.env.dbus_session_bus_address, app.env.xdg_runtime_dir) catch return false;
-        const shown = dbus.file_manager.showItems(app.gpa, socket, uris) catch |err| {
+        return desktop.showFiles(app.gpa, app.env.desktop, uris) catch |err| {
             std.log.warn("file manager: {t}", .{err});
             return false;
         };
-        return shown != .none;
     }
 
     /// The paths of `paths`, a line each, to the clipboard.
@@ -6929,10 +6918,9 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
     try exports.start(.{ .pool = &export_pool }, if (context) |*ctx| ctx else null);
 
-    const wayland_env: platform.wayland.Env = .{ .wayland_display = env.wayland_display, .xdg_runtime_dir = env.xdg_runtime_dir };
     var ui: Ui = .init(gpa, fonts, try .fromLogical(1280, 820, .one), .{});
     defer ui.deinit();
-    const window = try platform.wayland.Window.open(gpa, wayland_env, .{ .title = "Bayerz", .width = 1280, .height = 820 });
+    const window = try desktop.open(gpa, env.desktop, .{ .title = "Bayerz", .width = 1280, .height = 820 });
     defer window.deinit();
     // The threads that wake the window end before it does.
     defer app.stopThreads();
@@ -6953,7 +6941,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     ui.window_state = p.windowState();
     var r = if (context) |*ctx| try Renderer.initGpu(gpa, io, ctx, .{}) else try Renderer.init(gpa, io, .{});
     defer r.deinit();
-    var presenter: ?present.Presenter = if (context) |*ctx| present.Presenter.init(ctx, p, .{ .wayland = window }, .{}) else null;
+    var presenter: ?present.Presenter = if (context) |*ctx| present.Presenter.init(ctx, p, .of(window), .{}) else null;
     defer if (presenter) |*pr| pr.deinit();
     var pixels: std.ArrayList(u32) = .empty;
     defer pixels.deinit(gpa);

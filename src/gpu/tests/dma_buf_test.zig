@@ -3,7 +3,7 @@
 
 const std = @import("std");
 const testing = std.testing;
-const linux = std.os.linux;
+const linux = @import("bz_core").linux;
 const kernels = @import("bz_kernels");
 const Context = @import("../Context.zig");
 const DmaBuf = @import("../DmaBuf.zig");

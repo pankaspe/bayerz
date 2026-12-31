@@ -1,4 +1,5 @@
 const std = @import("std");
+const core = @import("bz_core");
 const builtin = @import("builtin");
 const install = @import("../install.zig");
 const release = @import("../release.zig");
@@ -133,9 +134,9 @@ test "a stale folder that cannot be removed leaves the new version current" {
     try makeInstall(root, &.{"0.6.1"});
     // A folder whose contents cannot be removed: pruning it fails.
     try root.createDirPath(io, "versions/0.0.9/inner");
-    try root.setFilePermissions(io, "versions/0.0.9", .fromMode(0o500), .{});
-    defer root.setFilePermissions(io, "versions/0.0.9", .fromMode(0o755), .{}) catch {};
-    if (euid() == 0) return error.SkipZigTest; // root removes it all the same
+    try root.setFilePermissions(io, "versions/0.0.9", core.permissions(0o500), .{});
+    defer root.setFilePermissions(io, "versions/0.0.9", core.permissions(0o755), .{}) catch {};
+    if (core.testing.isRoot()) return error.SkipZigTest; // root removes it all the same
 
     var p = try programs("seven");
     defer p.deinit(gpa);
@@ -147,10 +148,6 @@ test "a stale folder that cannot be removed leaves the new version current" {
     // What an update does on any error: never the version that is now current.
     install.unstage(io, root, "0.7.0");
     try expectProgram(root, "current", "seven");
-}
-
-fn euid() u32 {
-    return std.os.linux.geteuid();
 }
 
 test "an update that fails after a rollback keeps the version rolled back from" {

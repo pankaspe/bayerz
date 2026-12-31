@@ -6,6 +6,24 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.5] - 2026-12-31
+
+Groundwork for macOS and Windows: everything builds for them. Nothing changes for who uses Bayerz on Linux.
+
+### Added
+- **`zig build check-ports`** builds both programs and every test for macOS and Windows, on any machine and running nothing. It is run before every version, so that neither falls behind again. `zig build check
+  -Dtarget=…` does the same for one system. Bayerz still has nothing to download there, and has never run on a Mac or on a real Windows.
+
+### Changed
+- What depends on the system sits in one place for each thing, behind the same names: the decoder's isolation (`src/isolate/system.zig`), the window with its dialogs, file manager and browser
+  (`src/platform/desktop/`), the folders watched, files' permissions.
+- **On a system without a sandbox for the decoder no RAW file is read**, and Bayerz says why: no helper is started at all.
+- Linux's system calls can be named only when building for Linux. The standard library's compile everywhere, and on another system would have asked its kernel for something else.
+- The instructions for macOS (`docs/osx/`) say what builds and what works there today.
+
+### Fixed
+- The tests for Windows did not build since 0.16.2.
+
 ## [0.16.4] - 2026-12-31
 
 The interface's English written again, and every RAW format offered to Bayerz by the desktop.

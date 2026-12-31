@@ -1,6 +1,6 @@
 const std = @import("std");
-const linux = std.os.linux;
 const core = @import("bz_core");
+const linux = core.linux;
 const dbus = @import("../dbus/root.zig");
 const wire = dbus.wire;
 const portal = dbus.portal;

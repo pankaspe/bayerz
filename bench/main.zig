@@ -11,6 +11,7 @@
 //! batches cost; never with `--save`.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const cases = @import("cases.zig");
 
 const warmup_runs = 3;
@@ -64,8 +65,8 @@ pub fn main(init: std.process.Init) !u8 {
     // A baseline holds every case, measured as the program runs them.
     if (save and (only != null or cases.gpu_batch_ns != null)) return usage(out);
 
-    var host_buf: [std.posix.HOST_NAME_MAX]u8 = undefined;
-    const host = try std.posix.gethostname(&host_buf);
+    var host_buf: [256]u8 = undefined;
+    const host = try hostName(&host_buf);
     const baseline_name = try std.fmt.allocPrint(arena, "{s}.zon", .{host});
 
     var dir = try std.Io.Dir.cwd().createDirPathOpen(io, args[1], .{});
@@ -165,4 +166,11 @@ fn ms(ns: u64) f64 {
 fn usage(out: *std.Io.Writer) !u8 {
     try out.writeAll("Usage: bench <baselines-dir> [--save | --only NAME-PREFIX] [--tolerance PERCENT] [--gpu-batch-us MICROSECONDS]\n");
     return 2;
+}
+
+/// This machine's name, for its baseline.
+fn hostName(buf: *[256]u8) ![]const u8 {
+    if (builtin.os.tag == .windows) return "windows";
+    comptime std.debug.assert(std.posix.HOST_NAME_MAX <= 256);
+    return std.posix.gethostname(buf[0..std.posix.HOST_NAME_MAX]);
 }

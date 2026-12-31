@@ -33,9 +33,9 @@ The model every kernel follows (`src/kernels/gpu/common.zig`):
   kernel guards every index with counts from its push constants.
 - **Push constants**: one `extern struct` per kernel, defined beside the CPU kernel, at most a
   few hundred bytes.
-- **Dispatch**: one-dimensional, workgroups of `k.workgroup` (64) invocations, up to 2^20
+- **Dispatch**: one-dimensional, workgroups of `k.workgroup` (64) invocations, up to 2^21
   workgroups in x. No shared (threadgroup) memory, no atomics, no images or samplers today.
-- The list of entry points is `gpu_kernels` in `build.zig` (20 today, including the
+- The list of entry points is `gpu_kernels` in `build.zig` (39 at 0.16.5, including the
   interface's `ui` and `window`, and `display`, which turns a developed picture into the
   screen's words for the darkroom). `ui` has six bindings since 0.10.1: the sixth is the
   photos, a device buffer the darkroom's develops write and the interface reads.
@@ -67,7 +67,7 @@ for that: the Metal backend takes the same locks (an `MTLCommandQueue` is thread
 staging buffers and the memory blocks are ours), and the test "two threads use one context at
 once" in `src/gpu/tests/compute_test.zig` must pass on it.
 
-`Pipeline.zig` (≈ 640 lines, and growing with every module) speaks almost only through
+`Pipeline.zig` (≈ 1 600 lines at 0.16.5, and growing with every module) speaks almost only through
 `Context`, `Buffer`, `Kernel` and `Recording`. That is the seam: **Metal provides those four
 (plus `Image` and memory) with the same names and the same behaviour, and `Pipeline.zig` stays
 one file shared by both backends.** The maintainer keeps adding stages to it; a Metal fork of
@@ -77,9 +77,8 @@ Other users of `bz_gpu`: `src/cli/developing.zig` (picks the backend, falls back
 `src/render/Renderer.zig` and `src/present/Presenter.zig` (the interface: later, with the
 Cocoa platform layer), and `src/darkroom/Developer.zig` (the canvas's develops, through
 `Pipeline.display`, into the renderer's photos). Since 0.10.6 the darkroom program itself is
-`src/darkroom/app.zig` (`bayerz darkroom`): it opens the Wayland window directly today, where a
-Cocoa window will plug in; its file dialog goes through `bz_platform.chooser` (the portal on
-Linux, `IFileOpenDialog` on Windows; `NSOpenPanel` would be the Mac's).
+`src/darkroom/app.zig` (`bayerz darkroom`). Its window, file dialog, file manager and browser come
+from `bz_platform.desktop`, one file per system: a Cocoa window and `NSOpenPanel` plug in there.
 
 ## Metal, mapped
 

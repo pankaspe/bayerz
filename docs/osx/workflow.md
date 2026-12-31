@@ -20,7 +20,7 @@ contributor (Metal). The rules below keep `main` always green and the conflicts 
 | Yours (change freely) | Shared (keep the change minimal and say why in the PR) |
 |---|---|
 | `docs/osx/*` | `build.zig`, `build.zig.zon` |
-| new code for macOS and Metal (e.g. `src/metal/`, `src/gpu/metal/`, `tools/spirv_msl.zig`) | `src/gpu/*` (Vulkan backend) |
+| new code for macOS and Metal (e.g. `src/gpu/metal/`, `src/platform/desktop/macos.zig`, `tools/spirv_msl.zig`) | `src/gpu/*` (Vulkan backend) |
 | their tests | `src/kernels/*` (the pixel math: CPU and GPU) |
 | `bench/baselines/<your-host>.zon` | `src/cli/*`, `src/isolate/*` |
 

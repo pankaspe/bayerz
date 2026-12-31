@@ -1,4 +1,5 @@
 const std = @import("std");
+const core = @import("bz_core");
 const describe = @import("bz_describe");
 const Index = @import("../Index.zig");
 const scan = @import("../scan.zig");
@@ -170,15 +171,15 @@ test "a scan reads only new and changed files, takes out those gone, counts the 
 }
 
 test "a folder that cannot be read keeps its own photos, the others gone are taken out" {
-    if (@import("builtin").os.tag != .linux or std.os.linux.getuid() == 0) return error.SkipZigTest;
+    if (@import("builtin").os.tag != .linux or core.testing.isRoot()) return error.SkipZigTest;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const d = tmp.dir;
     try d.createDirPath(io, "lost+found");
     try d.createDirPath(io, "z");
     try write(d, "z/here.ORF", "one");
-    try d.setFilePermissions(io, "lost+found", .fromMode(0), .{});
-    defer d.setFilePermissions(io, "lost+found", .fromMode(0o700), .{}) catch {};
+    try d.setFilePermissions(io, "lost+found", core.permissions(0), .{});
+    defer d.setFilePermissions(io, "lost+found", core.permissions(0o700), .{}) catch {};
     const root = try d.realPathFileAlloc(io, ".", gpa);
     defer gpa.free(root);
     var l = try scan.list(gpa, io, root);

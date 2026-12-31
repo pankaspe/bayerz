@@ -7,7 +7,7 @@
 //! seals, and maps it copy-on-write: its own writes stay its own.
 
 const std = @import("std");
-const linux = std.os.linux;
+const linux = @import("bz_core").linux;
 const SharedMemory = @This();
 
 fd: linux.fd_t,
@@ -26,6 +26,30 @@ pub fn create(size: usize) CreateError!SharedMemory {
     _ = try check(linux.ftruncate(@intCast(fd), @intCast(size)));
     const bytes = try map(@intCast(fd), size, .{ .READ = true, .WRITE = true }, .SHARED);
     return .{ .fd = @intCast(fd), .bytes = bytes };
+}
+
+/// What names a region to the system, and travels to the other process.
+pub const Handle = linux.fd_t;
+
+/// Makes the region exactly `size` bytes; existing content stays.
+pub fn resize(m: *SharedMemory, size: usize) error{SystemResources}!void {
+    if (m.bytes.len == size) return;
+    unmap(m.bytes);
+    m.bytes = &.{};
+    _ = check(linux.ftruncate(m.fd, @intCast(size))) catch return error.SystemResources;
+    m.bytes = map(m.fd, size, .{ .READ = true, .WRITE = true }, .SHARED) catch return error.SystemResources;
+}
+
+/// Faults every page of a region in, writable, so that whoever fills it does not wait for them.
+pub fn populate(bytes: []align(std.heap.page_size_min) u8) void {
+    // MADV_POPULATE_WRITE (Linux 5.14). Older kernels refuse it: the pages then come when touched.
+    _ = linux.madvise(bytes.ptr, bytes.len, 23);
+}
+
+/// Closes a handle sent or received. It has one owner: closing it twice would close whatever
+/// another thread opened under the same number meanwhile, so a second close is a bug.
+pub fn close(fd: Handle) void {
+    if (linux.errno(linux.close(fd)) == .BADF) unreachable;
 }
 
 /// Unmaps the region and seals it; the descriptor is then the only handle on it, and still

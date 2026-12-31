@@ -3,7 +3,7 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const linux = std.os.linux;
+const linux = @import("bz_core").linux;
 const xkb = @import("../xkb.zig");
 const keysym = @import("../keysym.zig");
 const event = @import("../event.zig");

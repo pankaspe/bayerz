@@ -4,13 +4,14 @@
 const std = @import("std");
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
-const linux = std.os.linux;
 const core = @import("bz_core");
+const linux = core.linux;
 const raw = @import("bz_raw");
 const protocol = @import("../protocol.zig");
 const helper = @import("../helper.zig");
-const Channel = @import("../Channel.zig");
-const SharedMemory = @import("../SharedMemory.zig");
+const system = @import("../system.zig");
+const Channel = system.Channel;
+const SharedMemory = system.SharedMemory;
 const Isolation = @import("../Isolation.zig");
 const describe_ = @import("bz_describe");
 const codec = @import("bz_codec");
@@ -115,6 +116,7 @@ fn serveThread(channel: Channel) void {
 }
 
 test "through a helper on a socket: requests in turn, shared memory, then a clean end" {
+    if (!system.sandbox.supported) return error.SkipZigTest;
     const gpa = testing.allocator;
     const ends = try Channel.pair();
     const thread = try std.Thread.spawn(.{}, serveThread, .{ends[1]});
@@ -271,6 +273,7 @@ fn sampleImage(px: []u16) raw.SensorImage {
 }
 
 test "a hostile helper: every malformed answer is refused, nothing leaks" {
+    if (!system.sandbox.supported) return error.SkipZigTest;
     var h: Hostile = undefined;
     try h.init();
     defer h.deinit();
@@ -330,6 +333,7 @@ test "a hostile helper: every malformed answer is refused, nothing leaks" {
 }
 
 test "a helper that is gone" {
+    if (!system.sandbox.supported) return error.SkipZigTest;
     const ends = try Channel.pair();
     defer ends[0].close();
     ends[1].close();
@@ -343,6 +347,7 @@ test "a helper that is gone" {
 }
 
 test "a helper sent a malformed request answers so, and keeps serving" {
+    if (!system.sandbox.supported) return error.SkipZigTest;
     const gpa = testing.allocator;
     const ends = try Channel.pair();
     const thread = try std.Thread.spawn(.{}, serveThread, .{ends[1]});
@@ -497,6 +502,7 @@ fn sealedBytes(bytes: []const u8) !linux.fd_t {
 }
 
 test "a hostile helper: documents and previews it makes up are refused" {
+    if (!system.sandbox.supported) return error.SkipZigTest;
     var h: Hostile = undefined;
     try h.init();
     defer h.deinit();
@@ -610,6 +616,7 @@ test "in process: a JPEG read small, from its file or from a RAW" {
 }
 
 test "a hostile helper: small pictures it makes up are refused" {
+    if (!system.sandbox.supported) return error.SkipZigTest;
     var h: Hostile = undefined;
     try h.init();
     defer h.deinit();
@@ -622,6 +629,7 @@ test "a hostile helper: small pictures it makes up are refused" {
 }
 
 test "a hostile helper: pictures it makes up are refused" {
+    if (!system.sandbox.supported) return error.SkipZigTest;
     var h: Hostile = undefined;
     try h.init();
     defer h.deinit();

@@ -853,11 +853,13 @@ const Om1File = struct {
     file: std.Io.File,
 
     fn init(gpa: Allocator) !Om1File {
+        // Its helper is Linux's, and so is the file.
+        if (@import("builtin").os.tag != .linux) return error.Unsupported;
         const px = try raw.testing.sensorPattern(gpa, w, h, 5);
         defer gpa.free(px);
         const bytes = try raw.testing.compressedOrf(gpa, px, w, h);
         defer gpa.free(bytes);
-        const linux = std.os.linux;
+        const linux = core.linux;
         const rc = linux.memfd_create("bench-orf", linux.MFD.CLOEXEC);
         if (linux.errno(rc) != .SUCCESS) return error.SystemResources;
         const fd: linux.fd_t = @intCast(rc);
@@ -867,7 +869,7 @@ const Om1File = struct {
     }
 
     fn deinit(f: *Om1File) void {
-        _ = std.os.linux.close(f.file.handle);
+        if (@import("builtin").os.tag == .linux) _ = core.linux.close(f.file.handle);
     }
 };
 

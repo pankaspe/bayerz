@@ -11,6 +11,7 @@
 //! by hand is not put back by a start.
 
 const std = @import("std");
+const core = @import("bz_core");
 const Io = std.Io;
 const Dir = Io.Dir;
 const Allocator = std.mem.Allocator;
@@ -150,7 +151,7 @@ fn writeStamp(io: Io, root: Dir, s: *const Stamp) !void {
 }
 
 fn replace(io: Io, dir: Dir, name: []const u8, bytes: []const u8) !void {
-    var atomic = try dir.createFileAtomic(io, name, .{ .replace = true, .permissions = .fromMode(0o644) });
+    var atomic = try dir.createFileAtomic(io, name, .{ .replace = true, .permissions = core.permissions(0o644) });
     defer atomic.deinit(io);
     var fw = atomic.file.writer(io, &.{});
     fw.interface.writeAll(bytes) catch return fw.err orelse error.WriteFailed;

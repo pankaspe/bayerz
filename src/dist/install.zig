@@ -9,6 +9,7 @@
 //! anything else is left alone.
 
 const std = @import("std");
+const core = @import("bz_core");
 const Io = std.Io;
 const Dir = Io.Dir;
 const path = Dir.path;
@@ -66,7 +67,7 @@ pub fn read(io: Io, root: Dir, link: Link, buf: *NameBuffer) LinkError!?[]const 
 
 /// Keeps other updates of the same install out until `unlock`.
 pub fn lock(io: Io, root: Dir) !Io.File {
-    const file = try root.createFile(io, ".lock", .{ .truncate = false, .permissions = .fromMode(0o644) });
+    const file = try root.createFile(io, ".lock", .{ .truncate = false, .permissions = core.permissions(0o644) });
     errdefer file.close(io);
     if (!try file.tryLock(io, .exclusive)) return error.Busy;
     return file;
@@ -113,13 +114,13 @@ pub fn stage(io: Io, root: Dir, name: []const u8, programs: *release.Programs) !
     var staging_buf: [max_name + 16]u8 = undefined;
     const staging = std.fmt.bufPrint(&staging_buf, ".{s}.partial", .{name}) catch unreachable;
     try versions.deleteTree(io, staging);
-    try versions.createDir(io, staging, .fromMode(0o755));
+    try versions.createDir(io, staging, core.permissions(0o755));
     {
         var dir = try versions.openDir(io, staging, .{});
         defer dir.close(io);
         for (release.Programs.names, programs.slices()) |file_name, data| {
-            const mode: u32 = if (std.mem.eql(u8, file_name, "LICENSE")) 0o644 else 0o755;
-            var file = try dir.createFile(io, file_name, .{ .exclusive = true, .permissions = .fromMode(mode) });
+            const mode: u16 = if (std.mem.eql(u8, file_name, "LICENSE")) 0o644 else 0o755;
+            var file = try dir.createFile(io, file_name, .{ .exclusive = true, .permissions = core.permissions(mode) });
             defer file.close(io);
             try file.writeStreamingAll(io, data.*);
             try file.sync(io);

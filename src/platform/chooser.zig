@@ -22,6 +22,23 @@ pub const Options = struct {
     folder: ?[]const u8 = null,
     /// The window the dialog belongs to, as the portal names it (`wayland:HANDLE`), or none.
     parent: []const u8 = "",
+
+    /// A copy with every text in `a`, an arena: for the thread the dialog runs on.
+    pub fn dupe(o: Options, a: Allocator) Allocator.Error!Options {
+        var out = o;
+        out.title = try a.dupe(u8, o.title);
+        out.parent = try a.dupe(u8, o.parent);
+        if (o.accept_label) |l| out.accept_label = try a.dupe(u8, l);
+        if (o.folder) |f| out.folder = try a.dupe(u8, f);
+        const filters = try a.alloc(Filter, o.filters.len);
+        for (filters, o.filters) |*to, from| {
+            const globs = try a.alloc([]const u8, from.globs.len);
+            for (globs, from.globs) |*g, s| g.* = try a.dupe(u8, s);
+            to.* = .{ .name = try a.dupe(u8, from.name), .globs = globs };
+        }
+        out.filters = filters;
+        return out;
+    }
 };
 
 /// What the user did.

@@ -2,20 +2,20 @@
 //! answer. Backends:
 //! - `helper`: a channel to one helper process (`bayerz-decode`); the image arrives in a
 //!   sealed shared memory region, mapped here without a copy. `Pool` runs several.
-//! - `in_process`: the helper's code runs here, on the same messages; the fallback where no
-//!   sandbox exists, and the way tests exercise the protocol.
+//! - `in_process`: the helper's code runs here, on the same messages; for tests
+//!   and measurements alone, never for a user's file.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const linux = std.os.linux;
 const core = @import("bz_core");
 const raw = @import("bz_raw");
 const describe_ = @import("bz_describe");
 const Diagnostic = core.Diagnostic;
 const protocol = @import("protocol.zig");
 const helper = @import("helper.zig");
-const Channel = @import("Channel.zig");
-const SharedMemory = @import("SharedMemory.zig");
+const system = @import("system.zig");
+const Channel = system.Channel;
+const SharedMemory = system.SharedMemory;
 const Request = protocol.Request;
 const Reply = protocol.Reply;
 const Isolation = @This();
@@ -98,7 +98,7 @@ fn Exchange(comptime M: type) type {
         const Payload = union(enum) {
             none,
             /// A descriptor received: the caller's to close.
-            fd: linux.fd_t,
+            fd: system.Handle,
             /// The in-process helper's payload: the caller's to free.
             heap: []align(std.heap.page_size_min) u8,
         };
@@ -106,7 +106,7 @@ fn Exchange(comptime M: type) type {
         fn release(x: @This(), gpa: Allocator) void {
             switch (x.payload) {
                 .none => {},
-                .fd => |fd| closeDescriptor(fd),
+                .fd => |fd| SharedMemory.close(fd),
                 .heap => |h| gpa.free(h),
             }
         }
@@ -141,7 +141,7 @@ fn exchange(iso: *Isolation, comptime M: type, gpa: Allocator, io: std.Io, field
                 error.InvalidPacket => failed(report, "helper sent a malformed packet"),
                 error.SystemResources => failed(report, "cannot receive from the helper"),
             };
-            errdefer if (packet.fd) |fd| closeDescriptor(fd);
+            errdefer if (packet.fd) |fd| SharedMemory.close(fd);
             return .{ .reply = try decodeReply(M, packet.bytes, body.id, report), .payload = if (packet.fd) |fd| .{ .fd = fd } else .none };
         },
     }
@@ -288,13 +288,7 @@ pub fn picture(iso: *Isolation, gpa: Allocator, io: std.Io, file: std.Io.File, b
 }
 
 fn closeFd(x: anytype) void {
-    if (x.payload == .fd) closeDescriptor(x.payload.fd);
-}
-
-/// A descriptor the helper sent us has one owner; closing it twice would close whatever
-/// another thread opened under the same number meanwhile, so a second close is a bug.
-fn closeDescriptor(fd: linux.fd_t) void {
-    if (linux.errno(linux.close(fd)) == .BADF) unreachable;
+    if (x.payload == .fd) SharedMemory.close(x.payload.fd);
 }
 
 fn bytesOf(m: Decoded.Memory) []align(std.heap.page_size_min) u8 {

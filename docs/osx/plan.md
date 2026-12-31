@@ -8,9 +8,11 @@ with every gate green on the Mac and on Linux.
 
 - `zig build`, `zig build test`, `zig build test -Doptimize=safe`, `zig build golden` natively
   on `aarch64-macos`. Record every failure in `buglog.md` with its cause.
+- They build from Linux already (`zig build check-ports`); nobody has run them on a Mac.
 - Fix what is a real portability bug (wrong assumption about the OS, page size 16 KiB on Apple
   Silicon, `std` API that behaves differently on Darwin); make tests that cannot apply on macOS
-  (Linux sandbox, Wayland, dma-buf, valgrind) skip with a notice, never pass silently.
+  (Linux sandbox, Wayland, dma-buf, valgrind) skip with a notice, never pass silently. Those that
+  need the sandbox, the trash or the session bus skip already.
 - The GPU tests should already skip (no Vulkan loader): check they say so.
 - Golden tests are exact hashes of CPU renders: on `aarch64` they may differ. If they do, do
   not change the hashes: report the worst ΔE (`zig build delta-e`) in `buglog.md` and ask.
@@ -57,14 +59,18 @@ with every gate green on the Mac and on Linux.
 
 ## M5 — Reading RAW files on macOS `[ ]` (decide with the maintainer first)
 
-- Today every RAW is parsed only by `bayerz-decode` in a Linux sandbox; on macOS
-  `src/isolate/sandbox.zig` returns `error.Unsupported`, so the CLI cannot read a RAW there.
+- Today every RAW is parsed only by `bayerz-decode` in a Linux sandbox. On macOS no helper is
+  started and the file is refused (`src/isolate/unsupported.zig`).
+- What a system must provide is written in `src/isolate/system.zig`: a channel that carries whole
+  packets and an open file, memory that cannot change once handed over, the sandbox, and the end of
+  a helper's process. Linux's are in `src/isolate/linux/`; macOS's go in a folder beside it.
 - Options to weigh: macOS's own sandbox for the helper process, or another isolation the OS
   offers. The isolation is a security boundary: design first, review by the maintainer, no
   "development only" bypass merged.
 
 ## Later (not planned yet)
 
-- The Cocoa platform layer (window, input, presentation) so the interface runs on macOS.
+- The Cocoa platform layer (window, input, presentation) so the interface runs on macOS: a file in
+  `src/platform/desktop/` beside Linux's and Windows'.
 - Renderer and presenter on Metal.
 - macOS release archives, signing and `bayerz update` for macOS.

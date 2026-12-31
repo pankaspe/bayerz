@@ -187,11 +187,8 @@ pub fn main(init: std.process.Init) !u8 {
         return 0;
     }
 
-    const env: platform.wayland.Env = .{
-        .wayland_display = init.environ_map.get("WAYLAND_DISPLAY"),
-        .xdg_runtime_dir = init.environ_map.get("XDG_RUNTIME_DIR"),
-    };
-    const window = try platform.wayland.Window.open(gpa, env, .{ .title = "Bayerz — font demo" });
+    const env: platform.desktop.Env = .of(init.environ_map);
+    const window = try platform.desktop.open(gpa, env, .{ .title = "Bayerz — font demo" });
     defer window.deinit();
     const p = window.platform();
     const begin = p.now();

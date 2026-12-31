@@ -6,7 +6,7 @@
 //! descriptor, is refused, and every descriptor that came with a refused packet is closed.
 
 const std = @import("std");
-const linux = std.os.linux;
+const linux = @import("bz_core").linux;
 const Channel = @This();
 
 fd: linux.fd_t,

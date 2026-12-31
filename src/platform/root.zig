@@ -40,6 +40,9 @@ pub const conformance = @import("conformance.zig");
 /// Linux's window system, without libwayland.
 pub const wayland = if (builtin.os.tag == .linux) @import("wayland/root.zig") else struct {};
 
+/// The window, the file dialog, the file manager and the browser of the system it runs on.
+pub const desktop = @import("desktop/root.zig");
+
 /// What a file dialog is asked and answers.
 pub const chooser = @import("chooser.zig");
 

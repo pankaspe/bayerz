@@ -8,17 +8,18 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const platform = @import("bz_platform");
-const on_windows = builtin.os.tag == .windows;
-const Window = if (on_windows) platform.win32.Window else platform.wayland.Window;
+const desktop = platform.desktop;
+/// Wayland says more than the contract does.
+const wayland = builtin.os.tag == .linux;
 
 pub fn main(init: std.process.Init) !u8 {
     const gpa = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    var options: Window.Options = .{ .title = "Bayerz — window demo" };
+    var options: desktop.Options = .{ .title = "Bayerz — window demo" };
     var seconds: ?u64 = null;
     var a: usize = 1;
     while (a < args.len) : (a += 1) {
-        if (!on_windows and std.mem.eql(u8, args[a], "--system-bar")) {
+        if (std.mem.eql(u8, args[a], "--system-bar")) {
             options.system_bar = true;
         } else if (std.mem.eql(u8, args[a], "--seconds") and a + 1 < args.len) {
             a += 1;
@@ -29,15 +30,12 @@ pub fn main(init: std.process.Init) !u8 {
         }
     }
 
-    const w = if (on_windows) try Window.open(gpa, options) else try Window.open(gpa, .{
-        .wayland_display = init.environ_map.get("WAYLAND_DISPLAY"),
-        .xdg_runtime_dir = init.environ_map.get("XDG_RUNTIME_DIR"),
-    }, options);
+    const w = try desktop.open(gpa, .of(init.environ_map), options);
     defer w.deinit();
     const p = w.platform();
     const g0 = p.windowGeometry();
     std.log.info("{d}×{d} at ×{d}", .{ g0.physical.w, g0.physical.h, g0.scale.factor() });
-    if (!on_windows) std.log.info("decorations: {t}", .{w.decorations});
+    if (wayland) std.log.info("decorations: {t}", .{w.decorations});
     const bar: platform.Chrome = .{ .bar = .{ .w = 1 << 16, .h = 32 } };
     p.setChrome(&bar);
     var typed: std.ArrayList(u8) = .empty;
@@ -65,7 +63,7 @@ pub fn main(init: std.process.Init) !u8 {
         const left: ?u64 = if (seconds) |s| (start + s * std.time.ns_per_s) -| p.now() else null;
         if (left) |l| if (l == 0) break;
         const batch = p.wait(&buf, left) catch |err| {
-            if (on_windows) std.log.err("{t}", .{err}) else std.log.err("{t} ({?})", .{ err, w.last_error });
+            if (wayland) std.log.err("{t} ({?})", .{ err, w.last_error }) else std.log.err("{t}", .{err});
             return 1;
         };
         for (batch.events) |e| switch (e.kind) {
@@ -116,7 +114,7 @@ pub fn main(init: std.process.Init) !u8 {
                 try typed.appendSlice(gpa, t.slice());
                 std.log.info("text \"{s}\" → \"{s}\"", .{ t.slice(), typed.items });
             },
-            .focus => |f| if (on_windows) std.log.info("focus {}", .{f}) else std.log.info("focus {}{s}{s}", .{ f, if (w.keyboard.keymap_error != null) ", keymap unread: " else "", if (w.keyboard.keymap_error) |err| @errorName(err) else "" }),
+            .focus => |f| if (wayland) std.log.info("focus {}{s}{s}", .{ f, if (w.keyboard.keymap_error != null) ", keymap unread: " else "", if (w.keyboard.keymap_error) |err| @errorName(err) else "" }) else std.log.info("focus {}", .{f}),
             .window_state => |st| std.log.info("state: maximized {} tiled {} fullscreen {} active {} system bar {}", .{ st.maximized, st.tiled, st.fullscreen, st.activated, st.system_bar }),
             .scale => |g| {
                 std.log.info("scale ×{d}: {d}×{d}", .{ g.scale.factor(), g.physical.w, g.physical.h });

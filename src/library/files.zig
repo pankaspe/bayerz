@@ -13,11 +13,12 @@
 //! good.
 
 const std = @import("std");
+const core = @import("bz_core");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const Dir = std.Io.Dir;
 const File = std.Io.File;
-const linux = std.os.linux;
+const linux = @import("bz_core").linux;
 const scan = @import("scan.zig");
 const pairs = @import("pairs.zig");
 
@@ -447,6 +448,11 @@ pub const TrashError = error{
     Unsupported,
 };
 
+/// The user running this, as a trash names its owner; 0 where there is no such trash.
+pub fn userId() u32 {
+    return if (builtin.os.tag == .linux) linux.getuid() else 0;
+}
+
 /// Moves the photo `path` (absolute) and its sidecar to the trash, trashed at `date`.
 pub fn toTrash(gpa: Allocator, io: std.Io, t: Trash, path: []const u8, date: Date) !void {
     if (builtin.os.tag != .linux) return error.Unsupported else return toTrashOn(gpa, io, t, path, date, true);
@@ -529,7 +535,7 @@ fn trashFor(arena: Allocator, io: std.Io, t: Trash, path: []const u8) !Place {
 
 /// Whether `path` is (or is now made as) a folder of the user's, not a link.
 fn ownFolder(arena: Allocator, io: std.Io, path: []const u8, uid: u32) bool {
-    Dir.cwd().createDir(io, path, .fromMode(0o700)) catch |err| switch (err) {
+    Dir.cwd().createDir(io, path, core.permissions(0o700)) catch |err| switch (err) {
         error.PathAlreadyExists => {},
         else => return false,
     };
@@ -562,7 +568,7 @@ fn trashOne(arena: Allocator, io: std.Io, trash: Dir, dir: Dir, name: []const u8
     while (n < max_tries) : (n += 1) {
         const as = trashedName(&buf, name, n) orelse return error.NameTooLong;
         const info_name = std.fmt.bufPrint(&info_buf, "info/{s}.trashinfo", .{as}) catch return error.NameTooLong;
-        var f = trash.createFile(io, info_name, .{ .exclusive = true, .permissions = .fromMode(0o600) }) catch |err| switch (err) {
+        var f = trash.createFile(io, info_name, .{ .exclusive = true, .permissions = core.permissions(0o600) }) catch |err| switch (err) {
             error.PathAlreadyExists => continue,
             else => return err,
         };

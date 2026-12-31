@@ -1,4 +1,5 @@
 const std = @import("std");
+const core = @import("bz_core");
 const files = @import("../files.zig");
 const testing = std.testing;
 const io = testing.io;
@@ -198,7 +199,7 @@ test "to the home trash on the same disk, with trashinfo files to put them back"
     defer gpa.free(root);
     const home = try std.fs.path.join(gpa, &.{ root, "share", "Trash" });
     defer gpa.free(home);
-    const t: files.Trash = .{ .home = home, .uid = std.os.linux.getuid() };
+    const t: files.Trash = .{ .home = home, .uid = files.userId() };
     const date: files.Date = .{ .year = 2026, .month = 12, .day = 19, .hour = 10, .minute = 0, .second = 0 };
     const a = try std.fs.path.join(gpa, &.{ root, "Foto", "a.ORF" });
     defer gpa.free(a);
@@ -278,15 +279,15 @@ test "moved between disks: photo and sidecar there, nothing left here" {
 test "an original that cannot be deleted leaves no second photo" {
     var t = try TwoDisks.init() orelse return error.SkipZigTest;
     defer t.deinit();
-    if (std.os.linux.getuid() == 0) return error.SkipZigTest;
+    if (core.testing.isRoot()) return error.SkipZigTest;
     var from = try std.Io.Dir.openDirAbsolute(io, t.from, .{});
     defer from.close(io);
     try write(from, "a.ORF", "raw a");
     try write(from, "a.ORF.bz", "edit a");
     const a = try std.fs.path.join(gpa, &.{ t.from, "a.ORF" });
     defer gpa.free(a);
-    try std.Io.Dir.cwd().setFilePermissions(io, t.from, .fromMode(0o500), .{});
-    defer std.Io.Dir.cwd().setFilePermissions(io, t.from, .fromMode(0o700), .{}) catch {};
+    try std.Io.Dir.cwd().setFilePermissions(io, t.from, core.permissions(0o500), .{});
+    defer std.Io.Dir.cwd().setFilePermissions(io, t.from, core.permissions(0o700), .{}) catch {};
     try testing.expectError(error.AccessDenied, files.transfer(io, a, t.to, .move));
     try expectFile(from, "a.ORF.bz", "edit a");
     try gone(t.tmp.dir, "a.ORF");
@@ -326,7 +327,7 @@ test "trashed through a linked folder: the trash is at the top of the photo's ow
     // The other disk taken as the home trash's: found from the real folder.
     const home = try std.fs.path.join(gpa, &.{ t.from, "share", "Trash" });
     defer gpa.free(home);
-    try files.toTrash(gpa, io, .{ .home = home, .uid = std.os.linux.getuid() }, a, .{ .year = 2026, .month = 12, .day = 23, .hour = 1, .minute = 2, .second = 3 });
+    try files.toTrash(gpa, io, .{ .home = home, .uid = files.userId() }, a, .{ .year = 2026, .month = 12, .day = 23, .hour = 1, .minute = 2, .second = 3 });
     const info = try std.fmt.allocPrint(gpa, "[Trash Info]\nPath={s}/a.ORF\nDeletionDate=2026-12-23T01:02:03\n", .{target});
     defer gpa.free(info);
     try expectFile(other, "share/Trash/info/a.ORF.trashinfo", info);
@@ -377,7 +378,7 @@ test "a folder counted, then to the trash whole; a file beside it of its sidecar
 
     const home = try std.fs.path.join(gpa, &.{ root, "Trash" });
     defer gpa.free(home);
-    try files.folderToTrash(gpa, io, .{ .home = home, .uid = std.os.linux.getuid() }, path, .{ .year = 2026, .month = 12, .day = 25, .hour = 9, .minute = 0, .second = 0 });
+    try files.folderToTrash(gpa, io, .{ .home = home, .uid = files.userId() }, path, .{ .year = 2026, .month = 12, .day = 25, .hour = 9, .minute = 0, .second = 0 });
     try gone(d, "Foto/uscita");
     try expectFile(d, "Trash/files/uscita/a.ORF", "raw");
     try expectFile(d, "Trash/files/uscita/a.ORF.bz", "edit");

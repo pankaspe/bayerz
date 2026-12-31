@@ -9,7 +9,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const linux = std.os.linux;
+const linux = @import("bz_core").linux;
 
 const native = builtin.cpu.arch.endian();
 

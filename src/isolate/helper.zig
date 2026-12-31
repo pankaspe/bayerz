@@ -9,14 +9,15 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const linux = std.os.linux;
 const core = @import("bz_core");
 const raw = @import("bz_raw");
 const describe_ = @import("bz_describe");
 const protocol = @import("protocol.zig");
 const picture_ = @import("picture.zig");
-const Channel = @import("Channel.zig");
-const SharedMemory = @import("SharedMemory.zig");
+const system = @import("system.zig");
+const Channel = system.Channel;
+const SharedMemory = system.SharedMemory;
+const Handle = system.Handle;
 const Request = protocol.Request;
 const Reply = protocol.Reply;
 const page = std.heap.page_size_min;
@@ -31,14 +32,14 @@ pub const Memory = union(enum) {
 
 /// A payload ready to hand over.
 pub const Payload = union(enum) {
-    /// A sealed memfd.
-    shared: linux.fd_t,
+    /// A sealed region.
+    shared: Handle,
     heap: []align(page) u8,
 
     /// Frees a payload that was not handed over.
     pub fn deinit(p: *Payload, gpa: Allocator) void {
         switch (p.*) {
-            .shared => |fd| _ = linux.close(fd),
+            .shared => |fd| SharedMemory.close(fd),
             .heap => |h| gpa.free(h),
         }
         p.* = undefined;
@@ -89,13 +90,6 @@ pub fn handle(gpa: Allocator, io: std.Io, packet: []const u8, file: ?std.Io.File
     };
 }
 
-/// The file's length through the descriptor alone: the sandbox allows no call that takes a
-/// path.
-fn fileLength(file: std.Io.File) ?u64 {
-    const end = linux.lseek(file.handle, 0, linux.SEEK.END);
-    return if (linux.errno(end) == .SUCCESS) end else null;
-}
-
 /// The file's metadata, or the answer saying why there is none (as a reply of type `M`).
 fn metadata(comptime M: type, paged: *raw.PagedFile, id: u32) union(enum) { ok: raw.Metadata, answer: Answer } {
     var diag: core.Diagnostic = .{ .reason = "" };
@@ -110,7 +104,7 @@ fn metadata(comptime M: type, paged: *raw.PagedFile, id: u32) union(enum) { ok: 
 }
 
 fn openPaged(comptime M: type, gpa: Allocator, io: std.Io, id: u32, file: std.Io.File) union(enum) { ok: raw.PagedFile, answer: Answer } {
-    const len = fileLength(file) orelse return .{ .answer = failAs(M, id, .read_failed, .{ .reason = "file length unknown" }) };
+    const len = system.fileLength(io, file) orelse return .{ .answer = failAs(M, id, .read_failed, .{ .reason = "file length unknown" }) };
     const paged = raw.PagedFile.initSized(gpa, io, file, len) catch |err| return .{ .answer = switch (err) {
         error.OutOfMemory => failAs(M, id, .out_of_memory, .{ .reason = "out of memory" }),
         error.FileTooLarge => failAs(M, id, .too_large, .{ .reason = "file larger than any raw file" }),
@@ -181,8 +175,8 @@ fn describe(gpa: Allocator, io: std.Io, id: u32, options: protocol.Describe, fil
     return a;
 }
 
-/// A sealed memfd holding a copy of `bytes`.
-fn sealedCopy(bytes: []const u8) (SharedMemory.CreateError || error{SystemResources})!linux.fd_t {
+/// A sealed region holding a copy of `bytes`.
+fn sealedCopy(bytes: []const u8) (SharedMemory.CreateError || error{SystemResources})!Handle {
     var m: SharedMemory = try .create(bytes.len);
     errdefer m.deinit();
     @memcpy(m.bytes, bytes);
@@ -389,13 +383,7 @@ pub const Payloads = struct {
     pub fn prepare(p: *Payloads, size: usize) void {
         std.debug.assert(p.file == null);
         p.file = SharedMemory.create(size) catch return;
-        p.populator = std.Thread.spawn(.{ .stack_size = 64 * 1024 }, populate, .{p.file.?.bytes}) catch null;
-    }
-
-    fn populate(bytes: []align(page) u8) void {
-        // MADV_POPULATE_WRITE (Linux 5.14): fault every page in, writable. Older kernels
-        // refuse it; the decoder then faults them itself.
-        _ = linux.madvise(bytes.ptr, bytes.len, 23);
+        p.populator = std.Thread.spawn(.{ .stack_size = 64 * 1024 }, SharedMemory.populate, .{p.file.?.bytes}) catch null;
     }
 
     fn join(p: *Payloads) void {
@@ -413,19 +401,12 @@ pub const Payloads = struct {
     /// Makes the file hold exactly `size` bytes, mapped. Existing content stays.
     fn resize(p: *Payloads, size: usize) error{SystemResources}!void {
         p.join();
-        const f = &p.file.?;
-        if (f.bytes.len == size) return;
-        SharedMemory.unmap(f.bytes);
-        f.bytes = &.{};
-        if (linux.errno(linux.ftruncate(f.fd, @intCast(size))) != .SUCCESS) return error.SystemResources;
-        const addr = linux.mmap(null, size, .{ .READ = true, .WRITE = true }, .{ .TYPE = .SHARED }, f.fd, 0);
-        if (linux.errno(addr) != .SUCCESS) return error.SystemResources;
-        f.bytes = @as([*]align(page) u8, @ptrFromInt(addr))[0..size];
+        return p.file.?.resize(size);
     }
 
     /// Writes the rest of `image`'s payload (its samples are already in the file), seals the
     /// file and returns it; the next request gets a new one, prepared here.
-    fn finish(p: *Payloads, image: raw.SensorImage, size: usize) error{SystemResources}!linux.fd_t {
+    fn finish(p: *Payloads, image: raw.SensorImage, size: usize) error{SystemResources}!Handle {
         std.debug.assert(p.taken and @intFromPtr(image.pixels.ptr) == @intFromPtr(p.file.?.bytes.ptr));
         p.taken = false;
         try p.resize(size);
@@ -489,18 +470,14 @@ pub fn serve(gpa: Allocator, io: std.Io, channel: Channel) ServeError!void {
             error.SystemResources => return error.SystemResources,
         };
         const file: ?std.Io.File = if (packet.fd) |fd| .{ .handle = fd, .flags = .{ .nonblocking = false } } else null;
-        defer if (packet.fd) |fd| {
-            _ = linux.close(fd);
-        };
+        defer if (packet.fd) |fd| SharedMemory.close(fd);
         try sendAnswer(channel, handle(gpa, io, packet.bytes, file, .{ .shared = &payloads }));
     }
 }
 
 fn sendAnswer(channel: Channel, answer: Answer) ServeError!void {
-    const fd: ?linux.fd_t = if (answer.payload) |p| p.shared else null;
-    defer if (fd) |f| {
-        _ = linux.close(f);
-    };
+    const fd: ?Handle = if (answer.payload) |p| p.shared else null;
+    defer if (fd) |f| SharedMemory.close(f);
     channel.send(answer.reply(), fd) catch |err| switch (err) {
         // The requester is gone: nothing to answer; the next receive ends the loop.
         error.Closed => {},

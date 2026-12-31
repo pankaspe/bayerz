@@ -278,23 +278,20 @@ pub fn main(init: std.process.Init) !u8 {
 
     if (png) |path| return writePng(gpa, io, fonts, faces, &app, path, if (png_library) .library else if (png_empty) .empty else if (png_settings) .settings else if (png_about or png_licences) .about else .photo);
 
-    const env: platform.wayland.Env = .{
-        .wayland_display = init.environ_map.get("WAYLAND_DISPLAY"),
-        .xdg_runtime_dir = init.environ_map.get("XDG_RUNTIME_DIR"),
-    };
+    const env: platform.desktop.Env = .of(init.environ_map);
     var context: ?gpu.Context = if (cpu) null else try gpu.Context.init(gpa, .{ .validation = false });
     defer if (context) |*ctx| ctx.deinit();
     if (context) |*ctx| app.shell.device = ctx.deviceName();
     var ui: Ui = .init(gpa, fonts, try .fromLogical(1100, 720, .one), .{});
     defer ui.deinit();
-    const window = try platform.wayland.Window.open(gpa, env, .{ .title = ui.say(.demo_title) });
+    const window = try platform.desktop.open(gpa, env, .{ .title = ui.say(.demo_title) });
     defer window.deinit();
     const p = window.platform();
     ui.geometry = p.windowGeometry();
     ui.window_state = p.windowState();
     var r = if (context) |*ctx| try Renderer.initGpu(gpa, io, ctx, .{}) else try Renderer.init(gpa, io, .{});
     defer r.deinit();
-    var presenter: ?present.Presenter = if (context) |*ctx| present.Presenter.init(ctx, p, .{ .wayland = window }, .{}) else null;
+    var presenter: ?present.Presenter = if (context) |*ctx| present.Presenter.init(ctx, p, .of(window), .{}) else null;
     defer if (presenter) |*pr| pr.deinit();
     var pixels: std.ArrayList(u32) = .empty;
     defer pixels.deinit(gpa);

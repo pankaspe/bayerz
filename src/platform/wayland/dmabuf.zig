@@ -4,7 +4,7 @@
 //! dma-buf unusable, never the connection, and shared memory goes on.
 
 const std = @import("std");
-const linux = std.os.linux;
+const linux = @import("bz_core").linux;
 const native = @import("builtin").cpu.arch.endian();
 
 /// DRM's fourcc of ARGB8888, 'AR24'.

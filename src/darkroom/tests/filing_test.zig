@@ -67,6 +67,7 @@ test "stopped when asked: the photos after are left" {
 }
 
 test "photos to the trash and deleted for good" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const d = tmp.dir;
@@ -78,7 +79,7 @@ test "photos to the trash and deleted for good" {
     defer arena.deinit();
     const a = arena.allocator();
     const trashed = [_][]const u8{try std.fs.path.join(a, &.{ root, "a.ORF" })};
-    var t = try filing.Task.init(gpa, io, .trash, &trashed, &.{}, null, .{ .home = try std.fs.path.join(a, &.{ root, "Trash" }), .uid = std.os.linux.getuid() }, date);
+    var t = try filing.Task.init(gpa, io, .trash, &trashed, &.{}, null, .{ .home = try std.fs.path.join(a, &.{ root, "Trash" }), .uid = @import("bz_library").files.userId() }, date);
     defer t.deinit();
     t.run();
     try testing.expectEqual(@as(u32, 1), t.report().done);
@@ -141,6 +142,7 @@ test "what the user is told once done" {
 }
 
 test "a RAW's JPEG goes with it: moved, then to the trash, then deleted; one photo told" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const d = tmp.dir;
@@ -150,7 +152,7 @@ test "a RAW's JPEG goes with it: moved, then to the trash, then deleted; one pho
     defer arena.deinit();
     const a = arena.allocator();
     const root = try d.realPathFileAlloc(io, ".", a);
-    const trash: @import("bz_library").files.Trash = .{ .home = try std.fs.path.join(a, &.{ root, "Trash" }), .uid = std.os.linux.getuid() };
+    const trash: @import("bz_library").files.Trash = .{ .home = try std.fs.path.join(a, &.{ root, "Trash" }), .uid = @import("bz_library").files.userId() };
     for ([_]filing.Kind{ .move, .trash, .delete }, [_][]const u8{ "a", "b", "c" }) |kind, stem| {
         const path = try std.fmt.allocPrint(a, "{s}/{s}.ORF", .{ root, stem });
         const jpeg = try std.fmt.allocPrint(a, "{s}.JPG", .{stem});

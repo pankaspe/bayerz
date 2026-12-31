@@ -3,6 +3,7 @@
 //! any device buffer, through `view`.
 
 const std = @import("std");
+const linux = @import("bz_core").linux;
 const vk = @import("vk.zig");
 const Context = @import("Context.zig");
 const Buffer = @import("Buffer.zig");
@@ -50,7 +51,7 @@ pub fn init(c: *Context, size: u64, usage: vk.BufferUsageFlags) Context.Error!Dm
 }
 
 pub fn deinit(d: *DmaBuf, c: *Context) void {
-    _ = std.os.linux.close(d.fd);
+    _ = linux.close(d.fd);
     c.device.commands.destroyBuffer(c.device.handle, d.handle, null);
     c.device.commands.freeMemory(c.device.handle, d.memory, null);
     d.* = undefined;

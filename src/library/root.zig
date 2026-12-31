@@ -12,7 +12,7 @@ pub const disks = @import("disks.zig");
 /// Listing a place and bringing its photos up to date.
 pub const scan = @import("scan.zig");
 /// The places' folders watched for changes.
-pub const Watch = @import("Watch.zig");
+pub const Watch = if (@import("builtin").os.tag == .linux) @import("Watch.zig") else @import("NoWatch.zig");
 /// The index's file in Bayerz's data folder.
 pub const store = @import("store.zig");
 /// The thumbnails kept in the cache folder.

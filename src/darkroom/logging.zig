@@ -50,7 +50,7 @@ pub const Log = struct {
 
     /// For its owner alone: it names their photos.
     fn openFile(io: Io, dir: Io.Dir) !Io.File {
-        const file = try dir.createFile(io, file_name, .{ .truncate = false, .permissions = if (unix) .fromMode(0o600) else .default_file });
+        const file = try dir.createFile(io, file_name, .{ .truncate = false, .permissions = core.permissions(0o600) });
         // Two windows write the same file: each line goes to its end, whole.
         if (unix) {
             const flags: posix.O = .{ .ACCMODE = .WRONLY, .APPEND = true };
@@ -256,7 +256,7 @@ pub fn logFn(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comp
 }
 
 pub fn processId() i64 {
-    return if (builtin.os.tag == .linux) std.os.linux.getpid() else 0;
+    return if (builtin.os.tag == .linux) core.linux.getpid() else 0;
 }
 
 /// The distribution and its kernel, or the system's name.

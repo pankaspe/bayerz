@@ -118,7 +118,7 @@ pub const World = struct {
         const io = std.testing.io;
         var buf: [256]u8 = undefined;
         try w.tmp.dir.createDirPath(io, "versions/" ++ core.version);
-        try w.tmp.dir.writeFile(io, .{ .sub_path = "versions/" ++ core.version ++ "/bayerz", .data = try script(&buf, core.version), .flags = .{ .permissions = .fromMode(0o755) } });
+        try w.tmp.dir.writeFile(io, .{ .sub_path = "versions/" ++ core.version ++ "/bayerz", .data = try script(&buf, core.version), .flags = .{ .permissions = core.permissions(0o755) } });
         try w.tmp.dir.symLink(io, "versions/" ++ core.version, "current", .{ .is_directory = true });
         w.root = try w.tmp.dir.realPathFileAlloc(io, ".", std.testing.allocator);
         errdefer std.testing.allocator.free(w.root);

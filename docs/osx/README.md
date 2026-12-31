@@ -27,6 +27,30 @@ pipeline runs on Apple GPUs, measured and checked against the CPU like every oth
 
 The decoder's sandbox on macOS is an open question (`plan.md`, step M5): ask before starting it.
 
+## Where it stands
+
+Both programs and every test **build** for `aarch64-macos`, from a Mac or from any other system:
+`zig build check-ports` builds them all, for macOS and Windows, and is run before every version. They
+have **never run** on a Mac. What to expect there today:
+
+| | On macOS |
+|---|---|
+| Commands that read no RAW (`help`, `version`, presets…) | Should work |
+| Reading a RAW file | Refused, with the reason: there is no sandbox for the decoder yet, and Bayerz never reads a RAW without one |
+| The GPU | None found (no Vulkan): the CPU does the work |
+| `bayerz darkroom` | Says it cannot open its window |
+| The Library's folders | Not watched, and nothing goes to the trash |
+
+What is different on each system sits in one place, behind the same names everywhere:
+
+| What | Where | On macOS today |
+|---|---|---|
+| The decoder's isolation | `src/isolate/system.zig` (Linux: `src/isolate/linux/`) | `src/isolate/unsupported.zig` |
+| Window, file dialog, file manager, browser | `src/platform/desktop/` | `src/platform/desktop/unsupported.zig` |
+| Folders watched for changes | `src/library/Watch.zig` | `src/library/NoWatch.zig` |
+| Linux's system calls | `core.linux`, empty on other systems | nothing to call |
+| Files' permissions | `core.permissions(0o644)` | the same as on Linux |
+
 ## Reading order
 
 1. This file.
@@ -54,11 +78,11 @@ SPIR-V backend), `docs/benchmarks.md` (measurements on the main Linux machine).
    zig build --summary line
    zig build test --summary line
    ```
-   The whole tree already **cross-compiles** for `aarch64-macos` from Linux; it has never run
-   on a Mac. What fails natively is the first thing to find out (step M0 in `plan.md`).
-4. Test pictures: `*.ORF`/`*.DNG` files are not in the repository (photos have their own
-   copyright, and the patterns are git-ignored). The maintainer sends the reference OM-1 file
-   (`_8310007.ORF`) separately; keep it under `test/`, never commit it.
+   Both build from Linux; what fails when they run on a Mac is the first thing to find out (step
+   M0 in `plan.md`).
+4. Test pictures: RAW files are not in the repository, and git ignores them. The tests make their
+   own. For a real photo take one from <https://raw.pixls.us> (public domain) and keep it under
+   `test/`; never commit it.
 
 ## Telling your Claude Code about the project
 

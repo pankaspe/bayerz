@@ -327,7 +327,7 @@ test "update leaves alone what install.sh did not lay out, and older releases" {
 
 test "update keeps the new version when old ones cannot be removed, and runs one at a time" {
     if (release.platform == null) return error.SkipZigTest;
-    if (std.os.linux.geteuid() == 0) return error.SkipZigTest; // root removes it all the same
+    if (core.testing.isRoot()) return error.SkipZigTest; // root removes it all the same
     var vbuf: [32]u8 = undefined;
     const next = try nextVersion(&vbuf);
     var w: World = undefined;
@@ -351,8 +351,8 @@ test "update keeps the new version when old ones cannot be removed, and runs one
     }
 
     try w.tmp.dir.createDirPath(io, "versions/0.0.1/inner");
-    try w.tmp.dir.setFilePermissions(io, "versions/0.0.1", .fromMode(0o500), .{});
-    defer w.tmp.dir.setFilePermissions(io, "versions/0.0.1", .fromMode(0o755), .{}) catch {};
+    try w.tmp.dir.setFilePermissions(io, "versions/0.0.1", core.permissions(0o500), .{});
+    defer w.tmp.dir.setFilePermissions(io, "versions/0.0.1", core.permissions(0o755), .{}) catch {};
     var r = try cli_testing.runWith(setupOf(&w), &.{"update"});
     defer r.deinit();
     try testing.expectEqual(cli.ExitCode.ok, r.code);

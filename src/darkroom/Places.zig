@@ -242,7 +242,7 @@ pub fn start(ps: *Places, reader: Reader) !void {
         ps.watch = wt;
         try ps.watching.start();
         ps.watching.give(.{ .watch = &ps.watch.? });
-    } else |_| std.log.info("library: folders not watched (inotify unavailable)", .{});
+    } else |_| std.log.info("library: folders not watched (the system offers no way)", .{});
     try ps.refreshSystem();
     for (0..ps.index.places.items.len) |i| try ps.enqueue(@intCast(i));
 }

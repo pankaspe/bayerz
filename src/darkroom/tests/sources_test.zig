@@ -1,4 +1,5 @@
 const std = @import("std");
+const core = @import("bz_core");
 const library = @import("bz_library");
 const sources = @import("../sources.zig");
 const Index = library.Index;
@@ -248,19 +249,19 @@ test "two windows' marks are both kept; a file of a newer Bayerz is never writte
 }
 
 test "a change that cannot be written is tried again at the end" {
-    if (@import("builtin").os.tag != .linux or std.os.linux.getuid() == 0) return error.SkipZigTest;
+    if (@import("builtin").os.tag != .linux or core.testing.isRoot()) return error.SkipZigTest;
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const dir = try tmp.dir.realPathFileAlloc(io, ".", gpa);
     defer gpa.free(dir);
     var st = try sources.State.init(gpa, io, dir);
     defer st.deinit();
-    try std.Io.Dir.cwd().setFilePermissions(io, dir, .fromMode(0o500), .{});
+    try std.Io.Dir.cwd().setFilePermissions(io, dir, core.permissions(0o500), .{});
     _ = try st.set.add(gpa, 0, &.{.{ .path = "/a.ORF" }});
     st.unsaved = true;
     _ = st.store(io);
     try testing.expect(st.unsaved);
-    try std.Io.Dir.cwd().setFilePermissions(io, dir, .fromMode(0o700), .{});
+    try std.Io.Dir.cwd().setFilePermissions(io, dir, core.permissions(0o700), .{});
     st.storeLast(io);
     try testing.expect(!st.unsaved);
     try tmp.dir.access(io, "galleries.txt", .{});

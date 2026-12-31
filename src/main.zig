@@ -1,6 +1,7 @@
 //! `bayerz` entry point: the CLI, and the darkroom's window (`bayerz darkroom`).
 
 const std = @import("std");
+const builtin = @import("builtin");
 const core = @import("bz_core");
 const cli = @import("bz_cli");
 const darkroom = @import("bz_darkroom");
@@ -50,21 +51,47 @@ const Room = struct {
 /// Ctrl-C: the signal handler can reach only what is global.
 var interrupt: cli.Interrupt = .{};
 
-fn onInterrupt(_: std.posix.SIG) callconv(.c) void {
-    // A command that can stop cleanly is told; a second Ctrl-C, or any other command, ends now.
+/// A command that can stop cleanly is told; a second Ctrl-C, or any other command, ends now.
+fn interrupted() void {
     if (interrupt.armed.load(.acquire) and !interrupt.requested.swap(true, .acq_rel)) return;
     // Not `exit`: its handlers (the GPU driver's threads joined, stdio's locks) may wait on
-    // what this signal interrupted.
-    std.c._exit(130);
+    // what this interrupted.
+    if (on_windows) std.os.windows.ntdll.RtlExitUserProcess(130) else std.c._exit(130);
 }
 
+const on_windows = builtin.os.tag == .windows;
+
+/// Has the system call `interrupted` on Ctrl-C: a signal, or on Windows a thread of its own.
+const catchInterrupt = if (on_windows) struct {
+    extern "kernel32" fn SetConsoleCtrlHandler(handler: *const fn (u32) callconv(.winapi) c_int, add: c_int) callconv(.winapi) c_int;
+
+    fn handler(event: u32) callconv(.winapi) c_int {
+        const ctrl_c = 0;
+        if (event != ctrl_c) return 0;
+        interrupted();
+        return 1;
+    }
+
+    fn set() void {
+        _ = SetConsoleCtrlHandler(handler, 1);
+    }
+}.set else struct {
+    fn handler(_: std.posix.SIG) callconv(.c) void {
+        interrupted();
+    }
+
+    fn set() void {
+        const action: std.posix.Sigaction = .{
+            .handler = .{ .handler = handler },
+            .mask = std.posix.sigemptyset(),
+            .flags = 0,
+        };
+        std.posix.sigaction(.INT, &action, null);
+    }
+}.set;
+
 pub fn main(init: std.process.Init) !u8 {
-    const action: std.posix.Sigaction = .{
-        .handler = .{ .handler = onInterrupt },
-        .mask = std.posix.sigemptyset(),
-        .flags = 0,
-    };
-    std.posix.sigaction(.INT, &action, null);
+    catchInterrupt();
 
     var process_allocator: core.ProcessAllocator = .init(init.gpa);
     defer process_allocator.finish();
@@ -122,9 +149,7 @@ pub fn main(init: std.process.Init) !u8 {
     const share = if (data_dir orelse home_data) |d| std.Io.Dir.path.dirname(d) else null;
     const source: @FieldType(cli.Setup, "update") = .{ .exe = exe, .data_home = share };
     const room: Room = .{ .gpa = gpa, .io = init.io, .helper = helper, .env = .{
-        .wayland_display = env.get("WAYLAND_DISPLAY"),
-        .xdg_runtime_dir = env.get("XDG_RUNTIME_DIR"),
-        .dbus_session_bus_address = env.get("DBUS_SESSION_BUS_ADDRESS"),
+        .desktop = .of(env),
         .home = env.get("HOME"),
         .config_dir = config_dir orelse home_config,
         .data_dir = data_dir orelse home_data,

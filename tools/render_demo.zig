@@ -193,18 +193,15 @@ pub fn main(init: std.process.Init) !u8 {
         return 0;
     }
 
-    const env: platform.wayland.Env = .{
-        .wayland_display = init.environ_map.get("WAYLAND_DISPLAY"),
-        .xdg_runtime_dir = init.environ_map.get("XDG_RUNTIME_DIR"),
-    };
+    const env: platform.desktop.Env = .of(init.environ_map);
     var context: ?gpu.Context = if (cpu) null else try gpu.Context.init(gpa, .{ .validation = false });
     defer if (context) |*c| c.deinit();
-    const window = try platform.wayland.Window.open(gpa, env, .{ .title = "Bayerz — render demo" });
+    const window = try platform.desktop.open(gpa, env, .{ .title = "Bayerz — render demo" });
     defer window.deinit();
     const p = window.platform();
     var r = if (context) |*c| try Renderer.initGpu(gpa, io, c, .{}) else try Renderer.init(gpa, io, .{});
     defer r.deinit();
-    var presenter: ?present.Presenter = if (context) |*c| present.Presenter.init(c, p, .{ .wayland = window }, .{}) else null;
+    var presenter: ?present.Presenter = if (context) |*c| present.Presenter.init(c, p, .of(window), .{}) else null;
     defer if (presenter) |*pr| pr.deinit();
     const pic = try makePicture(gpa, 900, 600);
     defer gpa.free(pic);

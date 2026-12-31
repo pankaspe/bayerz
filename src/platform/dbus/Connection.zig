@@ -6,7 +6,7 @@
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
-const linux = std.os.linux;
+const linux = @import("bz_core").linux;
 const wire = @import("wire.zig");
 const address = @import("address.zig");
 

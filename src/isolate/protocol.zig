@@ -16,6 +16,9 @@ const Diagnostic = core.Diagnostic;
 const SensorImage = raw.SensorImage;
 const wire = @import("wire.zig");
 
+/// The exit code of a helper that could not enter its sandbox (it does not serve unconfined).
+pub const exit_no_sandbox: u8 = 3;
+
 /// Why a packet is not a message of this protocol.
 pub const Error = error{
     /// The other end speaks another version of the protocol (a helper from another build).

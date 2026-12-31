@@ -12,7 +12,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const linux = std.os.linux;
+const linux = @import("bz_core").linux;
 const gpu = @import("bz_gpu");
 const kernels = @import("bz_kernels");
 const platform_mod = @import("bz_platform");
@@ -29,6 +29,11 @@ pub const Mode = enum { shm_copy, dmabuf };
 pub const Native = union(enum) {
     none,
     wayland: if (has_wayland) *Window else void,
+
+    /// The desktop's own window.
+    pub fn of(shown: *platform_mod.desktop.Window) Native {
+        return if (has_wayland) .{ .wayland = shown } else .none;
+    }
 };
 
 pub const Options = struct {

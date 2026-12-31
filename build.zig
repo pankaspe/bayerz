@@ -289,6 +289,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
         .optimize = optimize,
         .link_libc = true,
         .imports = &.{
+            .{ .name = "bz_core", .module = core },
             .{ .name = "bz_gpu", .module = gpu },
             .{ .name = "bz_platform", .module = platform },
             .{ .name = "bz_kernels", .module = kernels },
@@ -454,33 +455,42 @@ pub fn build(b: *std.Build) void {
     const golden_step = b.step("golden", "Run the golden tests: renders of fixed inputs match their stored hashes");
     golden_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = cli, .filters = &.{"golden"} })).step);
 
-    // The helper as a real process: its tests get the path of the binary just built.
-    const fake_helper = b.addExecutable(.{
-        .name = "fake-helper",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("tests/fake_helper.zig"),
+    // Only where the helper has a sandbox to run in.
+    if (target.result.os.tag == .linux) {
+        // The helper as a real process: its tests get the path of the binary just built.
+        const fake_helper = b.addExecutable(.{
+            .name = "fake-helper",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("tests/fake_helper.zig"),
+                .target = target,
+                .optimize = optimize,
+                .link_libc = false,
+                .imports = &.{
+                    .{ .name = "bz_core", .module = core },
+                    .{ .name = "bz_isolate", .module = mods.isolate },
+                },
+            }),
+        });
+        const helper_options = b.addOptions();
+        helper_options.addOptionPath("helper", decode.getEmittedBin());
+        helper_options.addOptionPath("fake_helper", fake_helper.getEmittedBin());
+        const helper_test = b.addTest(.{ .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/helper_process_test.zig"),
             .target = target,
             .optimize = optimize,
-            .link_libc = false,
-            .imports = &.{.{ .name = "bz_isolate", .module = mods.isolate }},
-        }),
-    });
-    const helper_options = b.addOptions();
-    helper_options.addOptionPath("helper", decode.getEmittedBin());
-    helper_options.addOptionPath("fake_helper", fake_helper.getEmittedBin());
-    const helper_test = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("tests/helper_process_test.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "bz_core", .module = core },
-            .{ .name = "bz_raw", .module = raw },
-            .{ .name = "bz_isolate", .module = mods.isolate },
-            .{ .name = "bz_describe", .module = mods.describe },
-            .{ .name = "options", .module = helper_options.createModule() },
-        },
-    }) });
-    test_step.dependOn(&b.addRunArtifact(helper_test).step);
+            .imports = &.{
+                .{ .name = "bz_core", .module = core },
+                .{ .name = "bz_raw", .module = raw },
+                .{ .name = "bz_isolate", .module = mods.isolate },
+                .{ .name = "bz_describe", .module = mods.describe },
+                .{ .name = "options", .module = helper_options.createModule() },
+            },
+        }) });
+        test_step.dependOn(&b.addRunArtifact(helper_test).step);
+    }
+
+    // What the tools that run here are made of, whatever the target.
+    const host_mods = engineModules(b, b.graph.host, .safe, false);
 
     // install.sh run for real on releases signed with a test key; a stand-in minisign checks
     // the signatures with bz_dist.
@@ -490,7 +500,7 @@ pub fn build(b: *std.Build) void {
             .root_source_file = b.path("tests/fake_minisign.zig"),
             .target = b.graph.host,
             .optimize = .safe,
-            .imports = &.{.{ .name = "bz_dist", .module = mods.dist }},
+            .imports = &.{.{ .name = "bz_dist", .module = host_mods.dist }},
         }),
     });
     const install_sh_options = b.addOptions();
@@ -500,12 +510,21 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
         .optimize = optimize,
         .imports = &.{
-            .{ .name = "bz_dist", .module = mods.dist },
+            .{ .name = "bz_dist", .module = host_mods.dist },
             .{ .name = "options", .module = install_sh_options.createModule() },
         },
     });
     install_sh_module.addAnonymousImport("install_sh", .{ .root_source_file = b.path("install.sh") });
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = install_sh_module })).step);
+
+    // What the sources may not name, for the other systems' sake. It reads them: run every time.
+    const ports_test = b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("tests/ports_test.zig"),
+        .target = b.graph.host,
+        .optimize = optimize,
+    }) }));
+    ports_test.has_side_effects = true;
+    test_step.dependOn(&ports_test.step);
 
     // The README's build steps follow build.zig.zon.
     const readme_options = b.addOptions();
@@ -1135,7 +1154,10 @@ pub fn build(b: *std.Build) void {
             .target = b.graph.host,
             .optimize = .safe,
             .link_libc = false,
-            .imports = &.{.{ .name = "bz_dist", .module = engineModules(b, b.graph.host, .safe, false).dist }},
+            .imports = &.{
+                .{ .name = "bz_core", .module = host_mods.core },
+                .{ .name = "bz_dist", .module = host_mods.dist },
+            },
         }),
     });
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = sign_tool.root_module })).step);
@@ -1173,6 +1195,33 @@ pub fn build(b: *std.Build) void {
         release_step.dependOn(&b.addInstallDirectory(.{ .source_dir = dist, .install_dir = .prefix, .install_subdir = b.fmt("release/{s}", .{manifest.version}) }).step);
     } else {
         release_step.dependOn(&b.addFail("release: pass -Drelease-time=$(git log -1 --format=%ct)").step);
+    }
+
+    // check: everything `test` runs, built and not run, so for any -Dtarget. check-ports: that
+    // for the systems Bayerz is being brought to, on any machine and with none of theirs.
+    const check_step = b.step("check", "Build everything the tests run, for -Dtarget, running nothing");
+    for (test_step.dependencies.items) |step| {
+        const run = step.cast(std.Build.Step.Run) orelse {
+            check_step.dependOn(step);
+            continue;
+        };
+        if (run.producer) |exe| check_step.dependOn(&exe.step);
+    }
+    check_step.dependOn(&bayerz.step);
+    check_step.dependOn(&decode.step);
+    const ports_step = b.step("check-ports", "Build the programs and every test for macOS and Windows, running nothing");
+    var last: ?*std.Build.Step = null;
+    for ([_][]const u8{ "aarch64-macos", "x86_64-windows" }) |port| {
+        const nested: *std.Build.Step.Run = .create(b, b.fmt("check {s}", .{port}));
+        nested.addFileArg(.zig_exe);
+        nested.addArgs(&.{ "build", "check", b.fmt("-Dtarget={s}", .{port}), "--summary", "line" });
+        nested.setCwd(b.path("."));
+        nested.stdio = .inherit;
+        nested.has_side_effects = true;
+        // One at a time: each is a whole build.
+        if (last) |l| nested.step.dependOn(l);
+        last = &nested.step;
+        ports_step.dependOn(&nested.step);
     }
 
     const fmt_paths: []const std.Build.LazyPath = &.{ b.path("build.zig"), b.path("build.zig.zon"), b.path("src"), b.path("tools"), b.path("bench"), b.path("tests") };

@@ -4,6 +4,7 @@
 //! asked, a report at the end.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const platform = @import("bz_platform");
 const files = @import("bz_library").files;
@@ -249,8 +250,7 @@ pub fn why(l: Language, err: ?anyerror) []const u8 {
 /// zone, else UTC.
 pub fn localDate(seconds: i64) files.Date {
     var tm: Tm = undefined;
-    const t: c_long = @intCast(seconds);
-    if (localtime_r(&t, &tm) != null) return .{
+    if (localTime(seconds, &tm)) return .{
         .year = @intCast(std.math.clamp(tm.year + 1900, 0, 9999)),
         .month = @intCast(std.math.clamp(tm.mon + 1, 1, 12)),
         .day = @intCast(std.math.clamp(tm.mday, 1, 31)),
@@ -277,7 +277,14 @@ pub fn utcDate(seconds: i64) files.Date {
     };
 }
 
-/// The C library's `struct tm` on Linux (glibc and musl alike).
+fn localTime(seconds: i64, out: *Tm) bool {
+    if (builtin.os.tag == .windows) return _localtime64_s(out, &seconds) == 0;
+    const t: c_long = @intCast(seconds);
+    return localtime_r(&t, out) != null;
+}
+
+/// The C library's `struct tm` on Linux (glibc and musl alike) and macOS; Windows' has no last
+/// two.
 const Tm = extern struct {
     sec: c_int,
     min: c_int,
@@ -292,6 +299,7 @@ const Tm = extern struct {
     zone: ?[*:0]const u8,
 };
 
+extern "c" fn _localtime64_s(out: *Tm, t: *const i64) c_int;
 extern "c" fn localtime_r(t: *const c_long, out: *Tm) ?*Tm;
 
 test {

@@ -5,6 +5,7 @@
 //! and a helper that crashes, hangs or talks nonsense costs its request only.
 
 const std = @import("std");
+const linux = @import("bz_core").linux;
 const testing = std.testing;
 const raw = @import("bz_raw");
 const isolate = @import("bz_isolate");
@@ -324,10 +325,10 @@ test "a helper killed while idle is replaced, the next file is not blamed" {
 
     try expectDecodes(&pool, f.file, want.pixels);
     const pid = pool.slots[0].child.id.?;
-    _ = std.os.linux.kill(pid, .KILL);
+    _ = linux.kill(pid, .KILL);
     // Until it is a zombie its channel may still look alive.
-    var info: std.os.linux.siginfo_t = undefined;
-    _ = std.os.linux.waitid(.PID, pid, &info, std.os.linux.W.EXITED | std.os.linux.W.NOWAIT, null);
+    var info: linux.siginfo_t = undefined;
+    _ = linux.waitid(.PID, pid, &info, linux.W.EXITED | linux.W.NOWAIT, null);
     try expectDecodes(&pool, f.file, want.pixels);
     try testing.expect(pool.slots[0].child.id.? != pid);
 }

@@ -10,9 +10,10 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
-const linux = std.os.linux;
 const core = @import("bz_core");
-const protocol = @import("protocol.zig");
+const linux = core.linux;
+const protocol = @import("../protocol.zig");
+const Channel = @import("Channel.zig");
 
 pub const Error = error{
     /// Not a platform the sandbox knows.
@@ -38,8 +39,10 @@ pub const Layers = struct {
 /// Descriptor the helper serves on.
 pub const channel_fd: linux.fd_t = 0;
 
-/// The exit code of a helper that could not enter its sandbox (it does not serve unconfined).
-pub const exit_no_sandbox: u8 = 3;
+/// The channel the helper serves on.
+pub fn channel() Channel {
+    return .{ .fd = channel_fd };
+}
 
 /// Closes every descriptor but the channel and stderr, then enters `layers`. Call before
 /// any other thread exists: landlock binds only the calling thread.
