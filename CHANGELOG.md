@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-31
+
+The first public release: 0.16.0 with a new signing key.
+
+### Added
+- `SECURITY.md`: how to report a security problem in private.
+
+### Changed
+- **The key that signs the releases is new** (ID `737F32A4808B93E7`), in the program and in `install.sh`. A Bayerz built before this version cannot update by itself: install this one by hand.
+
 ## [0.16.0] - 2026-12-31
 
 Phase 15 closed: pictures other than RAWs (0.15.1-0.15.6). WebP export, JPEG, PNG, TIFF and WebP files in the Library and the viewer, a RAW and its JPEG as one

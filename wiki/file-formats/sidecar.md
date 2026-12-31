@@ -14,7 +14,7 @@ file.
 ```zig
 .{
     .schema = 17,
-    .written_by = "Bayerz 0.16.0",
+    .written_by = "Bayerz 0.16.1",
     .rating = 4,
     .tags = .{ "glacier", "Monte Rosa" },
     .current = "punchy",

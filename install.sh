@@ -27,7 +27,7 @@ set -eu
 
 REPO=https://github.com/pankaspe/bayerz
 # The release key: the same as src/dist/bayerz.pub.
-PUBKEY='RWTGjjZ1mA+NI7f4t+OuJ+kZLseuIZbZBow25qRCg5DwjOvfimRFu6ov'
+PUBKEY='RWTnk4uApDJ/cyMnsKAUPtes+l3DawyVhuXJX6G+QoQWeVdbPnmZnXHJ'
 
 # --- Output -----------------------------------------------------------------------------
 
