@@ -1,13 +1,12 @@
 # Workflow: from a branch to `main`
 
-Two people develop at once: the maintainer on Linux (the interface, the modules) and the macOS
-contributor (Metal). The rules below keep `main` always green and the conflicts small.
+The maintainer develops on Linux while others work on macOS. The rules below keep `main` always
+green and the conflicts small.
 
 ## Branches
 
-- `main` is protected by habit: **never push to it**. It moves only by merging a reviewed pull
-  request (or by the maintainer).
-- One branch per step of `plan.md`, named `osx/<step>-<short-name>`, e.g. `osx/m0-native-tests`,
+- Work on a fork. `main` moves only by merging a reviewed pull request (or by the maintainer).
+- One branch per task or step of `plan.md`, named `osx/<step>-<short-name>`, e.g. `osx/m0-native-tests`,
   `osx/m2-objc-runtime`.
 - Before opening a pull request, and whenever `main` moves under you: `git fetch` and
   `git rebase origin/main`. No merge commits on the branch.
@@ -15,9 +14,9 @@ contributor (Metal). The rules below keep `main` always green and the conflicts 
   every gate green. A pull request over ~1 500 changed lines (excluding generated bindings and
   tests) should be split.
 
-## Files you own and files you share
+## Files of the port and shared files
 
-| Yours (change freely) | Shared (keep the change minimal and say why in the PR) |
+| The port's (change freely) | Shared (keep the change minimal and say why in the PR) |
 |---|---|
 | `docs/osx/*` | `build.zig`, `build.zig.zon` |
 | new code for macOS and Metal (e.g. `src/gpu/metal/`, `src/platform/desktop/macos.zig`, `tools/spirv_msl.zig`) | `src/gpu/*` (Vulkan backend) |
@@ -43,11 +42,11 @@ pull request says why not: the golden tests pin them.
 
 Title like a commit subject. Body in this order:
 
-1. **What**: the step of `plan.md` and what changed.
+1. **What**: the issue or the step of `plan.md`, and what changed.
 2. **Why**: decisions taken and alternatives rejected (one line each).
 3. **Tests**: what is tested and how; the output summary of every gate (see `rules.md`),
    e.g. `zig build test: 812/820 passed, 8 skipped`. Say which tests are skipped and why.
-4. **Measurements**: for anything on the GPU path, numbers from the M1 (median of several runs,
+4. **Measurements**: for anything on the GPU path, numbers from your Mac, with its model (median of several runs,
    cold and warm where it matters) and the CPU backend's number for the same work.
 5. **Shared files touched**: list them, one line each on why.
 6. **Open points**: what is left, what you are unsure of, anything added to `buglog.md`.

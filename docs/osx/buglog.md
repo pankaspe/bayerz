@@ -12,7 +12,7 @@ Entry format:
 
 ```markdown
 ### Short title (seen <version or commit>)
-- **Seen**: date, machine (M1 8 GB, macOS version), what was run, what happened (exact
+- **Seen**: date, machine (for example M1 8 GB, and the macOS version), what was run, what happened (exact
   error text, short).
 - **Tried**: what was done to understand it.
 - **Suspect**: the likely cause, if any.

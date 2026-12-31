@@ -1,6 +1,6 @@
-# Benchmarks: macOS (Apple M1, 8 GB)
+# Benchmarks: macOS
 
-Measurements taken on the macOS contributor's machine. Measurements on the main Linux machine
+Measurements taken on Macs, each with its model. Measurements on the main Linux machine
 are in `docs/benchmarks.md`; the two are not compared number for number (different CPU, GPU,
 memory), only in ratios (GPU against CPU on the same machine).
 
@@ -15,13 +15,13 @@ memory), only in ratios (GPU against CPU on the same machine).
 - A number that moves without a code change: run the previous commit alongside from a
   `git worktree` before calling it a regression (see `rules.md`).
 
-## Machine
+## Machines
 
-| | |
-|---|---|
-| Model | Apple M1, 8 GB unified memory |
-| macOS | (fill in) |
-| Zig | 0.17.1 |
+One row for each Mac that has measurements below.
+
+| Model | Memory | macOS |
+|---|---|---|
+| (none yet) | | |
 
 ## Results
 

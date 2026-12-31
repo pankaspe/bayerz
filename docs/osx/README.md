@@ -1,8 +1,11 @@
 # Bayerz on macOS: start here
 
-This folder is everything a contributor working on macOS needs: what the project is, how it is
-built, how work reaches `main`, and the plan for the Metal backend. It is written for a person
-and for the AI assistant they work with (Claude Code); both should read it in the order below.
+This folder is for anyone who wants to help with Bayerz on macOS: what the project is, how it is
+built, how work reaches `main`, and the plan for the port. Start from
+[`CONTRIBUTING.md`](../../CONTRIBUTING.md): the small tasks, marked
+[help wanted](https://github.com/pankaspe/bayerz/labels/help%20wanted), need only their own issue and
+the rules here. Read the rest before a large piece of work. If you work with an AI assistant, have it
+read these pages too.
 
 ## What Bayerz is
 
@@ -23,9 +26,11 @@ pipeline runs on Apple GPUs, measured and checked against the CPU like every oth
 | Objective-C runtime and Metal bindings, written by hand | Release archives and signing for macOS |
 | The Metal backend: device, buffers, kernels, the developing chain | Changes to modules, edits, the CLI's behaviour |
 | Getting the kernels' code to Metal (see `gpu.md`) | Anything in `site/` |
-| Tests (Metal ≡ CPU), benchmarks on the M1, bug log | |
+| Tests (Metal ≡ CPU), benchmarks on your Mac, bug log | |
 
-The decoder's sandbox on macOS is an open question (`plan.md`, step M5): ask before starting it.
+Several people may be at work: before starting a step of the plan, say so in its issue, or open one.
+The decoder's sandbox on macOS is an open question (`plan.md`, step M5): its design is agreed in an
+issue before any code.
 
 ## Where it stands
 
@@ -84,11 +89,11 @@ SPIR-V backend), `docs/benchmarks.md` (measurements on the main Linux machine).
    own. For a real photo take one from <https://raw.pixls.us> (public domain) and keep it under
    `test/`; never commit it.
 
-## Telling your Claude Code about the project
+## If you use an AI assistant
 
 The project's own `CLAUDE.md` and notes are local to the maintainer's machine (git-ignored).
-Create **your own** `CLAUDE.md` at the repository root (it stays untracked, `.gitignore`
-already covers it) with this content:
+With Claude Code, create **your own** `CLAUDE.md` at the repository root (it stays untracked,
+`.gitignore` already covers it) with this content; other assistants have a file of their own for it:
 
 ```markdown
 # Bayerz — macOS / Metal contributor
@@ -96,7 +101,7 @@ already covers it) with this content:
 Read before any task: @docs/osx/README.md @docs/osx/workflow.md @docs/osx/rules.md
 Read before GPU work: @docs/osx/gpu.md
 Current plan and state: @docs/osx/plan.md
-Converse with me in Italian; source, comments, commits and docs in English.
+Source, comments, commits and docs in English.
 Never add Co-Authored-By or any AI attribution to commits or pull requests.
 ```
 
@@ -105,8 +110,9 @@ Keep personal, machine-specific notes there or in `.claude/notes/` (also ignored
 
 ## Who does what
 
-- **macOS contributor**: works on a branch, runs the gates and the benchmarks on the M1, keeps
-  `plan.md`, `buglog.md` and `benchmarks.md` in this folder current, opens pull requests.
+- **You**: work on a branch of your fork, run the gates on your Mac (and the benchmarks, when speed
+  is involved), keep `plan.md`, `buglog.md` and `benchmarks.md` in this folder current for what you
+  do, open pull requests.
 - **Maintainer** (owner of the repository): continues the main development on Linux, reviews
   every pull request (with Claude Code), merges, tags versions and makes releases. Only the
   maintainer signs releases; the release key never leaves their machine.

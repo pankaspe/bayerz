@@ -4,7 +4,7 @@ State: `[ ]` not started · `[~]` in progress · `[x]` merged (with the pull req
 Mark a step `[~]` in the first pull request of that step, `[x]` in its last. Each step ends
 with every gate green on the Mac and on Linux.
 
-## M0 — Native build and tests on the M1 `[ ]`
+## M0 — Native build and tests on a Mac `[ ]`
 
 - `zig build`, `zig build test`, `zig build test -Doptimize=safe`, `zig build golden` natively
   on `aarch64-macos`. Record every failure in `buglog.md` with its cause.
@@ -54,7 +54,7 @@ with every gate green on the Mac and on Linux.
   tolerances, or the difference is in `buglog.md`.
 - `bayerz render --backend gpu` works on the Mac from a decoded picture (see M5 for reading
   RAW files), with the CPU fallback on a Metal failure.
-- Benchmarks: the chain on Metal against the CPU on the M1, cold and warm; in `benchmarks.md`
+- Benchmarks: the chain on Metal against the CPU on the same Mac, cold and warm; in `benchmarks.md`
   and in the bench suite if the maintainer agrees.
 
 ## M5 — Reading RAW files on macOS `[ ]` (decide with the maintainer first)

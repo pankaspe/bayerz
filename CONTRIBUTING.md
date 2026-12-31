@@ -70,8 +70,8 @@ Before starting on something large, ask in an issue who is already working on it
 
 Before you open a pull request, `zig build fmt-check` and `zig build test` must pass, or the pull
 request must say what fails and why. `zig build check-ports` builds Bayerz for macOS and Windows from
-any system, so you can see that a change for one doesn't break the other. On macOS there are also a [workflow](docs/osx/workflow.md) and
-[more detailed rules](docs/osx/rules.md).
+any system, so you can see that a change for one doesn't break the other. For macOS there is also
+[a guide of its own](docs/osx/README.md), with the plan and more detailed rules.
 
 ## What happens next
 
