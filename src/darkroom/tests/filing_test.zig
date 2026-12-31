@@ -136,8 +136,8 @@ test "what the user is told once done" {
     );
     try testing.expectEqualStrings("1 photo not done (no trash can be used on that disk)", try filing.reportText(a, .english, .trash, .{ .failed = 1, .first_error = error.NoTrash }, ""));
     try testing.expectEqualStrings("WeirdError", filing.why(.english, error.WeirdError));
-    try testing.expectEqualStrings("Copia in Backup riuscita: 3 foto", try filing.reportText(a, .italian, .copy, .{ .done = 3 }, "Backup"));
-    try testing.expectEqualStrings("Non riuscito (il disco è pieno): 1 foto", try filing.reportText(a, .italian, .move, .{ .failed = 1, .first_error = error.NoSpaceLeft }, ""));
+    try testing.expectEqualStrings("Copia in Backup completata: 3 foto", try filing.reportText(a, .italian, .copy, .{ .done = 3 }, "Backup"));
+    try testing.expectEqualStrings("Operazione non riuscita (il disco è pieno): 1 foto", try filing.reportText(a, .italian, .move, .{ .failed = 1, .first_error = error.NoSpaceLeft }, ""));
 }
 
 test "a RAW's JPEG goes with it: moved, then to the trash, then deleted; one photo told" {

@@ -56,16 +56,16 @@ predefinito), seguiti dalla **Vividezza**.
 
 Ogni trascinamento è una voce della cronologia («Tinta»).
 
-## Gradua sulla foto
+## Regola sulla foto
 
-Con **Gradua sulla foto** lavori direttamente sull'immagine. Premi su un punto, e viene scelta la
+Con **Regola sulla foto** lavori direttamente sull'immagine. Premi su un punto, e viene scelta la
 zona con quella luminosità (l'anello passa sulla sua ruota). Poi, tenendo premuto:
 
 - trascina **in su o in giù** per cambiarne la saturazione;
 - trascina **a sinistra o a destra** per cambiarne la brillantezza.
 
 Mentre trascini, una riga sotto il pulsante mostra la zona ed entrambi i valori. Ogni trascinamento
-è una voce della cronologia («Gradua sulla foto»). Per smettere premi Esc o fai di nuovo clic sul
+è una voce della cronologia («Regola sulla foto»). Per smettere premi Esc o fai di nuovo clic sul
 pulsante.
 
 ## Stili
@@ -95,8 +95,8 @@ la luce, **brillantezza, vividezza e confini delle zone restano come sono**. La 
 misurata con tutte le altre modifiche, ma senza questo color grading. Il risultato è approssimativo,
 e puoi ritoccarlo con i cursori come qualsiasi altro valore.
 
-Dopo un abbinamento, una riga sotto lo stile indica da dove viene (**Misurato dalla fotocamera**, o
-**da un'altra foto**), con una **Quantità**. Al 100 % hai l'abbinamento completo; abbassala per
+Dopo un abbinamento, una riga sotto lo stile indica da dove viene (**Misurato sul JPEG della fotocamera**, o
+**su un'altra foto**), con una **Quantità**. Al 100 % hai l'abbinamento completo; abbassala per
 prenderne solo una parte (riduce insieme le intensità e le saturazioni di tutte le zone). È una sola
 voce della cronologia («Abbina: la fotocamera», «Abbina: un'altra foto»). Se poi scegli uno stile,
 sostituisce l'abbinamento.

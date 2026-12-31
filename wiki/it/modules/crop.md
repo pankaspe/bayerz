@@ -28,7 +28,7 @@ il resto attenuato:
 - usa la griglia per collocare il soggetto. Mostra i **terzi** (o la sezione **aurea**, che scegli
   nella striscia) e diventa più visibile mentre trascini.
 
-La striscia sopra la foto contiene **Forma**, **Gira** (la stessa forma nell'altro verso),
+La striscia sopra la foto contiene **Formato**, **Inverti** (la stessa forma nell'altro verso),
 **Angolo**, la griglia, **Tutta la foto** e **Fatto**. Puoi finire anche con **Invio** o **Esc**, e
 vedi la foto ritagliata. Ogni trascinamento è una voce della cronologia.
 
@@ -50,7 +50,7 @@ rifinirlo.
 | Controllo | Chiave | Intervallo | Predefinito | Cosa fa |
 | --- | --- | --- | --- | --- |
 | Angolo | `angle` | da −45° a 45° | 0° | Ruota la foto; i valori positivi la ruotano in senso orario |
-| Forma | `aspect` | `free`, `original`, `square`, `four_five`, `three_two`, `four_three`, `sixteen_nine` | `original` | Le proporzioni che il rettangolo mantiene |
+| Formato | `aspect` | `free`, `original`, `square`, `four_five`, `three_two`, `four_three`, `sixteen_nine` | `original` | Le proporzioni che il rettangolo mantiene |
 | X, Y (avanzati) | `x`, `y` | da 0 a 100 % | 50 % | Il centro del rettangolo, in orizzontale e in verticale |
 | Larghezza, Altezza (avanzati) | `width`, `height` | da 1 a 100 % | 100 % | I suoi lati, in percentuale di quelli della foto |
 

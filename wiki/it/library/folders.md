@@ -56,7 +56,7 @@ nelle foto: quando sono state scattate, con quale fotocamera e obiettivo, ISO, f
 tempo e le modalità speciali della fotocamera (High Res, Live ND, HDR, focus stacking, bracketing e
 raffiche). Se ne occupa in secondo piano lo stesso programma isolato che apre le foto, qualche
 decina di file alla volta. Intanto puoi continuare a lavorare, e la riga della cartella ti dice a
-che punto è («Leggo 120 di 500»).
+che punto è («Lettura in corso: 120 di 500»).
 
 Legge anche il [file delle modifiche](../file-formats/sidecar.md) di ogni foto, per conoscerne la
 valutazione e sapere se è stata modificata: così i [filtri](filters.md) possono usare queste

@@ -8,8 +8,8 @@ selezionata; se le foto selezionate sono più di una, il menu vale per tutte:
 | Voce | Cosa fa |
 |---|---|
 | **Apri** | Apre in schede la foto, o tutte quelle selezionate. |
-| **Mostra nel gestore file** | Apre la sua cartella nel tuo gestore file, con la foto selezionata. |
-| **Copia percorso** | Copia negli appunti il percorso completo della foto (una riga per foto). |
+| **Mostra nel gestore dei file** | Apre la sua cartella nel tuo gestore dei file, con la foto selezionata. |
+| **Copia il percorso** | Copia negli appunti il percorso completo della foto (una riga per foto). |
 | **Esporta…** (`Ctrl+E`) | Esporta la selezione in secondo piano: vedi [Esportare dalla Libreria](../darkroom/export.md#exporting-from-the-library). |
 | **Rinomina…** (`F2`) | Dà un nuovo nome alla foto. |
 | **Copia in una cartella…** | Copia la selezione in una cartella a tua scelta. |
@@ -17,7 +17,7 @@ selezionata; se le foto selezionate sono più di una, il menu vale per tutte:
 | **Sposta nel Cestino** (`Canc`) | Mette la selezione nel Cestino. |
 | **Elimina definitivamente…** (`Maiusc+Canc`) | Elimina la selezione per sempre, dopo averti chiesto conferma. |
 
-Il menu di una cartella ha **Apri cartella**, **Mostra nel gestore file**, **Copia percorso**,
+Il menu di una cartella ha **Apri cartella**, **Mostra nel gestore dei file**, **Copia il percorso**,
 **Rinomina…** e **Sposta nel Cestino** (vedi [Cartelle](folders.md#folders)). Con un clic destro in
 un punto vuoto trovi **Nuova cartella…**.
 
@@ -33,7 +33,7 @@ Se nella cartella c'è già un file con quel nome, Bayerz lo rifiuta e non cambi
 
 **Copiare e spostare.** La cartella si sceglie nella finestra del tuo desktop. Le foto vengono poi
 copiate in secondo piano, una dopo l'altra, mentre tu continui a lavorare. La barra sotto la griglia
-mostra a che punto è («Copio 3 di 12»), e **Ferma** interrompe tutto dopo la foto in corso. Alla
+mostra a che punto è («Copia in corso: 3 di 12»), e **Interrompi** interrompe tutto dopo la foto in corso. Alla
 fine una riga ti dice quante foto sono state copiate, quante c'erano già e quante non è stato
 possibile copiare, e perché.
 

@@ -18,7 +18,7 @@ Bayerz ne ha già quattro:
 | --- | --- |
 | Web 2048 | JPEG 90, sRGB, lato lungo di 2048 pixel, nitidezza per lo schermo, nome `{name}_web` |
 | Instagram 4:5 | JPEG 90, sRGB, entro 1080 × 1350 pixel (una foto orizzontale resta orizzontale), nitidezza per lo schermo, nome `{name}_ig` |
-| Dimensione piena | JPEG 95, tutta la foto nel profilo colore scelto nelle Impostazioni, senza nitidezza |
+| Dimensioni originali | JPEG 95, tutta la foto nel profilo colore scelto nelle Impostazioni, senza nitidezza |
 | TIFF per la stampa | TIFF a 16 bit, tutta la foto nel profilo scelto nelle Impostazioni, nitidezza per la stampa, nome `{name}_print` |
 
 Puoi partire da uno di questi, cambiare quello che vuoi e salvare il risultato come preset tuo: **+
@@ -32,8 +32,8 @@ riapre come l'hai lasciata.
 - **Lato lungo**: la misura del lato più lungo, in pixel.
 - **Larghezza × altezza**: con la catena attiva scrivi un lato e l'altro segue le proporzioni della
   foto. Con la catena spenta la foto viene adattata entro entrambi i lati, sempre senza deformarsi.
-- **Dimensione piena**: la foto come l'hai sviluppata e ritagliata.
-- **Percento**: una percentuale di ogni lato.
+- **Dimensioni originali**: la foto come l'hai sviluppata e ritagliata.
+- **Percentuale**: una percentuale di ogni lato.
 
 Le foto non vengono mai ingrandite. Per rimpicciolirne una, Bayerz fa la media dei pixel originali
 coperti da ognuno di quelli nuovi. Poi **Nitidezza per** rende nitido il risultato alla dimensione
@@ -67,7 +67,7 @@ Ci sono tre interruttori:
 - **Dati di scatto**: fotocamera, obiettivo, proprietario, data ed esposizione.
 - **Posizione**: dove è stata scattata la foto. È spento finché non lo accendi tu, perché una foto
   condivisa con la sua posizione rivela dov'eri.
-- **Firmata**: il nome e la versione di Bayerz, come software utilizzato.
+- **Indica "Bayerz" come software**: il nome e la versione di Bayerz, come software utilizzato.
 
 Se li spegni tutti e tre, il file non contiene nessun metadato.
 
@@ -113,14 +113,14 @@ sotto:
 
 Fai clic lì, o premi `Ctrl+Maiusc+E`, per aprire il pannello delle esportazioni. Mostra la foto in
 corso, quante ne restano e l'ultima cartella usata, con **Metti in pausa** (o **Riprendi**),
-**Annulla le restanti** e **Apri la cartella** (che mostra nel tuo gestore file l'ultimo file
+**Annulla le altre** e **Apri la cartella** (che mostra nel tuo gestore dei file l'ultimo file
 scritto). Le foto non riuscite sono elencate con il motivo (il file non si può leggere, non c'è più,
-il disco è pieno…), e quando le esportazioni sono finite **Pulisci** le toglie dall'elenco. Alla
+il disco è pieno…), e quando le esportazioni sono finite **Svuota** le toglie dall'elenco. Alla
 fine la barra in basso ti dice quante foto sono state scritte e dove, e dopo qualche secondo
 l'indicazione nella barra del titolo sparisce.
 
 > [!NOTE]
-> Se esci mentre ci sono foto in attesa, Bayerz ti chiede cosa fare. **Aspetta e poi esci** lo
+> Se esci mentre ci sono foto in attesa, Bayerz ti chiede cosa fare. **Attendi e poi esci** lo
 > chiude dopo che è stata scritta l'ultima. **Esci ora** finisce la foto in corso e tiene le altre
 > per il prossimo avvio (sono elencate in `export-queue.txt`, nella cartella dei dati di Bayerz).
 > **Resta** torna indietro. Se esci una seconda volta, Bayerz si chiude subito. Se hai due finestre

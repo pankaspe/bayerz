@@ -6,7 +6,10 @@ changed here is changed in the whole table, never in one string alone.
 ## Rules
 
 - **Tone**: the informal "tu", imperatives short as the English ones ("Apri", "Scegli una
-  cartella"); descriptions in the third person ("Schiarisce o scurisce la luce, in stop").
+  cartella"); descriptions in the third person ("Schiarisce o scurisce la foto, in stop").
+  Hints and messages are written from what they mean, as an Italian would say them, never
+  word by word from the English: "La maschera non seleziona nulla, quindi la riduzione del
+  rumore non ha effetto".
 - **Numbers**: decimal comma ("+0,37 EV", "2,5 MP"); no thousands separator; a space
   before units as in English ("18 %", "5600 K", "24 px").
 - **Capitals**: only the first word of a label ("Bilanciamento del bianco"); small-caps
@@ -38,7 +41,7 @@ changed here is changed in the whole table, never in one string alone.
 | trash | Cestino | |
 | delete permanently | elimina definitivamente | |
 | rename | rinomina | |
-| file manager | gestore file | |
+| file manager | gestore dei file | |
 | outing (timeline) | uscita | |
 | rating, rate | valutazione, valuta | |
 | star(s) | stella, stelle | |
@@ -66,7 +69,7 @@ changed here is changed in the whole table, never in one string alone.
 | group / ungroup | raggruppa / separa | |
 | mask | maschera | |
 | named mask | maschera con nome | |
-| detach (mask) | rendi propria | the layer gets its own copy |
+| detach (mask) | scollega | the layer gets its own copy |
 | range (mask) | intervallo | |
 | shape | forma | |
 | gradient / ellipse / path | gradiente / ellisse / tracciato | |
@@ -107,7 +110,13 @@ changed here is changed in the whole table, never in one string alone.
 | retouch | ritocco | |
 | heal / clone | correggi / clona | |
 | spot (retouch) | punto | |
+| patch (retouch) | area copiata | never "toppa" |
 | crop / straighten | ritaglio / raddrizza | |
+| adjust / grade on the photo | regola sulla foto | the same words in every module |
+| put away (a tool, a shape) | chiudi | |
+| keep (under a name) / keep (unchanged) | salva / mantieni | never "tieni" |
+| cannot be opened, read… | impossibile aprire, leggere… | |
+| not read yet (a format) | non ancora supportato | |
 | look | stile | ready-made settings of a module |
 | preset (Low, Medium, High) | Basso, Medio, Alto | |
 | amount / strength | quantità / intensità | |

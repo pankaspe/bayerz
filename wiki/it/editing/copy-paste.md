@@ -5,7 +5,7 @@ Metti tutte le modifiche di una foto su un'altra, in un solo passo che puoi annu
 Nella camera oscura:
 
 1. Sulla foto di cui ti piacciono le modifiche, premi `Ctrl+Maiusc+C` (o **Copia le modifiche**
-   nella scheda Cronologia). Nella scheda compare «Copiate: le modifiche di NOME».
+   nella scheda Cronologia). Nella scheda compare «Modifiche di NOME copiate».
 2. Su un'altra foto, premi `Ctrl+Maiusc+V` (o **Incolla le modifiche**).
 
 La seconda foto prende tutte le modifiche, con ogni modulo, ogni istanza e la sua maschera. Nella

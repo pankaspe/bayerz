@@ -55,7 +55,7 @@ nero resta a −20. Se la luce più chiara della foto è sotto il grigio medio, 
 conviene schiarire la foto con l'esposizione.
 
 Il calcolo avviene sulla scheda grafica insieme alle viste della foto e richiede circa 0,2 s per 20
-megapixel; intanto sotto il pulsante leggi «Leggo la foto…». Se stai guardando una maschera, legge
+megapixel; intanto sotto il pulsante leggi «Lettura della foto…». Se stai guardando una maschera, legge
 comunque la foto modificata e non l'immagine gialla.
 
 ## Curva
@@ -82,7 +82,7 @@ verso il bianco.
 | --- | --- | --- | --- |
 | Saturazione (`saturation`) | da −100 a +100 % | 0 | L'intensità dei colori rispetto a quella di AgX. −100 è bianco e nero, +100 il doppio. |
 | Luminosità (`brightness`) | da −100 a +100 | 0 | Rende l'immagine finita più chiara o più scura, senza spostare il nero e il bianco. |
-| Conserva la tonalità (`preserve_hue`) | da 0 a 100 % | 0 | Quanto conservare della tonalità originale dove la curva la sposterebbe, come nei cieli chiari che virano al ciano o nel fuoco che vira al giallo. |
+| Mantieni la tonalità (`preserve_hue`) | da 0 a 100 % | 0 | Quanto conservare della tonalità originale dove la curva la sposterebbe, come nei cieli chiari che virano al ciano o nel fuoco che vira al giallo. |
 
 Il pannello di AgX mostra anche il metodo con cui [Alte luci](highlights.md) ricostruisce la luce
 bruciata. Con un clic apri quel modulo.

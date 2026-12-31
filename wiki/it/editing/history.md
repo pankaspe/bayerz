@@ -32,7 +32,7 @@ Un'istantanea fissa un punto della cronologia, con un nome se vuoi. Se annulli e
 strada, quel punto sparisce dalla cronologia, ma l'istantanea conserva le modifiche com'erano. Ogni
 variante può contenerne fino a 16.
 
-Nella camera oscura fai clic destro su una modifica e scegli **Fissa come istantanea**. Le
+Nella camera oscura fai clic destro su una modifica e scegli **Salva come istantanea**. Le
 istantanee sono elencate nella scheda Cronologia, dove con un clic destro puoi rinominarle,
 toglierle, confrontarle con la foto o usarle per iniziare una nuova variante.
 

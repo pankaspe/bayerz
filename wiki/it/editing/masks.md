@@ -33,7 +33,7 @@ appartiene la maschera («Maschera di Esposizione · Cielo»), con ↺ per torna
 è nato il livello e × (o **Esc**) per chiudere il pannello.
 
 Nella barra laterale, il livello aperto mostra i suoi cursori e una riga sulla maschera, **Maschera
-· Cielo · 2 livelli** (o *propria di questo livello*, *tutta la foto*). Fai clic su quella riga, o
+· Cielo · 2 livelli** (o *solo di questo livello*, *tutta la foto*). Fai clic su quella riga, o
 sulla miniatura della maschera nella riga del livello, per aprire e chiudere il pannello. Se tieni
 aperto un modulo alla volta, il pannello segue il livello che apri, e si chiude se quel livello non
 ha una maschera.
@@ -118,10 +118,10 @@ la sua × la elimini.
 
 Quando un livello usa una maschera con nome così com'è (scelta sotto **Parti da**, senza intervalli
 o rifiniture propri), il pannello modifica **la maschera con nome stessa**. Il titolo è il nome
-della maschera, e una riga ti ricorda quanti livelli la usano («Usata da 2 livelli: un cambiamento
-qui li cambia tutti»). Solo l'**Opacità** appartiene al livello. **Rendi propria** dà al livello una
+della maschera, e una riga ti ricorda quanti livelli la usano («Usata da 2 livelli: se la modifichi,
+cambia in tutti»). Solo l'**Opacità** appartiene al livello. **Scollega** dà al livello una
 sua copia (`sky_2`): la foto resta identica, e da quel momento le modifiche riguardano solo questo
-livello. Puoi lasciare la maschera con nome anche scegliendo *i suoi intervalli* o un'altra maschera
+livello. Puoi lasciare la maschera con nome anche scegliendo *intervalli propri* o un'altra maschera
 sotto **Parti da**.
 
 ## La scheda Maschere
@@ -136,7 +136,7 @@ maschere della foto:
   per eliminarla. Una maschera che nessun livello usa viene eliminata subito. Se è in uso, Bayerz
   prima chiede, poi dà a ogni livello una copia propria con un nuovo nome, così la foto non cambia.
   Ognuna di queste azioni è una voce della cronologia.
-- **IN UN LIVELLO**, in grigio, i livelli che hanno una maschera propria. Fai clic su uno per
+- **IN UN SOLO LIVELLO**, in grigio, i livelli che hanno una maschera propria. Fai clic su uno per
   aprirlo con il suo pannello.
 
 ```console

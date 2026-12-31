@@ -33,7 +33,7 @@ Qui trovi quello che il file dice della foto, diviso in quattro gruppi:
 
 - **Fotocamera**: la fotocamera e il suo numero di serie, l'obiettivo e il suo numero di serie, il
   firmware.
-- **Scatto**: quando è stata scattata (con il fuso orario impostato nella fotocamera), il **Modo**
+- **Scatto**: quando è stata scattata (con il fuso orario impostato nella fotocamera), la **Modalità**
   della fotocamera (High Res, Live ND, HDR…), con lo stesso segno viola della scheda, la **Serie** a
   cui appartiene (un bracketing o una raffica, e quale scatto è), i **Megapixel**, tempo, diaframma,
   ISO, compensazione dell'esposizione, focale (con l'equivalente nel 35 mm, se il file lo indica),
@@ -145,7 +145,7 @@ la foto senza. Vedi [Ritocco](../modules/retouch.md).
 ### Ritaglio
 
 La riga **Ritaglio**, tra Bilanciamento del bianco e Obiettivo, mostra in pixel le dimensioni che
-stai tenendo. Contiene il menu **Forma**, **Gira**, il cursore **Angolo** e due pulsanti che avviano
+stai tenendo. Contiene il menu **Formato**, **Inverti**, il cursore **Angolo** e due pulsanti che avviano
 gli strumenti sulla foto, **Ritaglia sulla foto** (C) e **Raddrizza** (R). Da chiusa indica la forma
 e l'angolo. Il suo occhio fa tornare la foto intera senza dimenticare il ritaglio. Vedi
 [Ritaglio](../modules/crop.md).
@@ -183,7 +183,7 @@ evitare il movimento, scegli **Animazioni: Ridotte** nelle [Impostazioni](settin
 
 Con **Maiusc+clic** su una seconda riga le tieni aperte entrambe, per esempio per confrontare due
 esposizioni. Un clic normale su un'altra riga torna ad aprirne una sola. Se preferisci aprire e
-chiudere ogni riga per conto suo, scegli **Moduli aperti: quanti vuoi** nelle
+chiudere ogni riga per conto suo, scegli **Moduli aperti: più di uno** nelle
 [Impostazioni](settings.md).
 
 I parametri meno usati sono raccolti sotto **Avanzate**, in un cassetto un po' più scuro all'interno
@@ -195,7 +195,7 @@ Stile), ogni gruppo ha il suo titolo e le sue Avanzate. Cosa fa ogni modulo è s
 
 Sotto la gamma, **Gamma automatica** imposta il bianco e il nero in base alla luce della foto (vedi
 [AgX](../modules/agx.md)); ognuno dei due è una modifica nella cronologia. La riga **Ricostruzione
-delle alte luci: METODO →** (o **spento**) apre Sensore.
+delle alte luci: METODO →** (o **spenta**) apre Sensore.
 
 ## Cambiare un valore
 

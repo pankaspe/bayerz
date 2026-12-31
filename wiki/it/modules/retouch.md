@@ -8,13 +8,13 @@ nel cielo, usando l'immagine lì vicino.
 ## Cosa fa
 
 Si lavora con dei **punti**. Ognuno ha una forma (un cerchio, o un contorno disegnato intorno a
-qualcosa di più lungo) e una **sorgente**, cioè una parte della foto lì vicino con la stessa forma.
-Ci sono due modi per coprire il punto con la sua sorgente:
+qualcosa di più lungo) e un'**area copiata**, cioè una parte della foto lì vicino con la stessa forma.
+Ci sono due modi per coprire il punto con l'area copiata:
 
-- **Correggi** (quello predefinito) prende la texture della sorgente, con la sua grana e i suoi
+- **Correggi** (quello predefinito) prende la texture dell'area copiata, con la sua grana e i suoi
   dettagli fini, e le dà la luce e il colore che ci sono intorno al punto. I bordi non si vedono,
-  nemmeno se la sorgente è un po' più chiara o più scura.
-- **Clona** copia la sorgente così com'è. Usalo dove lo sfondo è ricco di dettagli, perché lì
+  nemmeno se l'area copiata è un po' più chiara o più scura.
+- **Clona** riproduce l'area copiata così com'è. Usalo dove lo sfondo è ricco di dettagli, perché lì
   Correggi trascinerebbe nel punto i colori circostanti.
 
 I punti si trovano sull'immagine così come l'ha ripresa la fotocamera, prima della correzione
@@ -26,15 +26,15 @@ l'occhio della riga mostra la foto senza.
 ## Sulla foto
 
 Premi **Q**, scegli **Ritocca sulla foto** nella riga o fai clic sull'icona del ritocco nella barra
-sotto la foto. Ogni punto ha un contorno continuo e la sua sorgente uno tratteggiato, uniti da una
+sotto la foto. Ogni punto ha un contorno continuo e la sua area copiata uno tratteggiato, uniti da una
 linea:
 
-- **fai clic** su qualcosa di piccolo per metterci un cerchio. Bayerz cerca nei dintorni la sorgente
-  più adatta, quella con intorno la foto più simile (nel frattempo la riga dice «Cerco una toppa…»);
+- **fai clic** su qualcosa di piccolo per metterci un cerchio. Bayerz cerca nei dintorni l'area
+  più adatta, quella con intorno la foto più simile (nel frattempo la riga dice «Ricerca di un'area da copiare…»);
 - **trascina intorno** a qualcosa di più lungo, come la scia di un aereo o un cavo, e la linea
   diventa una forma chiusa;
-- **trascina un punto** per spostarlo lasciando ferma la sorgente, o **trascina la sorgente
-  tratteggiata** per sceglierne un'altra;
+- **trascina un punto** per spostarlo lasciando ferma l'area copiata, o **trascina l'area
+  copiata**, quella tratteggiata, per sceglierne un'altra;
 - gira la **rotella** sopra un punto per ingrandirlo o rimpicciolirlo (il prossimo cerchio avrà la
   stessa dimensione);
 - premi **Canc** per eliminare il punto scelto.
@@ -51,16 +51,16 @@ quello scelto.
 
 - C'è della polvere del sensore in un cielo: ingrandisci al 100 % e fai clic su ogni granello.
 - C'è la scia di un aereo o un cavo elettrico: trascina una volta intorno, tenendoti un po' largo.
-- Il punto è su uno sfondo ricco di dettagli (foglie, sassi): usa **Clona**, poi trascina la
-  sorgente su una parte che continua il disegno.
+- Il punto è su uno sfondo ricco di dettagli (foglie, sassi): usa **Clona**, poi trascina l'area
+  copiata su una parte che continua il disegno.
 
 ## Controlli
 
 | Controllo | Nel testo | Intervallo | Predefinito | Cosa fa |
 | --- | --- | --- | --- | --- |
-| Riempimento | `heal`, `clone` | | `heal` | In che modo la sorgente copre il punto |
-| Sfumatura | `soft S` | da 0 a 10 % del lato lungo | 0,2 % | Fin dove la toppa sfuma oltre il contorno |
-| Opacità | `opacity O` | da 0 a 1 | 1 | Quanto si vede della toppa |
+| Riempimento | `heal`, `clone` | | `heal` | In che modo l'area copiata copre il punto |
+| Sfumatura | `soft S` | da 0 a 10 % del lato lungo | 0,2 % | Fin dove l'area copiata sfuma oltre il contorno |
+| Opacità | `opacity O` | da 0 a 1 | 1 | Quanto si vede dell'area copiata |
 
 Dalla riga di comando aggiungi e togli i punti con `bayerz edit FILE retouch add SPOT` e `retouch
 remove N` (vedi [edit](../command-line/edit.md)), e `bayerz get` li elenca.
@@ -68,13 +68,13 @@ remove N` (vedi [edit](../command-line/edit.md)), e `bayerz get` li elenca.
 ## Come funziona
 
 Il ritocco avviene subito dopo la demosaicizzazione, sulla luce lineare e con il bianco già
-bilanciato. **Clona** copia la sorgente pixel per pixel. **Correggi** considera un anello di punti
-appena fuori dal contorno e misura quanto i dintorni del punto sono diversi da quelli della sorgente
+bilanciato. **Clona** riproduce l'area copiata pixel per pixel. **Correggi** considera un anello di punti
+appena fuori dal contorno e misura quanto i dintorni del punto sono diversi da quelli dell'area copiata
 (in stop, per ogni colore). Poi distribuisce gradualmente questa differenza all'interno del punto e
-la somma alla sorgente. Tecnicamente è una membrana che passa per l'anello, con le coordinate del
+la somma all'area copiata. Tecnicamente è una membrana che passa per l'anello, con le coordinate del
 valor medio: ogni pixel si calcola indipendentemente dagli altri, con lo stesso risultato sulla
 scheda grafica e sul processore.
 
-I punti vengono applicati in ordine, ognuno sul risultato dei precedenti. Se non scegli una
-sorgente, Bayerz prova diversi posti intorno al punto e prende quello con l'anello più simile. Sulla
+I punti vengono applicati in ordine, ognuno sul risultato dei precedenti. Se non scegli
+un'area da copiare, Bayerz prova diversi posti intorno al punto e prende quello con l'anello più simile. Sulla
 scheda grafica un punto richiede molto meno di un millisecondo a 20 MP.

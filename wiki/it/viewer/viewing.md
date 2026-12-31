@@ -33,6 +33,6 @@ Se preferisci che il visualizzatore compaia e scompaia senza movimento, imposta 
 
 La foto successiva compare subito perché Bayerz prepara quelle vicine mentre guardi la foto
 corrente. Se vai più in fretta, vedi la miniatura ingrandita finché l'immagine nitida non è pronta
-(«La rendo nitida…» nella barra). Sul computer di riferimento ci vuole circa un quinto di secondo
+(«Caricamento dei dettagli…» nella barra). Sul computer di riferimento ci vuole circa un quinto di secondo
 per una foto da 20 megapixel della OM-1. Queste immagini restano in memoria e non vengono mai
 scritte su disco.

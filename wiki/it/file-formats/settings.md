@@ -47,7 +47,7 @@ Le opzioni che dai a `bayerz darkroom` dalla riga di comando non vengono mai sal
 | `frame` | La cornice di valutazione, da 1 a 20 % del lato corto | 10 |
 | `sidebar_width` | da 240 a 560 pixel | 320 |
 | `scope` | In cima alla barra laterale: `.histogram`, `.waveform`, `.parade`, `.vectorscope` | `.histogram` |
-| `modules_open` | I moduli della barra laterale si aprono uno alla volta (`.one`) o quanti vuoi (`.many`) | `.one` |
+| `modules_open` | I moduli della barra laterale si aprono uno alla volta (`.one`) o più di uno (`.many`) | `.one` |
 | `export_profile` | `.srgb`, `.display_p3`, `.adobe_rgb`, `.prophoto`, `.rec2020`, `.cmyk` | `.srgb` |
 | `thumbnails` | Quelle della Libreria: `.bayerz` (le sue) o `.camera` (le anteprime della fotocamera) | `.bayerz` |
 | `thumbnail_size` | La larghezza delle miniature della Libreria, da 96 a 320 pixel | 172 |

@@ -51,7 +51,7 @@ A sinistra trovi le disposizioni, i nomi, il numero di foto e cartelle e quante 
 Al centro ci sono i dati di scatto della foto sotto il puntatore (o di quella scelta), presi
 dall'indice: `_7230018.ORF · OM-1 · M.12-100mm F4.0 · 35 mm · f/8 · 1/800 s · ISO 200`. A destra
 vedi la copia o lo spostamento in corso, a che punto sono le miniature (una barra, con il
-suggerimento «Preparo le anteprime, 120 di 500») e la **dimensione delle miniature**.
+suggerimento «Creazione delle miniature: 120 di 500») e la **dimensione delle miniature**.
 
 Quando scorri le foto per data, l'**intestazione** dell'uscita corrente resta in cima finché non
 arriva la successiva.
@@ -65,7 +65,7 @@ troverai nella camera oscura. Avviene tutto in secondo piano, a partire dalle fo
 2. Altrimenti, entro un secondo o due, vedi l'**anteprima della fotocamera** (il JPEG contenuto nel
    RAW), con una piccola **fotocamera** nell'angolo.
 3. Poi Bayerz sviluppa la foto e sostituisce l'anteprima. La barra a destra, sotto la griglia,
-   mostra a che punto è (il suggerimento dice «Preparo le anteprime, 120 di 500»). Sul computer di
+   mostra a che punto è (il suggerimento dice «Creazione delle miniature: 120 di 500»). Sul computer di
    riferimento una foto da 20 megapixel della OM-1 richiede circa un nono di secondo, cioè 500 foto
    in un minuto.
 
@@ -104,7 +104,7 @@ miniature di Bayerz.
 
 ## La dimensione delle miniature
 
-Il cursore **Dimensione miniature**, a destra nella barra, regola quanto sono grandi le miniature e
+Il cursore **Dimensione delle miniature**, a destra nella barra, regola quanto sono grandi le miniature e
 quindi quante ne stanno in una riga. Nella griglia vanno da 96 a 320 pixel di larghezza; nelle altre
 due disposizioni il cursore regola l'altezza delle righe o la larghezza delle colonne. Puoi usare
 anche `Ctrl+=` e `Ctrl+-`, `Ctrl` con la rotella del mouse o un pizzico sul touchpad: la foto sotto
@@ -112,7 +112,7 @@ il puntatore resta al suo posto. Bayerz ricorda la dimensione scelta.
 
 ## Selezionare le foto
 
-Si seleziona come in un gestore file:
+Si seleziona come in un gestore dei file:
 
 - Con un **clic** selezioni una foto o una cartella, con **Ctrl+clic** ne aggiungi una o la togli,
   con **Maiusc+clic** selezioni tutto dall'ultima cliccata a questa (con **Ctrl+Maiusc+clic**

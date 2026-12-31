@@ -6,7 +6,7 @@ si muove.
 La Libreria è la prima scheda, ed è lì che ritrovi le tue foto. Lavora su un **indice** delle tue
 cartelle, quindi non copia e non importa nulla: i file restano dove sono e Bayerz non li sposta né
 li rinomina di sua iniziativa. Se invece vuoi rinominare, copiare, spostare o eliminare tu delle
-foto, puoi farlo da qui, come in un gestore file ([Lavorare con i file](files.md)).
+foto, puoi farlo da qui, come in un gestore dei file ([Lavorare con i file](files.md)).
 
 ![La Libreria: in alto la barra dei filtri con stelle, modalità della fotocamera, fotocamera, obiettivo, giorno, ISO e un piccolo grafico delle focali; sotto, otto foto di montagna in colonne su un grigio medio, alcune con le stelle, una con il contorno arancione; a destra le cartelle, e in basso il grafico, le stelle e i dati di scatto della foto scelta.](../../images/screens/library.webp "La Libreria con i filtri aperti.")
 
@@ -34,7 +34,7 @@ l'esposizione e le gallerie di cui la foto fa parte. Per nascondere la barra o f
 pulsante a destra della riga sopra la griglia, oppure `Ctrl+B`.
 
 I RAW in un formato che Bayerz non sa ancora leggere (3FR, X3F…) compaiono nella griglia come una
-scheda grigia, con il tipo di file e la scritta **non ancora letto**. Aprine uno per vedere [cosa
+scheda grigia, con il tipo di file e la scritta **non ancora supportato**. Aprine uno per vedere [cosa
 manca](../darkroom/opening-photos.md#a-camera-not-supported-yet) e segnalarlo. Puoi rinominarli,
 copiarli, spostarli e metterli nel Cestino come gli altri file, ma non valutarli, segnarli,
 esportarli o confrontarli, e la striscia delle foto li salta. La barra sotto la griglia dice quanti

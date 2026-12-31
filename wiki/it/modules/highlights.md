@@ -31,7 +31,7 @@ capelli in controluce perdono i bordi rosa.
 | --- | --- | --- | --- |
 | Metodo (`method`) | Ricostruisci, Taglia | Ricostruisci | **Ricostruisci**: ogni punto bruciato viene ricostruito a partire dai colori che non si sono bruciati. **Taglia**: un bianco neutro e uniforme, senza dettaglio. |
 
-Il metodo compare anche nel pannello di AgX (**Ricostruzione delle alte luci**, o **spento**), con
+Il metodo compare anche nel pannello di AgX (**Ricostruzione delle alte luci**, o **spenta**), con
 un collegamento che porta qui. Dalla riga di comando: `bayerz edit photo.ORF off highlights`.
 
 ## Come funziona

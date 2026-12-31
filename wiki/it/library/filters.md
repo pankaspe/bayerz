@@ -16,15 +16,15 @@ si leggono lo stesso: il testo ha un contrasto di almeno 4,5:1 in tutti i temi, 
 | Gruppo | Scelte |
 |---|---|
 | **Tipo** | **RAW**, **JPG**, **Altri** (PNG, TIFF, WebP) o **Tutti**. La riga compare solo quando le foto non sono tutte dello stesso tipo. Un RAW con il suo JPEG conta per entrambi. |
-| **Stelle** | **Tutte**, poi cinque stelle: con un clic sulla terza vedi solo le foto con tre stelle (con un altro clic, di nuovo tutte). **e più**, lì accanto, include anche quelle con più stelle. Il numerino dopo le stelle conta le foto della stella sotto il puntatore, o di quella scelta. Seguono **Non scartate** e **Scartate**, **Modificate** e **Non modificate**. |
-| **Modo** | Le modalità della fotocamera: **Singola** (nessuna), **High Res**, **Live ND**, **HDR**, **Focus stacking**, **Bracketing**, **Raffica** (e **Altro** quando serve: live composite, live time, esposizione multipla). Se ne scegli più di una, vedi le foto che ne hanno almeno una. |
+| **Stelle** | **Tutte**, poi cinque stelle: con un clic sulla terza vedi solo le foto con tre stelle (con un altro clic, di nuovo tutte). **o più**, lì accanto, include anche quelle con più stelle. Il numerino dopo le stelle conta le foto della stella sotto il puntatore, o di quella scelta. Seguono **Non scartate** e **Scartate**, **Modificate** e **Non modificate**. |
+| **Modalità** | Le modalità della fotocamera: **Singola** (nessuna), **High Res**, **Live ND**, **HDR**, **Focus stacking**, **Bracketing**, **Raffica** (e **Altre** quando serve: live composite, live time, esposizione multipla). Se ne scegli più di una, vedi le foto che ne hanno almeno una. |
 | **Fotocamera**, **Obiettivo** | Prima quelli più usati, con il modello della fotocamera (il nome completo è nel suggerimento); gli altri sono in un elenco dietro **+N**. |
 | **Giorno** | Prima i giorni più recenti; gli altri sono dietro **+N**. |
 | **ISO** | Tutte le sensibilità usate, dalla più bassa; se ne scegli più di una, vedi le foto di ciascuna. Le dieci più comuni sono in vista, le altre dietro **+N**. Un intervallo scritto a mano, o preso da un vecchio filtro salvato, compare come una scelta in più: con un clic lo togli. |
 | **Focale** | Un istogramma con una barra per ogni lunghezza focale (se sono più di 16, alcune barre ne raccolgono più di una), alta in base alle foto che mostrerebbe. Le due maniglie sotto si agganciano ai bordi delle barre: trascina la più vicina, oppure usa `←` `→` per quella bassa e aggiungi `Maiusc` per quella alta. Con un doppio clic le riprendi tutte. Con un clic su una barra scegli solo quella, con un altro clic di nuovo tutte. Accanto trovi le focali scelte e quante foto mostrano. |
 | **Tag** | I [tag](ratings.md#tags) delle foto, dal più usato; gli altri sono dietro **+N**. Se ne scegli più di uno, vedi le foto che ne hanno almeno uno. **Senza tag** mostra quelle che non ne hanno. La riga compare solo quando almeno una foto ha un tag. |
 
-I gruppi si combinano: tre stelle con **e più** insieme a **Live ND** mostra le foto Live ND con
+I gruppi si combinano: tre stelle con **o più** insieme a **Live ND** mostra le foto Live ND con
 almeno tre stelle. Appena scegli un ISO o una focale, le foto di cui quel valore non è noto restano
 fuori.
 

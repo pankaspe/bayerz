@@ -11,7 +11,7 @@ non ne indichi un'altra.
 
 Le varianti sono in cima alla scheda Cronologia. Fai clic su una per passare a quella, o clic destro
 per rinominarla o eliminarla. Per iniziarne una nuova da una modifica o da un'istantanea, scegli
-**Nuova variante da questa**.
+**Crea una variante da qui**.
 
 ## Dalla riga di comando
 

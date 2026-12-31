@@ -32,14 +32,14 @@ scegli la larghezza.
 | Barra laterale | A destra (predefinita) o a sinistra, sia nella camera oscura sia nella Libreria. Il pannello delle maschere la segue, sempre tra la barra e la foto |
 | Navigatore | Mostrato (predefinito) o nascosto. È la [foto intera in piccolo](viewing.md#the-navigator), che compare quando ingrandisci (`N`) |
 | Indicatori di clipping | A colori (predefiniti) o a strisce |
-| Dietro la foto | Grigio 18 % (predefinito), il grigio del tema, nero o bianco. La Libreria segue il tema |
-| Spazio attorno alla foto | 12, 24 (predefinito) o 40 pixel |
+| Sfondo della foto | Grigio 18 % (predefinito), il grigio del tema, nero o bianco. La Libreria segue il tema |
+| Spazio intorno alla foto | 12, 24 (predefinito) o 40 pixel |
 | Cornice di valutazione | La larghezza della cornice bianca: 3, 6 o 10 % (predefinita) del lato corto |
-| Moduli aperti | Uno alla volta (predefinito, con il modulo aperto in evidenza: vedi [la barra laterale](sidebar.md#one-module-at-a-time)) o quanti vuoi |
+| Moduli aperti | Uno alla volta (predefinito, con il modulo aperto in evidenza: vedi [la barra laterale](sidebar.md#one-module-at-a-time)) o più di uno |
 | Scheda grafica | Automatica (predefinita: la migliore disponibile), Spenta, o una delle tue schede per nome. Se è spenta, il processore sviluppa le foto e disegna la finestra: le foto sono le stesse, ma è più lento. Sotto la scelta vedi quale è in uso adesso. Il cambio vale dal prossimo avvio di Bayerz |
 | Profilo colore di esportazione | sRGB (predefinito), Display P3, Adobe RGB (1998), ProPhoto RGB, Rec. 2020 o CMYK (stampa su carta patinata). Le foto vengono scritte in questo profilo, se nell'esportazione non ne scegli un altro. La camera oscura mostra sempre sRGB, e `bayerz render` segue solo `--profile` |
 | Animazioni | Mostrate (predefinite) o ridotte. Se sono mostrate, i moduli si aprono e si chiudono scorrendo, il pannello delle maschere entra accanto alla foto, menu e finestre sfumano e una foto in grande cresce dalla sua miniatura, tutto in circa 0,15 s; lo scorrimento con il touchpad continua un poco quando sollevi le dita. Se sono ridotte, tutto compare e scompare di colpo, e lo scorrimento si ferma con le dita |
-| Miniature della Libreria | Quelle di Bayerz (predefinite), con ogni foto sviluppata in piccolo insieme alle tue modifiche, o le anteprime della fotocamera, più rapide ma con lo stile della fotocamera e senza le tue modifiche. Vedi [la Libreria](../library/grid.md) |
+| Miniature della Libreria | Di Bayerz (predefinite), con ogni foto sviluppata in piccolo insieme alle tue modifiche, o le anteprime della fotocamera, più rapide ma con lo stile della fotocamera e senza le tue modifiche. Vedi [la Libreria](../library/grid.md) |
 | Registro: cosa registra | Solo errori (predefinito) o dettagliato. Vedi [Il registro](#il-registro) |
 
 ## Il registro

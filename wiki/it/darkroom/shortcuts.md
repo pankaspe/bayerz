@@ -14,10 +14,10 @@ Tutti i tasti di Bayerz, come li mostra `?` nella finestra.
 | `Ctrl+Tab` | Scheda successiva |
 | `Ctrl+Maiusc+Tab` | Scheda precedente |
 | `Ctrl+1…9` | Vai a una scheda (1 è la Libreria) |
-| `Alt+←` | Torna alla scheda vista prima |
-| `Alt+→` | Di nuovo avanti |
+| `Alt+←` | Torna alla scheda precedente |
+| `Alt+→` | Torna avanti |
 | `Ctrl+,` | Apri le impostazioni |
-| `Ctrl+K` | Trova un comando per nome |
+| `Ctrl+K` | Cerca un comando per nome |
 | `?` | Mostra le scorciatoie da tastiera |
 | `Ctrl+Q` | Esci da Bayerz |
 
@@ -25,46 +25,46 @@ Tutti i tasti di Bayerz, come li mostra `?` nella finestra.
 
 | Tasto | Cosa fa |
 | --- | --- |
-| `Tab` | Nascondi o mostra tutte le barre e i pannelli |
-| `Ctrl+B` | Nascondi o mostra la barra laterale |
-| `Ctrl+G` | Raggruppa i livelli del tipo aperto, o separali |
-| `F2` | Rinomina il livello in primo piano |
+| `Tab` | Mostra o nascondi tutte le barre e i pannelli |
+| `Ctrl+B` | Mostra o nascondi la barra laterale |
+| `Ctrl+G` | Raggruppa i livelli dello stesso tipo di quello aperto, o separali |
+| `F2` | Rinomina il livello attivo |
 | `↑ ↓` | Passa da un controllo all'altro |
 | `← →` | Cambia il valore |
 | `Invio` | Scrivi un numero |
-| `Tab` | Numero successivo, mentre scrivi |
-| `Esc` | Chiudi un menu o una finestra; lascia un controllo |
+| `Tab` | Passa al numero successivo mentre scrivi |
+| `Esc` | Chiudi un menu o una finestra, oppure esci da un controllo |
 
 ## Foto
 
 | Tasto | Cosa fa |
 | --- | --- |
-| `Z` | Adatta o 100 % (o doppio clic) |
-| `Ctrl+0` | Adatta |
-| `Ctrl+=` | Ingrandisci (o la rotella) |
+| `Z` | Adatta alla finestra o 100 % (anche con doppio clic) |
+| `Ctrl+0` | Adatta alla finestra |
+| `Ctrl+=` | Ingrandisci (anche con la rotella) |
 | `Ctrl+-` | Riduci |
 | `J` | Alte luci bruciate |
 | `Maiusc+J` | Ombre chiuse |
-| `\` | Prima delle modifiche (tieni premuto per sbirciare) |
-| `Y` | Prima e dopo: divisa in verticale, in orizzontale, due foto, spento |
-| `Maiusc+Y` | Prima e dopo, nell'ordine inverso |
+| `\` | Mostra la foto prima delle modifiche (tieni premuto per un confronto rapido) |
+| `Y` | Prima e dopo: divisione verticale, orizzontale, due foto, spento |
+| `Maiusc+Y` | Prima e dopo, in ordine inverso |
 | `A` | Valutazione del colore |
-| `F` | La striscia delle foto mostrata o nascosta |
-| `Ctrl+↑ ↓` | Le miniature della striscia più alte o più basse (o trascina il suo bordo in alto, Ctrl e la rotella sopra) |
-| `N` | Navigatore mostrato o nascosto (foto ingrandita) |
-| `← →` | La foto della Libreria prima o dopo, in questa scheda |
-| `M` | L'ultima maschera toccata, mostrata sulla foto |
-| `C` | Ritaglia sulla foto (di nuovo: mettilo via) |
-| `R` | Raddrizza: disegna una linea lungo l'orizzonte |
-| `G` | Filtro graduato sulla foto (di nuovo: mettilo via); con il pannello della maschera aperto, un gradiente sulla sua maschera |
+| `F` | Mostra o nascondi la striscia delle foto |
+| `Ctrl+↑ ↓` | Ingrandisci o riduci la striscia delle foto (anche trascinando il bordo superiore, o con Ctrl e la rotella) |
+| `N` | Mostra o nascondi il navigatore (con la foto ingrandita) |
+| `← →` | Mostra in questa scheda la foto precedente o successiva della Libreria |
+| `M` | Mostra sulla foto l'ultima maschera usata |
+| `C` | Ritaglia sulla foto (di nuovo: chiudi) |
+| `R` | Raddrizza: traccia una linea lungo l'orizzonte |
+| `G` | Filtro graduato sulla foto (di nuovo: chiudi); con il pannello della maschera aperto, aggiunge un gradiente |
 | `Maiusc+G` | Un altro filtro graduato |
-| `V` | Vignetta sulla foto (di nuovo: mettila via) |
+| `V` | Vignetta sulla foto (di nuovo: chiudi) |
 | `Maiusc+V` | Un'altra vignetta |
-| `Q` | Ritocca sulla foto (di nuovo: mettilo via); Canc toglie il punto scelto |
-| `E` | Con il pannello della maschera aperto: un'ellisse sulla sua maschera |
-| `P` | Con il pannello della maschera aperto: un tracciato sulla sua maschera (Invio lo chiude, Backspace toglie un punto, Esc rinuncia) |
-| `Canc` | Togli la forma della maschera in modifica sulla foto (se è scelto un punto di un tracciato: quel punto) |
-| `Esc` | Chiudi il pannello della maschera (quando nessuna forma, tracciato o strumento è in modifica) |
+| `Q` | Ritocca sulla foto (di nuovo: chiudi); Canc elimina il punto selezionato |
+| `E` | Con il pannello della maschera aperto: aggiungi un'ellisse |
+| `P` | Con il pannello della maschera aperto: aggiungi un tracciato (Invio lo chiude, Backspace toglie un punto, Esc annulla) |
+| `Canc` | Rimuovi la forma che stai modificando sulla foto (o il punto selezionato, se è un tracciato) |
+| `Esc` | Chiudi il pannello della maschera (se non stai modificando una forma, un tracciato o uno strumento) |
 | `Ctrl+Z` | Annulla l'ultima modifica |
 | `Ctrl+Maiusc+Z` | Ripeti |
 | `Ctrl+Maiusc+C` | Copia le modifiche della foto |
@@ -76,34 +76,34 @@ Tutti i tasti di Bayerz, come li mostra `?` nella finestra.
 | Tasto | Cosa fa |
 | --- | --- |
 | `← → ↑ ↓` | Scegli una foto o una cartella |
-| `Inizio Fine` | La prima o l'ultima |
-| `Maiusc+← → ↑ ↓` | Seleziona un intervallo (Ctrl+Maiusc lo aggiunge); Ctrl+frecce si spostano senza selezionare |
-| `Ctrl+Spazio` | Seleziona o lascia quella scelta (anche Ctrl+clic) |
+| `Inizio Fine` | Vai alla prima o all'ultima |
+| `Maiusc+← → ↑ ↓` | Seleziona un intervallo (Ctrl+Maiusc lo aggiunge alla selezione); con Ctrl+frecce ti sposti senza selezionare |
+| `Ctrl+Spazio` | Seleziona o deseleziona la foto scelta (anche con Ctrl+clic) |
 | `Ctrl+F` | Cerca tra le foto |
 | `Ctrl+A` | Seleziona tutto |
-| `Esc` | Non selezionare niente |
-| `Spazio` | Guarda la foto in grande sopra la Libreria; Spazio o Esc per tornare |
-| `Spazio` | Con due o più foto scelte: confrontale |
-| `I` | Guardando: le sue informazioni accanto |
-| `Z` | Guardando: adattata o 1:1 |
-| `Invio` | Apri la foto (tutte quelle selezionate), o entra nella cartella |
-| `Backspace` | La cartella superiore |
-| `Ctrl+=  Ctrl+-` | Miniature più grandi o più piccole |
-| `Ctrl+rotella` | Miniature più grandi o più piccole (anche con due dita) |
-| `← →` | Guardando: la foto prima o dopo |
+| `Esc` | Deseleziona tutto |
+| `Spazio` | Mostra la foto in grande sopra la Libreria; Spazio o Esc per tornare |
+| `Spazio` | Confronta le foto selezionate (due o più) |
+| `I` | Nella vista in grande: mostra le informazioni |
+| `Z` | Nella vista in grande: adatta o 1:1 |
+| `Invio` | Apri la foto (o tutte quelle selezionate), oppure entra nella cartella |
+| `Backspace` | Vai alla cartella superiore |
+| `Ctrl+=  Ctrl+-` | Ingrandisci o riduci le miniature |
+| `Ctrl+rotella` | Ingrandisci o riduci le miniature (anche pizzicando il touchpad) |
+| `← →` | Nella vista in grande: foto precedente o successiva |
 | `1 … 5` | Valuta la selezione, da 1 a 5 stelle |
-| `0` | Togli la valutazione |
-| `X` | Scarta, o annulla lo scarto |
-| `T` | Metti i tag alla selezione |
+| `0` | Rimuovi la valutazione |
+| `X` | Scarta la foto, o recuperala |
+| `T` | Aggiungi tag alla selezione |
 | `S` | Apri o chiudi la serie della foto scelta (bracketing, raffica) |
-| `M` | Segna la selezione, o togli il segno |
-| `B` | Metti la selezione nell'ultima galleria usata |
+| `M` | Segna la selezione, o rimuovi il segno |
+| `B` | Aggiungi la selezione all'ultima galleria usata |
 | `Ctrl+E` | Esporta le foto selezionate |
-| `Ctrl+Maiusc+E` | Il pannello delle esportazioni: pausa, annulla, la cartella |
+| `Ctrl+Maiusc+E` | Il pannello delle esportazioni: pausa, annullamento, cartella |
 | `F2` | Rinomina la foto |
-| `Ctrl+Maiusc+N` | Crea una cartella in quella mostrata |
-| `Canc` | Sposta la selezione nel Cestino; in una galleria, la toglie dalla galleria |
+| `Ctrl+Maiusc+N` | Crea una cartella dentro quella aperta |
+| `Canc` | Sposta la selezione nel Cestino; in una galleria, la toglie solo dalla galleria |
 | `Maiusc+Canc` | Elimina definitivamente la selezione |
-| `Menu` | Il menu della foto (anche clic destro) |
+| `Menu` | Apri il menu della foto (anche con clic destro) |
 
 Anche `Ctrl+Y` ripete. I tasti aspettano mentre scrivi un numero.

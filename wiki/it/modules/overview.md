@@ -18,7 +18,7 @@ aberrazione cromatica e demosaicizzazione condividono una sola riga, **Sensore**
 | --- | --- | --- | --- |
 | [Ritaglio](crop.md) | Base | Raddrizza la foto e la ritaglia in un rettangolo | 8° |
 | [Bilanciamento del bianco](white-balance.md) | Base | Toglie la dominante della luce, così i toni neutri restano neutri | 9° |
-| [Esposizione](exposure.md) | Base | Schiarisce o scurisce la luce, in stop | 11° |
+| [Esposizione](exposure.md) | Base | Schiarisce o scurisce la foto, in stop | 11° |
 | [AgX](agx.md) | Base | Forma l'immagine a partire dalla luce e la adatta allo schermo | 18° |
 | [Pixel caldi](hot-pixels.md) | Raw | Corregge i pixel caldi del sensore, puntini colorati isolati | 1° |
 | [Alte luci](highlights.md) | Raw | Dà alle alte luci bruciate un colore plausibile, invece di una dominante rosa | 2° |

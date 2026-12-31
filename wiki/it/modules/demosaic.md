@@ -23,7 +23,7 @@ alcuni convertitori, e nello [small raw](../file-formats/supported-files.md#smal
 fotocamera (sRAW, mRAW, M, S) i pixel hanno già tutti i colori, perché la demosaicizzazione l'ha
 fatta chi ha creato il file. In questi casi funziona solo Falsi colori. Un **sensore monocromatico**
 (le Monochrom di Leica, la Pentax K-3 Mark III Monochrome) non ha filtri, e ogni fotosito è un pixel
-grigio. La riga allora dice *Già fatta* o *Monocromatico*.
+grigio. La riga allora dice *Già eseguita* o *Monocromatico*.
 
 ## Quando usarla
 
@@ -39,7 +39,7 @@ Nella camera oscura sono linee della riga **Sensore** in SVILUPPO.
 | Controllo | Chiave | Intervallo | Predefinito | Cosa fa |
 | --- | --- | --- | --- | --- |
 | Falsi colori | `false_colour` | Spento, Basso, Alto | Basso | Basso toglie i puntini rossi e blu in un passaggio; Alto in tre, per quelli ostinati; Spento lascia la demosaicizzazione com'è |
-| Demosaicizzazione | — | RCD, X-Trans, Già fatta, Monocromatico | dalla foto | Il metodo usato. È solo un'indicazione, perché dipende dal sensore |
+| Demosaicizzazione | — | RCD, X-Trans, Già eseguita, Monocromatico | dalla foto | Il metodo usato. È solo un'indicazione, perché dipende dal sensore |
 
 ## Come funziona
 

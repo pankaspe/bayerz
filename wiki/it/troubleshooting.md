@@ -79,7 +79,7 @@ cosa stavi facendo, poi scegli:
 - **Apri GitHub** per aprire il browser su una nuova segnalazione già compilata. Leggila, poi
   inviala. Serve un account GitHub, e chiunque può leggere quello che scrivi lì.
 - **Copia** per mettere la segnalazione negli appunti.
-- **Salva con tutto il registro…** per scrivere un file di testo con tutto il contenuto del
+- **Salva con il registro completo…** per scrivere un file di testo con tutto il contenuto del
   registro. Allegalo quando la segnalazione da sola non basta.
 
 Bayerz non invia mai nulla da solo. Se riesci a ripetere il problema, prima metti il registro su

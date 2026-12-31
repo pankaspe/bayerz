@@ -6,6 +6,19 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.3] - 2026-12-31
+
+The interface's Italian written again.
+
+### Changed
+- **The Italian of the whole window reads as Italian**: hints, messages and descriptions, more than 550 of them, were translated word by word from the English and are now written from what they mean. A few names change
+  with them: "Rendi propria" (a mask) is "Scollega", "Gradua sulla foto" is "Regola sulla foto" as in the other modules, "Forma" and "Gira" (crop) are "Formato" and "Inverti", "Dimensione piena" (export) is
+  "Dimensioni originali". The English is as it was.
+- The Italian wiki names buttons, menus and messages as the window now does.
+
+### Fixed
+- In Italian, clipped highlights and shadows had two names, and the log was called "log" in one message and "registro" in the others.
+
 ## [0.16.2] - 2026-12-31
 
 Bayerz in the applications menu, and a RAW never takes along a JPEG that is not its own.
