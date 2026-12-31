@@ -142,6 +142,8 @@ Again at the 0.15.0 close (2026-12-28), beside the corpus and two fuzz runs: `bz
 12 ms once Wine is up, and the rerun passed. Start Wine before the gate, or run the gate alone.
 Again at 0.13.12 (2026-12-24), twice while the corpus ran, another binary each time (`pipe`, `analysis`), each
 passing alone in 2 s; on the quiet machine the step passed whole. Run it with nothing else going.
+Again at the 0.16.0 close (2026-12-30), twice on a quiet machine: `describe`'s binary, then `edit`'s. Alone each passes in less than a second, and the
+step with `-j1` passed whole: it is several test programs starting under Wine at once. **Run the gate with `-j1`.**
 
 ### Retouch workgroup weights are guessed (2026-12-18, 0.12.0 close, gpu)
 The phase review found that a retouch spot's fill pass loops over up to 8192 path segments
@@ -862,6 +864,11 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### A TIFF with a palette of sixteen bits holding white stopped the helper (seen and fixed 2026-12-31, after 0.15.6)
+- **Seen**: the 0.16.0 close's fuzz, "integer overflow" in `tiff_picture.paletteOf`. Any palette entry over 65407 does it, so ordinary files too.
+- **Cause**: `@min(65535, x)` of a u64 gives a u16 in Zig, and `+ 128` then passes its end. No other `@min` against a constant in the code is added to like this.
+- **Fixed** with a test (failing before). `--fuzz` ends with exit code 0 after a crash: look for "terminated with signal" in its log.
 
 ### `open_uri` lets the portal go at its first reply (2026-12-24, 0.13.9, platform)
 From the review, not seen: `platform/dbus/open_uri.zig` closes its connection right after the portal's

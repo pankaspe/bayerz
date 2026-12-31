@@ -265,7 +265,7 @@ fn Survey(comptime side: u32) type {
             return prepare.site(@floatFromInt(image.pixels[(iy * @as(usize, image.width) + ix) * channels + c]), black, s.scale[at]);
         }
 
-        fn flagRows(s: *const Self, begin: usize, end: usize) void {
+        fn flagRows(s: *const Self, begin: usize, end: usize) align(64) void {
             const image = s.image;
             const stride: usize = @as(usize, image.width) * channels;
             for (begin..end) |y| {
@@ -287,7 +287,7 @@ fn Survey(comptime side: u32) type {
             }
         }
 
-        fn spreadRows(s: *const Self, begin: usize, end: usize) void {
+        fn spreadRows(s: *const Self, begin: usize, end: usize) align(64) void {
             const w = s.width;
             for (begin..end) |y| {
                 const from = s.flags[y * w ..][0..w];
@@ -313,7 +313,7 @@ fn Survey(comptime side: u32) type {
         }
 
         /// Unclipped cells near a clipped area: how far each colour stands from the other two.
-        fn measureRows(s: *const Self, begin: usize, end: usize) void {
+        fn measureRows(s: *const Self, begin: usize, end: usize) align(64) void {
             for (begin..end) |y| {
                 var r = s.sums[y];
                 for (0..s.width) |x| {

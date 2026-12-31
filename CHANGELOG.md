@@ -29,6 +29,7 @@ Review of the code since 0.15.0.
 - Info calls a JPEG of a kind not read by its reason, not damaged.
 - A JPEG with both JFIF's and Adobe's markers takes its colours from the first, as libjpeg does; one with stray bytes between its segments is read, where it was refused.
 - A TIFF whose bytes are written from their lowest bit (`FillOrder` 2) opened as noise or not at all.
+- **A TIFF with a palette of sixteen bits holding white, or nearly, did not open**: the isolated helper stopped with an error (found by the long fuzz).
 - An animated WebP whose first frame is smaller than the whole is shown at its full size, the frame in its place on white.
 
 ### Tests

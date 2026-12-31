@@ -204,7 +204,7 @@ const Layout = struct {
         for (0..3 * n) |k| most = @max(most, map.get(k));
         var p: [256][3]u8 = @splat(@splat(0));
         for (p[0..n], 0..) |*e, k| for (e, 0..) |*v, c| {
-            const x = @min(65535, map.get(c * n + k));
+            const x: u32 = @min(65535, map.get(c * n + k));
             v.* = @intCast(if (most > 255) (x + 128) / 257 else x);
         };
         return p;

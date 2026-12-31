@@ -107,6 +107,17 @@ test "white at 0, colour already less by what shows through, whole numbers of 32
     }
 }
 
+test "a palette of sixteen bits, up to its lightest entries" {
+    const gpa = testing.allocator;
+    // The reds, the greens, then the blues of its two colours.
+    const map: builders.TiffBuilder.Field = .{ .tag = tag.color_map, .value = .{ .shorts = &.{ 0, 65535, 128, 65408, 257, 65406 } } };
+    const f = try plain(gpa, 3, 1, 1, &.{0x40}, &.{map});
+    defer gpa.free(f);
+    var p = try picture.decode(gpa, f, 0);
+    defer p.deinit(gpa);
+    try testing.expectEqualSlices(u8, &.{ 0, 0, 1, 255, 255, 254 }, p.samples.bytes);
+}
+
 test "bytes written from their lowest bit" {
     const gpa = testing.allocator;
     const f = try plain(gpa, 1, 1, 8, &.{ 0x01, 0xd0 }, &.{.{ .tag = tag.fill_order, .value = .{ .shorts = &.{2} } }});
