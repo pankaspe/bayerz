@@ -1580,7 +1580,7 @@ in two steps is counted once, as it should). Fixed by writing the file aside and
   then ran on the real GPU (winevulkan) and passed.
 
 ### Phase 7 review (0.8.0): no serious defect, four smaller findings, all fixed with a test
-- An independent read (a subagent, sonnet) of 649fffe..v0.7.5 (highlights, default exposure,
+- An independent read (a subagent, sonnet) of bb1a3f5..v0.7.5 (highlights, default exposure,
   white balance, AgX look, capture sharpening): no memory-safety, crash or untrusted-input
   defect; the maker-note presets, BaselineExposure and the camera database checked clean.
 - **The tiled CPU sharpening had no test with more than one tile** (every test picture was
