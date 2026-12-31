@@ -15,7 +15,7 @@ file a metà.
 ```zig
 .{
     .schema = 17,
-    .written_by = "Bayerz 0.16.1",
+    .written_by = "Bayerz 0.16.2",
     .rating = 4,
     .tags = .{ "ghiacciaio", "Monte Rosa" },
     .current = "punchy",

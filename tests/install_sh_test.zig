@@ -18,6 +18,9 @@ const script = @embedFile("install_sh");
 /// Everything the script calls besides shell built-ins.
 const tools = [_][]const u8{ "id", "uname", "grep", "tar", "gzip", "sha256sum", "mktemp", "cp", "sed", "sort", "cut", "wc", "mkdir", "rm", "mv", "chmod", "ln", "readlink", "cat" };
 
+/// Answers `version`; `launcher` leaves a mark (with `no-menu` at home: refuses, as older versions do).
+const fake_program = "#!/bin/sh\nif [ \"$1\" = launcher ]; then [ ! -e \"$HOME/no-menu\" ] || exit 2; echo menu >\"$HOME/menu\"; exit; fi\necho 'bayerz {s}'\n";
+
 const Scratch = struct {
     tmp: testing.TmpDir,
     path: []u8,
@@ -77,8 +80,8 @@ const Scratch = struct {
         var sums: std.Io.Writer.Allocating = .init(gpa);
         defer sums.deinit();
         var buf: [256]u8 = undefined;
-        var body_buf: [128]u8 = undefined;
-        const body = try std.fmt.bufPrint(&body_buf, "#!/bin/sh\necho 'bayerz {s}'\n", .{opt.answer orelse version});
+        var body_buf: [256]u8 = undefined;
+        const body = try std.fmt.bufPrint(&body_buf, fake_program, .{opt.answer orelse version});
         for ([_][]const u8{ "linux-x86_64-v3", "linux-x86_64-v2" }) |platform| {
             var root_buf: [128]u8 = undefined;
             const root = try join(&root_buf, "bayerz-{s}-{s}", .{ version, platform });
@@ -180,6 +183,8 @@ test "install.sh installs in the layout bayerz update changes, then installs ove
     try first.expect(0, "Bayerz 9.9.9 is installed");
     try first.expect(0, "Signature");
     try first.expect(0, "is not on your PATH");
+    try first.expect(0, "Bayerz is in the applications menu");
+    try s.tmp.dir.access(io, "home/menu", .{});
     try s.expectLink(.current, "9.9.9");
     try s.expectLink(.previous, null);
 
@@ -220,6 +225,14 @@ test "install.sh installs in the layout bayerz update changes, then installs ove
     const asked = try s.run("install.sh", "r1", &.{ "--version", "9.9.9" }, true);
     defer asked.deinit();
     try asked.expect(0, "Bayerz 9.9.9 is installed");
+    // A version without the command: installed all the same.
+    try s.tmp.dir.writeFile(io, .{ .sub_path = "home/no-menu", .data = "" });
+    const before = try s.run("install.sh", "r2", &.{}, true);
+    defer before.deinit();
+    try before.expect(0, "no entry in the applications menu");
+    try before.expect(0, "Bayerz 9.9.10 is installed");
+    const back = try s.run("install.sh", "r1", &.{ "--version", "9.9.9" }, true);
+    defer back.deinit();
     try s.expectLink(.current, "9.9.9");
     try s.expectLink(.previous, "9.9.10");
 }
@@ -306,9 +319,9 @@ test "install.sh keeps the previous version when its new copy does not run" {
     try broken.expect(1, "does not run on this computer");
     try s.expectLink(.current, "9.9.10");
     try s.expectLink(.previous, "9.9.9");
-    const kept = try s.tmp.dir.readFileAlloc(io, "home/.local/share/bayerz/previous/bayerz", gpa, .limited(64));
+    const kept = try s.tmp.dir.readFileAlloc(io, "home/.local/share/bayerz/previous/bayerz", gpa, .limited(512));
     defer gpa.free(kept);
-    try testing.expectEqualStrings("#!/bin/sh\necho 'bayerz 9.9.9'\n", kept);
+    try testing.expectEqualStrings(std.fmt.comptimePrint(fake_program, .{"9.9.9"}), kept);
     try testing.expectError(error.FileNotFound, s.tmp.dir.access(io, "home/.local/share/bayerz/versions/.9.9.9.old", .{}));
 }
 

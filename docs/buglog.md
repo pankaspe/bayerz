@@ -10,10 +10,6 @@ what to do if it shows again.
 
 ## Open
 
-### A RAW and a JPEG of one name pair by name alone in a folder never scanned (2026-12-30, 0.15.6, library)
-From the review before 0.16.0, by reading. In a folder that is not among the Library's own, the times the two were taken are not known, so an unrelated `1.dng` and `1.jpg` show
-as one photo, and the JPEG is moved, trashed or deleted with the RAW. The +JPG tag is the only sign. To do: the times read with the thumbnails.
-
 ### X-Trans: a burnt green in the very corner stays at its clip (2026-12-28, 0.14.17, kernels)
 From the review before 0.15.0, by reading. Where the pattern puts four greens in the corner of the picture, a clipped one there finds no other colour beside it
 (`highlights.siteIn`) and is not rebuilt. One site, the same on card and processor. Not fixed: the cure is in the inner loop of every highlight.
@@ -864,6 +860,12 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### A RAW and a JPEG of one name paired by name alone in a folder never scanned (seen 2026-12-30, 0.15.6; fixed 2026-12-31, 0.16.2, library)
+- **Seen**: by reading, in the review before 0.16.0. Outside the Library's places the two times were not known, and not known counted as the same: an unrelated `1.dng` and `1.jpg` were moved, trashed or
+  deleted together.
+- **Fixed**: both times must be known and within two seconds (`pairs.find`); outside the places they are read when the folder is listed (`darkroom/PairTimes.zig`). Before a file operation the size and
+  modification time are checked against those read. Not known: two photos, nothing goes along.
 
 ### A TIFF with a palette of sixteen bits holding white stopped the helper (seen and fixed 2026-12-31, 0.16.0)
 - **Seen**: the 0.16.0 close's fuzz, "integer overflow" in `tiff_picture.paletteOf`. Any palette entry over 65407 does it, so ordinary files too.

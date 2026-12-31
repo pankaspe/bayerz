@@ -154,7 +154,7 @@ pub fn sidecarTime(io: std.Io, dir: std.Io.Dir, name: []const u8) i64 {
     return if (t == Index.no_sidecar or t == Index.sidecar_unread) 1 else t;
 }
 
-fn nanoseconds(t: std.Io.Timestamp) i64 {
+pub fn nanoseconds(t: std.Io.Timestamp) i64 {
     return std.math.lossyCast(i64, t.toNanoseconds());
 }
 
@@ -209,7 +209,7 @@ pub fn photoOf(x: *Index, place: u16, found: Found, head: u64, marks: Index.Mark
         p.unreadable = true;
         return p;
     };
-    p.taken = if (f.taken_exif.len > 0) (raw.modes.secondsOf(f.taken_exif) orelse Index.no_time) else Index.no_time;
+    p.taken = takenOf(f) orelse Index.no_time;
     p.camera = try x.intern(f.get(.camera) orelse "");
     p.model = try x.intern(f.model orelse "");
     p.serial = try x.intern(f.get(.camera_serial) orelse "");
@@ -220,6 +220,11 @@ pub fn photoOf(x: *Index, place: u16, found: Found, head: u64, marks: Index.Mark
     p.exposure = if (f.exposure_s) |v| @floatCast(v) else 0;
     p.mode = f.shooting;
     return p;
+}
+
+/// When the photo was taken, seconds by the camera's clock; null when it does not say.
+pub fn takenOf(f: *const describe.Facts) ?i64 {
+    return if (f.taken_exif.len > 0) raw.modes.secondsOf(f.taken_exif) else null;
 }
 
 fn tenths(comptime T: type, v: f64) T {

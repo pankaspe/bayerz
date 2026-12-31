@@ -25,6 +25,7 @@ bayerz [OPTIONS] COMMAND [ARGS]
 | `compare` | Mostra come le modifiche cambiano una foto. |
 | `mcp` | Permette agli agenti IA di usare i comandi. |
 | `update` | Installa l'ultima versione (`--check` guarda soltanto). |
+| `launcher` | Mette Bayerz nel menu delle applicazioni (`--remove` lo toglie). |
 | `help [COMMAND]` | Mostra l'aiuto di Bayerz o di un comando. |
 | `version` | Scrive la versione. |
 

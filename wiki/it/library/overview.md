@@ -61,8 +61,11 @@ file supportati](../file-formats/supported-files.md)).
 
 Un RAW e il JPEG dello stesso scatto valgono come **una foto sola**. Nella griglia vedi il RAW, con
 un'etichetta scura **+JPG** in basso a destra. Bayerz li abbina quando un RAW e un JPEG hanno lo
-stesso nome nella stessa cartella (`P1010001.ORF` e `P1010001.JPG`), a meno che tra i due scatti
-siano passati più di due secondi: in quel caso restano due foto.
+stesso nome nella stessa cartella (`P1010001.ORF` e `P1010001.JPG`) e sono stati scattati a non più
+di due secondi l'uno dall'altro. Il nome da solo non basta, perché prima o poi il contatore della
+fotocamera ricomincia da capo. In una cartella appena aperta puoi vederli separati per un attimo,
+finché Bayerz non ha letto gli orari. Se uno dei due file non dice quando è stato scattato restano
+due foto, e quello che fai a una non tocca l'altra.
 
 Stelle e modifiche appartengono al RAW, e quando lo rinomini, copi, sposti o elimini, il [JPEG lo
 segue](files.md). Il nome del JPEG è scritto in [Info](info.md). Se esporti un JPEG accanto al suo

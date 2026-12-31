@@ -25,6 +25,7 @@ bayerz [OPTIONS] COMMAND [ARGS]
 | `compare` | Show how an edit changes a picture. |
 | `mcp` | Let AI agents use the commands. |
 | `update` | Install the latest release (`--check` only looks). |
+| `launcher` | Put Bayerz in the applications menu (`--remove` takes it out). |
 | `help [COMMAND]` | Show help for Bayerz or for one command. |
 | `version` | Print the version. |
 

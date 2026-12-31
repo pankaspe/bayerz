@@ -22,24 +22,27 @@ fn gone(d: std.Io.Dir, name: []const u8) !void {
     try testing.expectError(error.FileNotFound, d.statFile(io, name, .{}));
 }
 
-const NoTimes = struct {
-    pub fn taken(_: NoTimes, _: []const u8) ?i64 {
-        return null;
+/// Every file taken at `at`.
+const Taken = struct {
+    at: ?i64,
+    pub fn taken(t: Taken, _: []const u8) ?i64 {
+        return t.at;
     }
 };
 
-test "a RAW and the JPEG of its name pair; two of a kind, other folders and other times do not" {
+test "a RAW and the JPEG of its name pair; two of a kind, other folders, other times and times not known do not" {
     const list = [_]pairs.File{
-        .{ .path = "a.ORF" }, .{ .path = "a.JPG" }, // a pair
-        .{ .path = "b.ORF" }, .{ .path = "x/b.JPG" }, // another folder
-        .{ .path = "c.ORF" }, .{ .path = "c.DNG" }, .{ .path = "c.jpg" }, // two RAWs
-        .{ .path = "d.ORF" }, .{ .path = "d.jpg" }, .{ .path = "d.jpeg" }, // two JPEGs
+        .{ .path = "a.ORF", .taken = 7 }, .{ .path = "a.JPG", .taken = 7 }, // a pair
+        .{ .path = "b.ORF", .taken = 7 }, .{ .path = "x/b.JPG", .taken = 7 }, // another folder
+        .{ .path = "c.ORF", .taken = 7 }, .{ .path = "c.DNG", .taken = 7 }, .{ .path = "c.jpg", .taken = 7 }, // two RAWs
+        .{ .path = "d.ORF", .taken = 7 }, .{ .path = "d.jpg", .taken = 7 }, .{ .path = "d.jpeg", .taken = 7 }, // two JPEGs
         .{ .path = "e.ORF", .taken = 100 }, .{ .path = "e.JPG", .taken = 103 }, // another time
         .{ .path = "f.ORF", .taken = 100 }, .{ .path = "f.jpeg", .taken = 102 }, // a pair
-        .{ .path = "g.ORF", .taken = 100 }, .{ .path = "g.JPG" }, // a pair, one time not known
-        .{ .path = "h.ORF" }, .{ .path = "h.PNG" }, // not a JPEG
-        .{ .path = "i.ORF" },                                .{ .path = "i.JPG", .place = 1 }, // another place
+        .{ .path = "g.ORF", .taken = 100 }, .{ .path = "g.JPG" }, // one time not known
+        .{ .path = "h.ORF", .taken = 7 }, .{ .path = "h.PNG", .taken = 7 }, // not a JPEG
+        .{ .path = "i.ORF", .taken = 7 },                    .{ .path = "i.JPG", .taken = 7, .place = 1 }, // another place
         .{ .path = "k.ORF", .taken = std.math.minInt(i64) }, .{ .path = "k.JPG", .taken = std.math.maxInt(i64) },
+        .{ .path = "l.ORF" }, .{ .path = "l.JPG" }, // neither time known
         .{}, // a folder
     };
     var jpeg: [list.len]?u32 = undefined;
@@ -47,16 +50,19 @@ test "a RAW and the JPEG of its name pair; two of a kind, other folders and othe
     for (jpeg, 0..) |j, i| try testing.expectEqual(@as(?u32, switch (i) {
         0 => 1,
         12 => 13,
-        14 => 15,
         else => null,
     }), j);
+    // By name, the times not looked at.
+    try pairs.byName(gpa, &list, &jpeg);
+    for ([_]usize{ 0, 10, 12, 14, 20, 22 }) |i| try testing.expectEqual(@as(?u32, @intCast(i + 1)), jpeg[i]);
+    for ([_]usize{ 2, 4, 5, 7, 16, 18 }) |i| try testing.expectEqual(@as(?u32, null), jpeg[i]);
 }
 
 test "pairing fails cleanly when memory runs out" {
     try testing.checkAllAllocationFailures(gpa, struct {
         fn run(a: std.mem.Allocator) !void {
             var jpeg: [2]?u32 = undefined;
-            try pairs.find(a, &.{ .{ .path = "a.ORF" }, .{ .path = "a.JPG" } }, &jpeg);
+            try pairs.find(a, &.{ .{ .path = "a.ORF", .taken = 1 }, .{ .path = "a.JPG", .taken = 1 } }, &jpeg);
         }
     }.run, .{});
 }
@@ -65,7 +71,7 @@ test "the index counts a RAW and its JPEG once, until it changes" {
     var x: Index = try .init(gpa);
     defer x.deinit();
     const p = try x.addPlace("/foto", null);
-    for ([_][]const u8{ "g/a.ORF", "g/a.JPG", "g/b.JPG" }) |n| _ = try x.put(.{ .place = p, .path = n, .size = 1, .mtime = 1, .head = 1 });
+    for ([_][]const u8{ "g/a.ORF", "g/a.JPG", "g/b.JPG" }) |n| _ = try x.put(.{ .place = p, .path = n, .size = 1, .mtime = 1, .head = 1, .taken = 7 });
     try testing.expectEqual(@as(usize, 3), x.photoCount());
     try x.pairUp();
     try testing.expectEqual(@as(usize, 2), x.photoCount());
@@ -93,7 +99,7 @@ test "the JPEGs of photos on the disk; one asked for by itself goes by itself; t
     const bp = try std.fs.path.join(a, &.{ root, "b.ORF" });
     const cp = try std.fs.path.join(a, &.{ root, "c.ORF" });
     const cj = try std.fs.path.join(a, &.{ root, "c.JPG" });
-    const got = try pairs.onDisk(a, io, &.{ ap, bp, cp, cj, "/none/here.ORF" }, NoTimes{});
+    const got = try pairs.onDisk(a, io, &.{ ap, bp, cp, cj, "/none/here.ORF" }, Taken{ .at = 7 });
     try testing.expectEqualStrings("a.JPG", got[0].?);
     for (got[1..]) |g| try testing.expect(g == null);
     const Apart = struct {
@@ -102,6 +108,8 @@ test "the JPEGs of photos on the disk; one asked for by itself goes by itself; t
         }
     };
     try testing.expect((try pairs.onDisk(a, io, &.{ap}, Apart{}))[0] == null);
+    // Times not read: the RAW goes alone, never with a JPEG that may not be its own.
+    try testing.expect((try pairs.onDisk(a, io, &.{ap}, Taken{ .at = null }))[0] == null);
 }
 
 test "a pair copied, moved and renamed together, sidecars with it; a name taken leaves both" {

@@ -60,8 +60,11 @@ read](../file-formats/supported-files.md)).
 
 A RAW and the JPEG of the same shot count as **one photo**. The grid shows the RAW, with a dark
 **+JPG** tag at its lower right. Bayerz pairs them when one RAW and one JPEG have the same name in
-the same folder (`P1010001.ORF` and `P1010001.JPG`), unless they were taken more than two seconds
-apart, in which case they stay two photos.
+the same folder (`P1010001.ORF` and `P1010001.JPG`) and were taken within two seconds of each other.
+The name alone isn't enough, since a camera's counter starts over sooner or later. In a folder you
+have just opened the two may show separately for a moment, until Bayerz has read their times. If
+either file doesn't say when it was taken they stay two photos, and what you do to one never touches
+the other.
 
 Stars and edits belong to the RAW, and when you rename, copy, move or delete it, the [JPEG goes with
 it](files.md). The name of the JPEG is in [Info](info.md). If you export a JPEG next to its RAW with

@@ -559,7 +559,7 @@ test "a RAW and its JPEG shown as one photo, in a folder and inside a series; a 
     defer lib.deinit();
     try lib.open(root);
     // c's two files were taken at different times: two photos.
-    try lib.setPairs(&.{ null, null, 10, 10, null, 10, 5000, 10 });
+    try lib.setPairs(&.{ null, 10, 10, 10, 10, 10, 5000, 10 });
     try lib.narrow(null);
     try testing.expectEqual(@as(usize, 6), lib.photosShown() + 1);
     try testing.expectEqual(@as(usize, 5), lib.photosListed());
@@ -569,7 +569,7 @@ test "a RAW and its JPEG shown as one photo, in a folder and inside a series; a 
     try testing.expect(lib.jpegName(lib.entries.items[3]) == null);
 
     // Paired all: a, b, c a burst whose frames the JPEGs lie between; d alone.
-    try lib.setPairs(&@as([8]?i64, @splat(null)));
+    try lib.setPairs(&@as([8]?i64, @splat(10)));
     var shots: [8]modes.Shot = @splat(.{ .series = null });
     for ([_]usize{ 2, 4, 6 }) |i| shots[i] = .{ .series = .{ .kind = .burst }, .camera = "1", .time = 100 };
     try lib.setSeries(&shots, &@as([8]u8, @splat(0)));

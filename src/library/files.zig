@@ -196,7 +196,8 @@ pub fn countInside(gpa: Allocator, io: std.Io, path: []const u8, most: u32) Allo
         }
         const jpeg = try gpa.alloc(?u32, names.items.len);
         defer gpa.free(jpeg);
-        try pairs.find(gpa, names.items, jpeg);
+        // Only counted, all going together: the names are enough.
+        try pairs.byName(gpa, names.items, jpeg);
         for (jpeg) |j| n.photos -= @intFromBool(j != null);
         if (stopped) break;
     }

@@ -119,6 +119,8 @@ pub fn main(init: std.process.Init) !u8 {
         std.Io.Dir.path.join(init.arena.allocator(), &.{ h, ".local", "state", "bayerz" }) catch return failure
     else
         null;
+    const share = if (data_dir orelse home_data) |d| std.Io.Dir.path.dirname(d) else null;
+    const source: @FieldType(cli.Setup, "update") = .{ .exe = exe, .data_home = share };
     const room: Room = .{ .gpa = gpa, .io = init.io, .helper = helper, .env = .{
         .wayland_display = env.get("WAYLAND_DISPLAY"),
         .xdg_runtime_dir = env.get("XDG_RUNTIME_DIR"),
@@ -129,10 +131,10 @@ pub fn main(init: std.process.Init) !u8 {
         .cache_dir = cache_dir orelse home_cache,
         .state_dir = state_dir,
         .user = env.get("USER"),
-        .update = .{ .exe = exe },
+        .update = source,
         .language = .ofEnvironment(env.get("LC_ALL"), env.get("LC_MESSAGES"), env.get("LANG"), env.get("LANGUAGE")),
     } };
-    const code = cli.run(gpa, init.io, .{ .darkroom = .{ .ctx = &room, .run = Room.run }, .decoder = .{ .helper = helper }, .terminal = terminal, .interrupt = &interrupt, .in = &in_file.interface, .temp_dir = temp_dir, .config_dir = config_dir orelse home_config, .update = .{ .exe = exe } }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
+    const code = cli.run(gpa, init.io, .{ .darkroom = .{ .ctx = &room, .run = Room.run }, .decoder = .{ .helper = helper }, .terminal = terminal, .interrupt = &interrupt, .in = &in_file.interface, .temp_dir = temp_dir, .config_dir = config_dir orelse home_config, .update = source }, args[1..], &out_file.interface, &err_file.interface) catch return failure;
     out_file.interface.flush() catch return failure;
     err_file.interface.flush() catch return failure;
     return @backingInt(code);

@@ -32,6 +32,7 @@ sh install.sh --from ~/Downloads/bayerz
   ✓ Archive    bayerz-0.10.12-linux-x86_64-v3.tar.gz (SHA-256 matches)
   ✓ Install    ~/.local/share/bayerz/versions/0.10.12 (previous: 0.10.11)
   ✓ Link       ~/.local/bin/bayerz → ~/.local/share/bayerz/current/bayerz
+  ✓ Menu       Bayerz is in the applications menu
   Bayerz 0.10.12 is installed. Start with bayerz help.
 ```
 
@@ -47,7 +48,8 @@ sh install.sh --from ~/Downloads/bayerz
 
 The files go in `~/.local/share/bayerz`, with one folder per version, and `~/.local/bin/bayerz`
 points to the one in use. If `~/.local/bin` is not in your `PATH`, the installer prints the line to
-add for bash, zsh or fish.
+add for bash, zsh or fish. The installer also puts Bayerz in the applications menu, with its icon, and
+among the programs that open RAW files ([launcher](../command-line/launcher.md)).
 
 | Option | What it does |
 | --- | --- |
@@ -76,11 +78,11 @@ You can always build Bayerz from its source code. All it needs is the Zig compil
 exactly, from `ziglang.org/download`; there are no libraries or other compilers to install.
 
 ```console
-git clone --branch v0.16.1 https://github.com/pankaspe/bayerz.git
+git clone --branch v0.16.2 https://github.com/pankaspe/bayerz.git
 cd bayerz
 zig build -Doptimize=fast       # about 3 minutes the first time
 ./zig-out/bin/bayerz version
-bayerz 0.16.1
+bayerz 0.16.2
 ```
 
 > [!NOTE]
@@ -120,5 +122,7 @@ bayerz darkroom photo.ORF
 ```
 
 > [!TIP]
-> To remove a Bayerz put there by the installer, run `rm -r ~/.local/share/bayerz
-> ~/.local/bin/bayerz`. Your photos and their edits stay where they are.
+> To remove a Bayerz put there by the installer, run `bayerz launcher --remove` and then `rm -r
+> ~/.local/share/bayerz ~/.local/bin/bayerz`. Your photos and their edits stay where they are, but
+> the Library's galleries go, because they are kept in that folder: copy `galleries.txt` first if you
+> want them back one day.

@@ -109,10 +109,14 @@ explained at its top). Run as the user, never as root (it refuses):
    `bayerz version` from there (anything but `bayerz X.Y.Z` removes it), points `previous` at
    the old `current` and `current` at the new version, then links `~/.local/bin/bayerz` (never
    over a file or link that is not its own), and tells how to add `~/.local/bin` to the PATH.
+7. Runs `bayerz launcher`: the entry in the applications menu and its icon, embedded in the
+   program (the archive keeps its three files). A version without the command is installed all
+   the same. An update writes them at the new version's first window (`src/dist/launcher.zig`).
 
 The root is `$XDG_DATA_HOME/bayerz` when that is set, else `~/.local/share/bayerz`. Run again on
-the installed version, it changes nothing. Removing Bayerz: `rm -r ~/.local/share/bayerz
-~/.local/bin/bayerz`. Its tests (`tests/install_sh_test.zig`, in `zig build test`) run it under
+the installed version, it changes nothing. Removing Bayerz: `bayerz
+launcher --remove`, then `rm -r ~/.local/share/bayerz ~/.local/bin/bayerz` (the Library's galleries
+are in the first folder). Its tests (`tests/install_sh_test.zig`, in `zig build test`) run it under
 dash on releases signed with a test key.
 
 ## How `bayerz update` installs

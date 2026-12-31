@@ -40,6 +40,8 @@ pub const filterbar = @import("filterbar.zig");
 pub const sources = @import("sources.zig");
 /// The darkroom program itself (`bayerz darkroom`).
 pub const app = @import("app.zig");
+/// When photos outside every place were taken.
+pub const PairTimes = @import("PairTimes.zig");
 /// One task at a time on a thread of its own.
 pub const Lane = @import("Lane.zig").Lane;
 /// Which open photos keep their decoded RAW.

@@ -132,3 +132,4 @@ how Bayerz is made. The command line comes last, since you never need it to edit
   - [darkroom](command-line/darkroom.md)
   - [mcp](command-line/mcp.md)
   - [update](command-line/update.md)
+  - [launcher](command-line/launcher.md)

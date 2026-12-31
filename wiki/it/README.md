@@ -127,3 +127,4 @@ passa a [Come funziona Bayerz](how-it-works/sensor-to-picture.md).
   - [darkroom](command-line/darkroom.md)
   - [mcp](command-line/mcp.md)
   - [update](command-line/update.md)
+  - [launcher](command-line/launcher.md)

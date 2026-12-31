@@ -64,6 +64,7 @@ const retouch_ui = @import("retouch.zig");
 const history = @import("history.zig");
 const Library = @import("Library.zig");
 const Places = @import("Places.zig");
+const PairTimes = @import("PairTimes.zig");
 const Thumbnails = @import("Thumbnails.zig");
 const grid_view = @import("grid.zig");
 const shot = @import("shot.zig");
@@ -1637,6 +1638,9 @@ const App = struct {
     place_remove: ?u16 = null,
     /// The Library's file operations (copy, move, trash, delete), one request at a time.
     filing: Lane(filing.Task),
+    /// When the photos outside every place were taken, and the list last asked about.
+    pair_times: PairTimes,
+    pairs_asked: ?@FieldType(Library, "full_listing") = null,
     /// The request that waits for the ratings asked before it.
     filing_next: ?filing.Task = null,
     /// The photos' ratings written into their sidecars.
@@ -1735,6 +1739,7 @@ const App = struct {
 
     fn deinit(app: *App) void {
         app.stopThreads();
+        app.pair_times.deinit();
         app.updates.deinit();
         app.report.deinit();
         app.gpa.free(app.cards_shown);
@@ -2567,6 +2572,7 @@ const App = struct {
             left.deinit();
         }
         app.places.stop();
+        app.pair_times.stop();
         app.thumbnails.stop();
         app.export_queue.stop();
         if (app.dialog) |d| d.finish();
@@ -2874,6 +2880,7 @@ const App = struct {
             try app.refreshListing();
             changed = true;
         }
+        if (try app.pair_times.step()) changed = true;
         if (try app.places.step()) {
             try app.refreshListing();
             changed = true;
@@ -3657,6 +3664,41 @@ const App = struct {
         st.naming = .{ .add_picked = true };
     }
 
+    /// The list as the window will show it once everything is read, waited for (for a picture).
+    fn settlePairs(app: *App, pool: *isolate.Pool) !void {
+        try app.pair_times.start(.{ .pool = pool });
+        try app.applyFilter();
+        while (app.pair_times.busy()) {
+            if (!try app.pair_times.step()) try std.Io.sleep(app.io, .fromMilliseconds(2), .awake);
+        }
+        _ = try app.pair_times.step();
+        try app.applyFilter();
+    }
+
+    /// `taken` filled for the photos listed that no place holds, from what was read of them; those
+    /// that share a name, RAW and JPEG, are asked for when the list is new. `placed`: the folder
+    /// shown is a place's, whose scan says it all.
+    fn outsideTimes(app: *App, a: Allocator, placed: bool, taken: []?i64) !void {
+        const lib = &app.library;
+        const full = lib.full.items;
+        const ask = app.pairs_asked != lib.full_listing;
+        app.pairs_asked = lib.full_listing;
+        if (placed) return;
+        const files = try a.alloc(bz_library.pairs.File, full.len);
+        for (files, full) |*f, e| f.* = if (e.folder) .{} else .{ .path = e.name };
+        const jpeg = try a.alloc(?u32, full.len);
+        try bz_library.pairs.byName(a, files, jpeg);
+        var wanted: std.ArrayList([]const u8) = .empty;
+        for (jpeg, 0..) |j, i| if (j) |k| for ([_]usize{ i, k }) |n| {
+            // Of a gallery or the timeline, those the index has.
+            if (lib.byPath() and full[n].photo != null) continue;
+            const path = try lib.fullPath(a, n);
+            taken[n] = app.pair_times.taken(path);
+            if (ask) try wanted.append(a, path);
+        };
+        if (ask) try app.pair_times.ask(wanted.items);
+    }
+
     /// The Library's list narrowed by the filter bar's filter, and the bar's counts made, when
     /// the list, the index or the filter changed since. A folder outside every place has no
     /// facts to filter by: shown whole.
@@ -3670,6 +3712,7 @@ const App = struct {
         h.update(std.mem.asBytes(&lib.full_listing));
         h.update(std.mem.asBytes(&x.generation));
         h.update(std.mem.asBytes(&fb.available));
+        h.update(std.mem.asBytes(&app.pair_times.generation));
         h.update(std.mem.asBytes(&lib.opened_generation));
         const key = h.final() | 1;
         if (key == fb.key) return;
@@ -3696,6 +3739,7 @@ const App = struct {
             const when = x.photos.items[k].taken;
             if (when != bz_library.Index.no_time) t.* = when;
         };
+        try app.outsideTimes(a, at != null, taken);
         try lib.setPairs(taken);
         if (!fb.available) return lib.narrow(null);
         // The photos' facts (folders always shown, never counted).
@@ -4293,6 +4337,13 @@ const App = struct {
         }
         if (ask == .delete) {
             const paths = app.deleting orelse return;
+            // More goes than the sheet said (their times were read meanwhile): said first.
+            const jpegs = try app.countJpegs(paths);
+            if (jpegs > app.deleting_jpegs) {
+                app.deleting_jpegs = jpegs;
+                app.deleting_focus = true;
+                return;
+            }
             app.deleting = null;
             defer freePaths(app.gpa, paths);
             return app.startFiling(.delete, paths, null);
@@ -4345,13 +4396,24 @@ const App = struct {
         const Times = struct {
             app: *App,
             pub fn taken(t: @This(), path: []const u8) ?i64 {
-                const pl = t.app.placeOfFolder(path) orelse return null;
+                const pl = t.app.placeOfFolder(path) orelse return t.app.pair_times.takenNow(path);
                 const x = &t.app.places.index;
-                const when = x.photos.items[x.find(pl.place, pl.inside) orelse return null].taken;
-                return if (when == bz_library.Index.no_time) null else when;
+                const ph = x.photos.items[x.find(pl.place, pl.inside) orelse return null];
+                // Another file by that name since the scan: not known.
+                if (ph.taken == bz_library.Index.no_time or !PairTimes.unchanged(t.app.io, path, ph.size, ph.mtime)) return null;
+                return ph.taken;
             }
         };
         return bz_library.pairs.onDisk(a, app.io, paths, Times{ .app = app });
+    }
+
+    /// How many of the photos `paths` take a JPEG with them.
+    fn countJpegs(app: *App, paths: []const []const u8) !u32 {
+        var arena: std.heap.ArenaAllocator = .init(app.gpa);
+        defer arena.deinit();
+        var n: u32 = 0;
+        for (try app.jpegsOf(arena.allocator(), paths)) |j| n += @intFromBool(j != null);
+        return n;
     }
 
     /// Hands the photos `paths` to the file lane, once the ratings asked are in their sidecars;
@@ -4791,8 +4853,7 @@ const App = struct {
         if (paths.len == 0) return app.say_notice(.filing_none);
         app.dropDeleting();
         app.deleting = try dupePaths(app.gpa, paths);
-        app.deleting_jpegs = 0;
-        for (try app.jpegsOf(arena.allocator(), paths)) |j| app.deleting_jpegs += @intFromBool(j != null);
+        app.deleting_jpegs = try app.countJpegs(paths);
         app.deleting_focus = true;
     }
 
@@ -6370,6 +6431,20 @@ const Drag = struct {
     }
 };
 
+/// Bayerz in the desktop's menu, for an install that has never been there (one updated from a
+/// version before the menu's entry) or whose entry is an older version's.
+fn inMenu(gpa: Allocator, io: std.Io, source: bz_dist.update.Source) void {
+    const place: bz_dist.launcher.Place = .{ .location = source.location() orelse return, .data_home = source.data_home orelse return };
+    const did = bz_dist.launcher.put(gpa, io, place, .start) catch |err| {
+        // A version gone back from, still open: the current one's entry stays.
+        if (err != error.NotCurrent) std.log.info("applications menu: entry not written ({t})", .{err});
+        return;
+    };
+    if (!did.written) return;
+    logging.say("applications menu: entry written", .{});
+    if (source.refresh_menu) bz_dist.launcher.refresh(gpa, io, place);
+}
+
 /// Runs the darkroom with `args` (after the command's name); `decoder` is `bayerz-decode`.
 /// Returns the exit code: 2 for arguments not understood.
 pub fn main(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []const []const u8) !u8 {
@@ -6606,6 +6681,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     logging.showDetail(timings);
     // A window's session, not a picture written for a test.
     if (png == null) if (env.state_dir) |dir| logging.begin(io, dir);
+    if (png == null) inMenu(gpa, io, env.update);
 
     var pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = 1 });
     defer pool.deinit();
@@ -6697,6 +6773,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
         .opening = .{ .io = io },
         .developing = .{ .io = io },
         .filing = .{ .io = io },
+        .pair_times = .init(gpa, io),
         .rating = .{ .io = io },
         .updates = .init(gpa, io, env.update, core.version),
         .report = .{ .gpa = gpa },
@@ -6811,7 +6888,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             // The thumbnails all made first, here.
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
             // The list as the window will show it: filtered, its series stacked.
-            try app.applyFilter();
+            try app.settlePairs(&library_pool);
             _ = try app.serviceThumbnails();
             if (png_kind == .viewer or png_kind == .compare) {
                 const first = Viewer.end(&app.library, false) orelse return 1;
@@ -6834,7 +6911,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
             // The Library's thumbnails made first, for the strip under the photo.
             app.shell.filmstrip = true;
             try thumbnails.start(.{ .pool = &thumb_pool }, if (context) |*ctx| ctx else null);
-            try app.applyFilter();
+            try app.settlePairs(&library_pool);
             _ = try app.serviceThumbnails();
             while (thumbnails.busy()) {
                 if (!try thumbnails.step()) try std.Io.sleep(io, .fromMilliseconds(2), .awake);
@@ -6845,6 +6922,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     try app.opening.start();
     try app.developing.start();
     try app.filing.start();
+    try app.pair_times.start(.{ .pool = &library_pool });
     try app.rating.start();
     try app.updates.lane.start();
     if (png == null) try places.start(.{ .pool = &library_pool });
@@ -6864,6 +6942,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     app.opening.setWake(p);
     app.developing.setWake(p);
     app.filing.setWake(p);
+    app.pair_times.lane.setWake(p);
     app.rating.setWake(p);
     app.updates.lane.setWake(p);
     places.lane.setWake(p);

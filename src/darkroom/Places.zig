@@ -179,7 +179,7 @@ pub fn marksOf(gpa: Allocator, io: std.Io, root: []const u8, found: scan.Found) 
 
 /// What the helper reads of `root/path`: the hash of its first bytes and its facts; no facts
 /// when it cannot be read.
-fn readOne(gpa: Allocator, io: std.Io, reader: Reader, root: []const u8, path: []const u8) Task.Result {
+pub fn readOne(gpa: Allocator, io: std.Io, reader: Reader, root: []const u8, path: []const u8) Task.Result {
     var r: Task.Result = .{};
     const abs = std.fs.path.join(gpa, &.{ root, path }) catch return r;
     defer gpa.free(abs);

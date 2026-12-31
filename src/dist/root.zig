@@ -8,6 +8,7 @@ pub const minisign = @import("minisign.zig");
 pub const sums = @import("sums.zig");
 pub const release = @import("release.zig");
 pub const install = @import("install.zig");
+pub const launcher = @import("launcher.zig");
 pub const fetch = @import("fetch.zig");
 pub const update = @import("update.zig");
 pub const changes = @import("changes.zig");
@@ -25,6 +26,7 @@ pub const releases_url = "https://github.com/pankaspe/bayerz/releases";
 
 test {
     _ = sums;
+    _ = launcher;
     _ = @import("tests/minisign_test.zig");
     _ = @import("tests/release_test.zig");
     _ = @import("tests/install_test.zig");

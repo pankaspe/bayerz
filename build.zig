@@ -224,6 +224,7 @@ fn engineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
             .{ .name = "dist_options", .module = dist_options.createModule() },
         },
     });
+    dist.addAnonymousImport("logo_svg", .{ .root_source_file = b.path("assets/logo.svg") });
     // Exports: recipes, presets read from a file anyone may have written, profiles, metadata,
     // the file written whole.
     const exporter = b.createModule(.{

@@ -6,6 +6,29 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.2] - 2026-12-31
+
+Bayerz in the applications menu, and a RAW never takes along a JPEG that is not its own.
+
+### Added
+- **An entry in the applications menu**, with the icon: it opens the Library, and RAW files can be opened with Bayerz from the file manager. The window has its icon in the taskbar. `install.sh` writes it,
+  without root; after an update from an older version the first start does. An entry changed by hand is left as it is, and one taken away is not put back.
+- `bayerz launcher` writes the entry when asked, `bayerz launcher --remove` takes it away (before uninstalling, too).
+
+### Changed
+- **A RAW and a JPEG of one name are one photo only when both say when they were taken, within two seconds.** Where either does not say, they are now two photos, in every folder.
+
+### Fixed
+- **In a folder outside the Library's own, an unrelated JPEG with a RAW's name was moved, put in the trash or deleted with it**: the name alone paired them. Their times are now read as soon as the folder is
+  opened; until then they are two photos, and what is done to one is not done to the other.
+- A file replaced by another of the same name since it was read is no longer taken for the one before when photos are moved or deleted.
+- Deleting for good asks again when more JPEGs would go than the question said.
+- The instructions to remove Bayerz say that the Library's galleries go with its folder.
+
+### Known limits
+- "Open with" does not offer Bayerz for SRW, RWL and ORI files on desktops that have no name for them.
+- The update from the window, from one published release to the next, is still to be tried.
+
 ## [0.16.1] - 2026-12-31
 
 The first public release: 0.16.0 with a new signing key.

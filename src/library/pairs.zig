@@ -1,7 +1,8 @@
-//! A RAW and the JPEG of the same shot, told by their names: in one folder, the same name but
-//! for the extension. They are one photo, the RAW, and the JPEG goes where it goes. Two of
-//! either kind under one name pair with nothing (which goes with which is not known), nor do
-//! files taken at different times (a camera's counter come round again).
+//! A RAW and the JPEG of the same shot: in one folder, the same name but for the extension, taken
+//! at the same time. They are one photo, the RAW, and the JPEG goes where it goes, to the trash
+//! too: so a name alone is not enough (a camera's counter comes round again), and where either
+//! time is not known they stay two photos. Two of either kind under one name pair with nothing
+//! (which goes with which is not known).
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -13,7 +14,7 @@ pub const File = struct {
     path: []const u8 = "",
     /// Tells apart equal paths of different places.
     place: u16 = 0,
-    /// Seconds by the camera's clock; null: not known.
+    /// Seconds by the camera's clock; null: not known, or not read yet.
     taken: ?i64 = null,
 };
 
@@ -45,6 +46,22 @@ fn stemOf(f: File) Stem {
 /// `jpeg[i]`: the number of the JPEG of the RAW `files[i]`, null when it has none (and for every
 /// file that is not a RAW).
 pub fn find(gpa: Allocator, files: []const File, jpeg: []?u32) Allocator.Error!void {
+    try byName(gpa, files, jpeg);
+    for (files, jpeg) |f, *j| if (j.*) |k| {
+        if (!together(f.taken, files[k].taken)) j.* = null;
+    };
+}
+
+/// Whether both times are known and one shot's.
+fn together(a: ?i64, b: ?i64) bool {
+    const x = a orelse return false;
+    const y = b orelse return false;
+    return (std.math.sub(i64, @max(x, y), @min(x, y)) catch return false) <= slack;
+}
+
+/// `find` by the names alone: the files whose times are worth reading. Never enough to do
+/// anything to a JPEG.
+pub fn byName(gpa: Allocator, files: []const File, jpeg: []?u32) Allocator.Error!void {
     std.debug.assert(jpeg.len == files.len);
     @memset(jpeg, null);
     var stems: std.HashMapUnmanaged(Stem, Found, StemContext, 80) = .empty;
@@ -64,16 +81,13 @@ pub fn find(gpa: Allocator, files: []const File, jpeg: []?u32) Allocator.Error!v
     var it = stems.valueIterator();
     while (it.next()) |s| {
         if (s.jpegs != 1 or s.raws != 1) continue;
-        if (files[s.raw].taken) |a| if (files[s.jpeg].taken) |b| {
-            if ((std.math.sub(i64, @max(a, b), @min(a, b)) catch continue) > slack) continue;
-        };
         jpeg[s.raw] = s.jpeg;
     }
 }
 
 /// The JPEG of each photo of `paths` (absolute) as their folders are now on the disk, by its
 /// name, null for those without one; none for a RAW whose JPEG is in `paths` itself. Texts in
-/// `arena`. `times.taken(path)` says when a file was taken, null when not known.
+/// `arena`. `times.taken(path)` says when a file, as it is now, was taken; null when not known.
 pub fn onDisk(arena: Allocator, io: std.Io, paths: []const []const u8, times: anytype) Allocator.Error![]?[]const u8 {
     const out = try arena.alloc(?[]const u8, paths.len);
     @memset(out, null);
@@ -97,7 +111,7 @@ pub fn onDisk(arena: Allocator, io: std.Io, paths: []const []const u8, times: an
             },
         };
         const jpeg = try arena.alloc(?u32, files.items.len);
-        try find(arena, files.items, jpeg);
+        try byName(arena, files.items, jpeg);
         // The times asked only of the files that pair by name.
         for (files.items, jpeg) |*f, j| if (j) |k| {
             f.taken = times.taken(try std.fs.path.join(arena, &.{ folder, f.path }));

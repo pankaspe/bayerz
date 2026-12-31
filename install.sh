@@ -13,9 +13,13 @@
 #   4. unpacks the three files into ~/.local/share/bayerz/versions/X.Y.Z, runs
 #      `bayerz version` from there, then points ~/.local/share/bayerz/current at it (the
 #      version it replaces becomes `previous`, for `bayerz update --rollback`);
-#   5. links ~/.local/bin/bayerz to ~/.local/share/bayerz/current/bayerz.
+#   5. links ~/.local/bin/bayerz to ~/.local/share/bayerz/current/bayerz;
+#   6. runs `bayerz launcher`: Bayerz in the applications menu, with its icon (two files in
+#      ~/.local/share/applications and ~/.local/share/icons).
 #
-# Newer versions later: `bayerz update`. To remove Bayerz:
+# Newer versions later: `bayerz update`. To remove Bayerz (the first folder also holds the
+# Library's galleries; your photos and their edits are elsewhere, and stay):
+#   bayerz launcher --remove
 #   rm -r ~/.local/share/bayerz ~/.local/bin/bayerz
 #
 # Options: --version X.Y.Z   a given release instead of the latest (also an older one)
@@ -350,6 +354,15 @@ else
 fi
 ok Link "$(tilde "$bindir/bayerz") ${dim}$s_to $(tilde "$target")$off"
 
+# --- In the applications menu -----------------------------------------------------------
+
+# Versions before 0.16.2 have no such command; and Bayerz works without the entry.
+if "$target" launcher >/dev/null 2>&1; then
+    ok Menu "Bayerz is in the applications menu"
+else
+    step Menu "no entry in the applications menu ${dim}(start it with 'bayerz darkroom')$off"
+fi
+
 case ":${PATH-}:" in
 *":$bindir:"*) ;;
 *)
@@ -361,4 +374,4 @@ esac
 
 [ -n "$spaced" ] || printf '\n'
 printf '  %sBayerz %s is installed.%s Start with %sbayerz help%s.\n' "$green$bold" "$version" "$off" "$bold" "$off"
-printf '  %sNewer versions: bayerz update. To remove: rm -r %s %s/bayerz%s\n\n' "$dim" "$(tilde "$root")" "$(tilde "$bindir")" "$off"
+printf '  %sNewer versions: bayerz update. To remove: bayerz launcher --remove; rm -r %s %s/bayerz%s\n\n' "$dim" "$(tilde "$root")" "$(tilde "$bindir")" "$off"

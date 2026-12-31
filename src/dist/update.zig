@@ -24,6 +24,10 @@ pub const Source = struct {
     fetcher: ?fetch.Fetcher = null,
     /// Where releases are published (`/latest/download/FILE`, `/download/vX.Y.Z/FILE`).
     releases_url: []const u8 = root.releases_url,
+    /// Where the menu's entry goes (`$XDG_DATA_HOME`, else `~/.local/share`); null: nowhere.
+    data_home: ?[]const u8 = null,
+    /// The desktop is told when the entry changes (not in tests).
+    refresh_menu: bool = true,
 
     pub fn location(s: *const Source) ?install.Location {
         return install.locate(s.exe orelse return null);
