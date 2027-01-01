@@ -75,6 +75,9 @@ pub const MakerNote = struct {
                 if (v.len() == 4) s.black_levels_14bit = .{ v.get(0), v.get(1), v.get(2), v.get(3) };
             }
             if (ip.int(T.valid_bits)) |v| s.valid_bits = v;
+            if (ip.ints(T.sensor_calibration, 2)) |v| {
+                if (v.len() == 2) s.baseline_exposure = exposureOf(v.get(1));
+            }
             // The count before a 1 and two zero bytes; zero (E-M5 II High Res, not compressed)
             // is taken as not given.
             if (ip.int(T.raw_stream_header)) |n| s.stream_header = if (n == 0) null else n +| 2;
@@ -122,6 +125,15 @@ pub const MakerNote = struct {
     }
 };
 
+/// The default exposure a body asks for with the second of its two calibration numbers: half a
+/// stop at 256, a stop less for every doubling, to a hundredth (as Adobe's converter writes it
+/// for the same files). Null for a number no body writes.
+pub fn exposureOf(calibration: u64) ?f64 {
+    if (calibration < 32 or calibration > 2048) return null;
+    const stops = 0.5 + @log2(256 / @as(f64, @floatFromInt(calibration)));
+    return @round(stops * 100) / 100;
+}
+
 /// What Bayerz reads from the maker note.
 pub const Summary = struct {
     serial_number: ?[]const u8 = null,
@@ -137,6 +149,8 @@ pub const Summary = struct {
     black_levels_14bit: ?[4]u64 = null,
     /// Bits of a sample that carry data.
     valid_bits: ?u64 = null,
+    /// How many stops to brighten the picture by default.
+    baseline_exposure: ?f64 = null,
     /// Bytes before the compressed sensor data.
     stream_header: ?u64 = null,
     /// Camera colour matrix, 256 = 1.0, rows summing to 256.

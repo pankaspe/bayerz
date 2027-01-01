@@ -364,6 +364,24 @@ test "load: format 5 and 6 levels as written, 14 bits, a known camera, borders o
     }
 }
 
+test "load: under the sensor's own sensitivity, the model's low white and exposure" {
+    const gpa = testing.allocator;
+    const px = try smooth(gpa, 28, 4, 12);
+    defer gpa.free(px);
+    for ([_]struct { iso: u16, white: f32, exposure: f64 }{
+        .{ .iso = 100, .white = 2095, .exposure = -1 },
+        .{ .iso = 160, .white = 2095, .exposure = -1 },
+        .{ .iso = 200, .white = 4095, .exposure = 0 },
+    }) |case| {
+        const file = try raw_testing.rw2File(gpa, px, 28, .{ .layout = .format6_12, .model = "DMC-GX85", .iso = case.iso });
+        defer gpa.free(file);
+        var image = try loader.load(gpa, testing.io, .init(file), null);
+        defer image.deinit(gpa);
+        try testing.expectEqual(@as([4]f32, @splat(case.white)), image.white);
+        try testing.expectEqual(case.exposure, image.color.baseline_exposure);
+    }
+}
+
 test "load: black levels at or above white are refused" {
     const gpa = testing.allocator;
     const px = try smooth(gpa, 14, 2, 14);

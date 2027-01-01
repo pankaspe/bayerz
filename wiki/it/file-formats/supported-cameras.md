@@ -377,36 +377,95 @@ Se una fotocamera non è nell'elenco, non l'abbiamo provata. Bayerz potrebbe riu
 | E-1 | ORF | Verificata |
 | E-10 | ORF | Verificata |
 | E-20,E-20N,E-20P | ORF | Verificata |
+| E-3 | ORF | Verificata |
+| E-300 | ORF | Verificata |
+| E-330 | ORF | Verificata |
+| E-400 | ORF | Verificata |
+| E-410 | ORF | Verificata |
+| E-420 | ORF | Verificata |
+| E-450 | ORF | Verificata |
+| E-5 | ORF | Verificata |
+| E-500 | ORF | Verificata |
+| E-510 | ORF | Verificata |
+| E-620 | ORF | Verificata |
+| E-M1 | ORF | Verificata |
 | E-M10 | ORF | Verificata |
+| E-M10 Mark III | ORF | Verificata |
+| E-M10MarkII | ORF | Verificata |
+| E-M10MarkIV | ORF | Verificata |
 | E-M1MarkII | ORF | Verificata |
+| E-M1MarkIII | ORF | Verificata |
+| E-M1X | ORF | Verificata |
+| E-M5 | ORF | Verificata |
+| E-M5MarkIII | ORF | Verificata |
+| E-P1 | ORF | Verificata |
+| E-P2 | ORF | Verificata |
+| E-P3 | ORF | Verificata |
 | E-P5 | ORF | Verificata |
+| E-P7 | ORF | Verificata |
+| E-PL1 | ORF | Verificata |
+| E-PL10 | ORF | Verificata |
+| E-PL2 | ORF | Verificata |
+| E-PL3 | ORF | Verificata |
+| E-PL5 | ORF | Verificata |
+| E-PL6 | ORF | Verificata |
+| E-PL7 | ORF | Verificata |
+| E-PL8 | ORF | Verificata |
+| E-PL9 | ORF | Verificata |
+| E-PM1 | ORF | Verificata |
+| E-PM2 | ORF | Verificata |
 | OM-1 | ORF | Verificata |
 | OM-1 | ORI | Verificata |
+| OM-1MarkII | ORF | Verificata |
 | OM-3 | ORF | Verificata |
 | OM-5 | ORF | Verificata |
 | OM-5MarkII | ORF | Verificata |
+| PEN | ORF | Verificata |
+| PEN-F | ORF | Verificata |
 
 ## Panasonic
 
 | Fotocamera | File | Esito |
 | --- | --- | --- |
+| DC-G100 | RW2 | Verificata |
 | DC-G9 | RW2 | Verificata |
+| DC-G95 | RW2 | Verificata |
 | DC-G9M2 | RW2 | Verificata |
+| DC-GF10 | RW2 | Verificata |
 | DC-GH5 | RW2 | Verificata |
 | DC-GH5M2 | RW2 | Verificata |
 | DC-GH5S | RW2 | Verificata |
 | DC-GH6 | RW2 | Verificata |
 | DC-GH7 | RW2 | Verificata |
+| DC-GX800 | RW2 | Verificata |
+| DC-GX9 | RW2 | Verificata |
 | DC-S1 | RW2 | Verificata |
 | DC-S1R | RW2 | Verificata |
 | DC-S5 | RW2 | Verificata |
 | DMC-FZ8 | RAW | Verificata |
+| DMC-G10 | RW2 | Verificata |
+| DMC-G2 | RW2 | Verificata |
+| DMC-G3 | RW2 | Verificata |
+| DMC-G5 | RW2 | Verificata |
+| DMC-G6 | RW2 | Verificata |
+| DMC-G7 | RW2 | Verificata |
+| DMC-G8 | RW2 | Verificata |
 | DMC-GF1 | RW2 | Verificata |
+| DMC-GF2 | RW2 | Verificata |
+| DMC-GF6 | RW2 | Verificata |
+| DMC-GF7 | RW2 | Verificata |
+| DMC-GF8 | RW2 | Verificata |
 | DMC-GH1 | RW2 | Verificata |
 | DMC-GH2 | RW2 | Verificata |
 | DMC-GH3 | RW2 | Verificata |
 | DMC-GH4 | RW2 | Verificata |
+| DMC-GM1 | RW2 | Verificata |
+| DMC-GM1S | RW2 | Verificata |
+| DMC-GM5 | RW2 | Verificata |
+| DMC-GX1 | RW2 | Verificata |
 | DMC-GX7 | RW2 | Verificata |
+| DMC-GX8 | RW2 | Verificata |
+| DMC-GX85 | RW2 | Verificata |
 | DMC-LX1 | RAW | Verificata |
 | DMC-LX7 | RW2 | Verificata |
 
@@ -626,7 +685,7 @@ Se una fotocamera non è nell'elenco, non l'abbiamo provata. Bayerz potrebbe riu
 
 ## Colori noti, nessun file provato
 
-E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2, NIKON D1, PENTAX K-m, PENTAX \*ist DL2, NX100, NX300M, GX-1S.
+E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2, NIKON D1, PENTAX K-m, PENTAX \*ist DL2, NX100, NX300M, GX-1S, DC-GF9.
 
 ## Manca una fotocamera
 

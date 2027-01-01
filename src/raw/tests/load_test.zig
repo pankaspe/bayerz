@@ -32,6 +32,25 @@ fn imageProcessing(file: []const u8) Tiff.Ifd {
     return m.olympus_note.?.sub(olympus.tag.main.image_processing).?;
 }
 
+test "an ORF's own default exposure wins over the model's" {
+    const gpa = testing.allocator;
+    const w = 64;
+    const h = 48;
+    const px = try raw_testing.sensorPattern(gpa, w, h, 7);
+    defer gpa.free(px);
+    const stream = try raw_testing.olympusCompress(gpa, px, w, h);
+    defer gpa.free(stream);
+    // The numbers of real bodies (E-M1 Mark II, OM-1, OM-5), then two that no body writes: the
+    // database's OM-1.
+    for ([_]struct { u16, f64 }{ .{ 206, 0.81 }, .{ 281, 0.37 }, .{ 290, 0.32 }, .{ 512, -0.5 }, .{ 0, 0.37 }, .{ 65535, 0.37 } }) |case| {
+        const file = try raw_testing.orfWith(gpa, w, h, .{ .strips = &.{stream}, .crop = .{ 2, 2, w - 4, h - 4 }, .sensor_calibration = .{ 4095, case[0] } });
+        defer gpa.free(file);
+        var image = try load(gpa, file, null);
+        defer image.deinit(gpa);
+        try testing.expectEqual(case[1], image.color.baseline_exposure);
+    }
+}
+
 test "an OM-1 ORF: levels, areas, pattern and white balance from the file" {
     const gpa = testing.allocator;
     const w = 64;

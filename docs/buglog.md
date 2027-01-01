@@ -10,6 +10,13 @@ what to do if it shows again.
 
 ## Open
 
+### ORF at LOW on the author's OM-1: not seen (2027-01-01, 0.16.7, raw)
+The default exposure now comes from ImageProcessing 0x0805 (second number n: 0.5 + log2(256 / n), as Adobe's converter does on every sample and on files changed by hand). The E-M10 III and IV write 512 at ISO 100, a
+stop under their 256. No OM-1 file under ISO 200 in the archive: to check with one at LOW 80 or 100.
+
+### The E-M5's white is measured on one file (2027-01-01, 0.16.7, raw)
+Clipped sites at 3789-3792 (ISO 200), Adobe's white 4000: the database has 3785. To check on a second E-M5 and at other sensitivities.
+
 ### Windows: 14 tests of the whole suite fail under Wine (2026-12-31, 0.16.5, port; 22 and 2 crashes before 0.16.6)
 The first time the whole suite was run for Windows (`zig build test -Dtarget=x86_64-windows -fwine -j1`): 22 failed and 2 crashed. 0.16.6 wrote paths the same way on every system (`core.path`): the Library's folders,
 index, scans and pairs work. Left, with their modules run again one by one on 2027-01-01:

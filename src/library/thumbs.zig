@@ -11,7 +11,8 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 
 pub const magic = "BZTH";
-pub const version: u8 = 1;
+/// Raised as well when photos already seen come out with other colours or exposure.
+pub const version: u8 = 2;
 /// The longer side of a thumbnail made.
 pub const side = 384;
 /// The longer side of a thumbnail read (one a little larger is still a thumbnail).

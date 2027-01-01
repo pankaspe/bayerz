@@ -12,8 +12,9 @@ with where it comes from and under what terms.
   `WhiteLevel`, except the OM-1's, measured by us on the author's files.
 - **From:** DNG files written by **Adobe DNG Converter** from RAW files: the author's own
   (OM-1) and, for the other models, sample files from **raw.pixls.us**
-  (<https://raw.pixls.us>), the community archive of RAW samples, whose files are released
-  under CC0 1.0 (public domain). The samples are never committed.
+  (<https://raw.pixls.us>), the community archive of RAW samples, and **RawDB**
+  (<https://rawdb.dnglab.org>), dnglab's; only files released under CC0 1.0 (public domain) are
+  taken from either. The samples are never committed.
   The `source` field of each entry names the converter's version (today:
   `Adobe DNG Converter 19.0 (Windows)`, run under Wine). The values are extracted by
   `zig build camera-entry -- FILE.dng`; nothing is typed by hand.
@@ -31,6 +32,8 @@ with where it comes from and under what terms.
 | OM Digital Solutions OM-3, OM-5, OM-5 Mark II | Adobe DNG Converter 19.0 (Windows) |
 | Olympus E-M1 Mark II, E-M5 Mark II, E-M10, E-P5 | Adobe DNG Converter 19.0 (Windows) |
 | Olympus E-1, E-10, E-20 | Adobe DNG Converter 19.0 (Windows) |
+| Olympus PEN-F, E-M, E-P, E-PL, E-PM and E-3 to E-620, OM System OM-1 Mark II and PEN (37 more models) | Adobe DNG Converter 19.0 (Windows); E-M5 and OM-1 Mark II white measured |
+| Panasonic DMC-G, GF, GM, GX and DC-G, GF, GX (21 more models) | Adobe DNG Converter 19.0 (Windows); levels under ISO 200 by changing the samples' ISO |
 | Panasonic DMC-GH1, GF1, GH2, GH3, GH4, GX7, LX7 | Adobe DNG Converter 19.0 (Windows); GH1 white measured |
 | Panasonic DC-GH5, GH5S, GH5M2, G9, G9M2, GH6, GH7 | Adobe DNG Converter 19.0 (Windows); GH5M2 white measured, GH5S's left out |
 | Panasonic DC-S1, S1R, S5 | Adobe DNG Converter 19.0 (Windows); S1 white measured |

@@ -160,9 +160,10 @@ fn fromOrf(gpa: Allocator, pixels: Allocator, m: Metadata, diag: ?*Diagnostic) E
             for (levels) |l| above = above and w > l;
             if (above and w < white and w > white / 2) image.white = @splat(w);
         }
-        // An ORF has no default exposure of its own.
         if (camera.baseline_exposure) |b| image.color.baseline_exposure = b;
     }
+    // Newer bodies state the default exposure.
+    if (s.baseline_exposure) |b| image.color.baseline_exposure = b;
     image.orientation = orientationOf(m.exif);
     image.lens = s.lens();
     return image;
@@ -213,12 +214,13 @@ fn fromRw2(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
     if (s.wb) |wb| image.color.as_shot_neutral = .{ wb[1] / wb[0], 1, wb[1] / wb[2] };
     fromDatabase(&image.color, m.exif);
     if (cameraOf(m.exif)) |camera| {
-        if (camera.white) |w| {
+        const low = camera.lowAt(m.exif.iso);
+        if (if (low) |l| l.white else camera.white) |w| {
             var above = true;
             for (levels) |l| above = above and w > l;
             if (above and w < white and w > white / 2) image.white = @splat(w);
         }
-        if (camera.baseline_exposure) |b| image.color.baseline_exposure = b;
+        if (if (low) |l| l.baseline_exposure else camera.baseline_exposure) |b| image.color.baseline_exposure = b;
     }
     image.orientation = orientationOf(m.exif);
     image.lens = rw2.lens(m.ifd0, image.active_area, image.crop);

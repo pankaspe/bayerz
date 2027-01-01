@@ -32,6 +32,21 @@ pub const Camera = struct {
     /// Sony: the sensitivities under the sensor's own, which the camera makes by exposing more.
     pulled: ?Pulled = null,
 
+    /// Panasonic: what the sensor clips at, and the default exposure, under the sensor's own
+    /// sensitivity. The last whose `below` is over the photo's applies.
+    low: []const Low = &.{},
+
+    pub const Low = struct { below: u32, white: f32, baseline_exposure: f64 };
+
+    pub fn lowAt(c: Camera, iso: ?u32) ?Low {
+        const v = iso orelse return null;
+        var found: ?Low = null;
+        for (c.low) |l| if (v < l.below) {
+            found = l;
+        };
+        return found;
+    }
+
     /// Under ISO `below` a photo is `stops` lighter than its sensitivity says.
     pub const Pulled = struct { below: u32, stops: f64 };
 
@@ -69,8 +84,8 @@ pub fn find(make: []const u8, model: []const u8) ?*const Camera {
     return null;
 }
 
-/// Bodies sold under more than one name: what the file says, then the entry's model. Canon's, in
-/// America and in Japan (and China).
+/// Bodies sold under more than one name: what the file says, then the entry's model (Canon's in
+/// America, in Japan and in China).
 const other_names = [_][2][]const u8{
     .{ "Canon EOS DIGITAL REBEL XT", "Canon EOS 350D DIGITAL" },
     .{ "Canon EOS Kiss Digital N", "Canon EOS 350D DIGITAL" },
@@ -123,6 +138,30 @@ const other_names = [_][2][]const u8{
     .{ "Canon EOS Kiss X10i", "Canon EOS 850D" },
     .{ "Canon EOS KISS M", "Canon EOS M50" },
     .{ "Canon EOS KISS M2", "Canon EOS M50m2" },
+    // Panasonic's, by region, and bodies with the same sensor and colours as the one before.
+    .{ "DMC-G70", "DMC-G7" },
+    .{ "DMC-G80", "DMC-G8" },
+    .{ "DMC-G81", "DMC-G8" },
+    .{ "DMC-G85", "DMC-G8" },
+    .{ "DMC-GX80", "DMC-GX85" },
+    .{ "DMC-GX7MK2", "DMC-GX85" },
+    .{ "DMC-GM1S", "DMC-GM1" },
+    .{ "DC-G90", "DC-G95" },
+    .{ "DC-G91", "DC-G95" },
+    .{ "DC-G95D", "DC-G95" },
+    .{ "DC-G97", "DC-G95" },
+    .{ "DC-G99", "DC-G95" },
+    .{ "DC-G99D", "DC-G95" },
+    .{ "DC-G99M2", "DC-G95" },
+    .{ "DC-GX800", "DC-GF9" },
+    .{ "DC-GX850", "DC-GF9" },
+    .{ "DC-GX880", "DC-GF10" },
+    .{ "DC-GF90", "DC-GF10" },
+    .{ "DC-G100D", "DC-G100" },
+    .{ "DC-G110", "DC-G100" },
+    .{ "DC-GX7MK3", "DC-GX9" },
+    .{ "DC-S5D", "DC-S5" },
+    .{ "E-M10MarkIIIS", "E-M10 Mark III" },
 };
 
 /// Case-insensitive, trailing spaces ignored.
@@ -139,6 +178,10 @@ fn check(comptime c: Camera) void {
     if (c.black) |b| if (!(b >= 0 and b < c.white orelse 0)) @compileError("cameras.zon: " ++ name ++ ": black level without a white above it");
     if (c.baseline_exposure) |b| if (!(@abs(b) <= SensorImage.Color.max_baseline_exposure)) @compileError("cameras.zon: " ++ name ++ ": baseline exposure out of range");
     if (c.pulled) |p| if (p.below > 400 or !(p.stops > 0 and p.stops <= 1)) @compileError("cameras.zon: " ++ name ++ ": pulled sensitivities out of range");
+    for (c.low, 0..) |l, i| {
+        if (l.below == 0 or l.below > 400 or !(l.white >= 1 and l.white <= c.white orelse 65535) or !(@abs(l.baseline_exposure) <= SensorImage.Color.max_baseline_exposure)) @compileError("cameras.zon: " ++ name ++ ": low sensitivities out of range");
+        if (i > 0 and l.below >= c.low[i - 1].below) @compileError("cameras.zon: " ++ name ++ ": low sensitivities not from the highest down");
+    }
     for (c.calibrations) |cal| {
         if (!plausible(cal.color_matrix)) @compileError("cameras.zon: " ++ name ++ ": colour matrix not plausible");
         if (cal.forward_matrix) |m| if (!plausible(m)) @compileError("cameras.zon: " ++ name ++ ": forward matrix not plausible");
@@ -170,9 +213,23 @@ test find {
     try std.testing.expect(find("OLYMPUS OPTICAL CO.,LTD", "E-20,E-20N,E-20P") != null);
     // Every other name leads to a body, and only once.
     for (other_names, 0..) |o, i| {
-        try std.testing.expect(find("Canon", o[0]) != null);
+        const known = for ([_][]const u8{ "Canon", "Panasonic", "OLYMPUS CORPORATION" }) |make| {
+            if (find(make, o[0]) != null) break true;
+        } else false;
+        try std.testing.expect(known);
         for (other_names[0..i]) |prev| try std.testing.expect(!same(prev[0], o[0]));
     }
+}
+
+test "Camera.lowAt: the lowest step that holds the sensitivity" {
+    const c: Camera = .{ .make = "M", .model = "N", .source = "test", .low = &.{
+        .{ .below = 160, .white = 3200, .baseline_exposure = 0 },
+        .{ .below = 125, .white = 2600, .baseline_exposure = -0.5 },
+    } };
+    try std.testing.expectEqual(null, c.lowAt(null));
+    try std.testing.expectEqual(null, c.lowAt(160));
+    try std.testing.expectEqual(3200, c.lowAt(125).?.white);
+    try std.testing.expectEqual(2600, c.lowAt(100).?.white);
 }
 
 test plausible {

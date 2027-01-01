@@ -71,9 +71,12 @@ test "sizes out of range and unknown kinds are refused even with a right CRC" {
     Reseal.of(b);
     try testing.expectError(error.InvalidThumb, thumbs.parse(b));
     std.mem.writeInt(u16, b[6..8], 1, .little);
-    b[4] = 2;
-    Reseal.of(b);
-    try testing.expectError(error.InvalidThumb, thumbs.parse(b));
+    // Another version's: made again, never shown.
+    for ([_]u8{ thumbs.version - 1, thumbs.version + 1 }) |v| {
+        b[4] = v;
+        Reseal.of(b);
+        try testing.expectError(error.InvalidThumb, thumbs.parse(b));
+    }
 }
 
 test "thumbnails are made at most `side` on their longer side, keeping the shape" {

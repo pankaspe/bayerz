@@ -6,6 +6,25 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.7] - 2027-01-01
+
+Micro Four Thirds: nearly every Olympus, OM System and Panasonic body with interchangeable lenses now opens with its own colours.
+
+### Added
+- **Colours of 58 more cameras.** Olympus and OM System: PEN-F, E-M1, E-M1 Mark III, E-M1X, E-M5, E-M5 Mark III, E-M10 Mark II to IV, E-P1, E-P2, E-P3, E-P7, E-PL1, E-PL2, E-PL3, E-PL5 to E-PL10, E-PM1, E-PM2, OM-1 Mark II,
+  the OM System PEN, and the Four Thirds E-3, E-5, E-300, E-330, E-400, E-410, E-420, E-450, E-500, E-510 and E-620. Panasonic: G2, G3, G5, G6, G7, G8, G10, G95, G100, GF2, GF6 to GF10, GM1, GM5, GX1, GX8, GX9 and GX85, under
+  their regional names too (G80, G81, G85, GX80, GX7 Mark II and III, G90, G91, G99, GX800, GX850, GX880…). One sample file or more for each, every value identical to LibRaw's. Before, their photos opened without
+  the camera's colours.
+
+### Changed
+- **The default exposure of an ORF is read from the file**, where the camera writes it, and no longer taken from the model alone. At the sensitivities under the sensor's own (LOW, ISO 100) Olympus and OM System
+  photos opened too light, by nearly a stop on the E-M10 Mark IV; now they open as they should. From ISO 200 up nothing changes for the cameras already supported.
+- On the Panasonic G8, GX85, GX9, GF9 and GF10 the level at which the sensor clips, and on the GX85 the exposure, follow the sensitivity under ISO 200, as in Adobe's converter.
+- The Library makes its thumbnails again, once, so that none is left with the old colours or exposure.
+
+### Fixed
+- The E-M5's sensor clips lower than Adobe's converter says: with that value its burnt highlights would have turned pink. Measured on one file.
+
 ## [0.16.6] - 2027-01-01
 
 Groundwork for Windows: the Library can keep folders of a Windows disk. Nothing changes for who uses Bayerz on Linux.

@@ -262,6 +262,8 @@ pub const OrfOptions = struct {
     strips: []const []const u8 = &.{},
     crop: [4]u32 = om1.crop,
     valid_bits: u16 = om1.valid_bits,
+    /// ImageProcessing's calibration numbers, written when given.
+    sensor_calibration: ?[2]u16 = null,
     /// ImageProcessing's stream header count and 14-bit black levels, written when given.
     stream_header: ?u16 = null,
     black_levels_14bit: ?[4]u16 = null,
@@ -401,8 +403,9 @@ fn olympusNoteWith(gpa: Allocator, comptime endian: Endian, style: NoteStyle, o:
         .{ .tag = 0x0615, .value = .{ .longs = &.{crop[3]} } },
     });
     if (o.stream_header) |*v| try fields.append(gpa, .{ .tag = 0x0653, .value = .{ .shorts = v[0..1] } });
+    try fields.append(gpa, .{ .tag = 0x0801, .value = .{ .shorts = &om1.vignetting } });
+    if (o.sensor_calibration) |*v| try fields.append(gpa, .{ .tag = 0x0805, .value = .{ .shorts = v } });
     try fields.appendSlice(gpa, &.{
-        .{ .tag = 0x0801, .value = .{ .shorts = &om1.vignetting } },
         .{ .tag = 0x150a, .value = .{ .floats = &om1.distortion } },
     });
     const processing = try b.ifd(fields.items);
@@ -1189,6 +1192,8 @@ pub const Rw2Options = struct {
     cfa: u16 = 1,
     /// Red, green, blue as written.
     black: [3]u16 = .{ 128, 129, 130 },
+    /// The sensitivity; none written when null.
+    iso: ?u16 = null,
     /// Red, green, blue multipliers; none written when null.
     wb: ?[3]u16 = .{ 512, 256, 384 },
     /// Format 8: the stripes' widths (one stripe when empty), first predictions, range and
@@ -1284,6 +1289,9 @@ pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (
     try fields.appendSlice(gpa, &.{
         .{ .tag = 0x09, .value = .{ .shorts = &.{o.cfa} } },
         .{ .tag = 0x0A, .value = .{ .shorts = &.{bits} } },
+    });
+    if (o.iso) |*v| try fields.append(gpa, .{ .tag = 0x17, .value = .{ .shorts = v[0..1] } });
+    try fields.appendSlice(gpa, &.{
         .{ .tag = 0x1C, .value = .{ .shorts = o.black[0..1] } },
         .{ .tag = 0x1D, .value = .{ .shorts = o.black[1..2] } },
         .{ .tag = 0x1E, .value = .{ .shorts = o.black[2..3] } },

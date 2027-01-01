@@ -385,36 +385,95 @@ DNGs of phones and converters. The formats are described in [Supported files](su
 | E-1 | ORF | Verified |
 | E-10 | ORF | Verified |
 | E-20,E-20N,E-20P | ORF | Verified |
+| E-3 | ORF | Verified |
+| E-300 | ORF | Verified |
+| E-330 | ORF | Verified |
+| E-400 | ORF | Verified |
+| E-410 | ORF | Verified |
+| E-420 | ORF | Verified |
+| E-450 | ORF | Verified |
+| E-5 | ORF | Verified |
+| E-500 | ORF | Verified |
+| E-510 | ORF | Verified |
+| E-620 | ORF | Verified |
+| E-M1 | ORF | Verified |
 | E-M10 | ORF | Verified |
+| E-M10 Mark III | ORF | Verified |
+| E-M10MarkII | ORF | Verified |
+| E-M10MarkIV | ORF | Verified |
 | E-M1MarkII | ORF | Verified |
+| E-M1MarkIII | ORF | Verified |
+| E-M1X | ORF | Verified |
+| E-M5 | ORF | Verified |
+| E-M5MarkIII | ORF | Verified |
+| E-P1 | ORF | Verified |
+| E-P2 | ORF | Verified |
+| E-P3 | ORF | Verified |
 | E-P5 | ORF | Verified |
+| E-P7 | ORF | Verified |
+| E-PL1 | ORF | Verified |
+| E-PL10 | ORF | Verified |
+| E-PL2 | ORF | Verified |
+| E-PL3 | ORF | Verified |
+| E-PL5 | ORF | Verified |
+| E-PL6 | ORF | Verified |
+| E-PL7 | ORF | Verified |
+| E-PL8 | ORF | Verified |
+| E-PL9 | ORF | Verified |
+| E-PM1 | ORF | Verified |
+| E-PM2 | ORF | Verified |
 | OM-1 | ORF | Verified |
 | OM-1 | ORI | Verified |
+| OM-1MarkII | ORF | Verified |
 | OM-3 | ORF | Verified |
 | OM-5 | ORF | Verified |
 | OM-5MarkII | ORF | Verified |
+| PEN | ORF | Verified |
+| PEN-F | ORF | Verified |
 
 ## Panasonic
 
 | Camera | File | Status |
 | --- | --- | --- |
+| DC-G100 | RW2 | Verified |
 | DC-G9 | RW2 | Verified |
+| DC-G95 | RW2 | Verified |
 | DC-G9M2 | RW2 | Verified |
+| DC-GF10 | RW2 | Verified |
 | DC-GH5 | RW2 | Verified |
 | DC-GH5M2 | RW2 | Verified |
 | DC-GH5S | RW2 | Verified |
 | DC-GH6 | RW2 | Verified |
 | DC-GH7 | RW2 | Verified |
+| DC-GX800 | RW2 | Verified |
+| DC-GX9 | RW2 | Verified |
 | DC-S1 | RW2 | Verified |
 | DC-S1R | RW2 | Verified |
 | DC-S5 | RW2 | Verified |
 | DMC-FZ8 | RAW | Verified |
+| DMC-G10 | RW2 | Verified |
+| DMC-G2 | RW2 | Verified |
+| DMC-G3 | RW2 | Verified |
+| DMC-G5 | RW2 | Verified |
+| DMC-G6 | RW2 | Verified |
+| DMC-G7 | RW2 | Verified |
+| DMC-G8 | RW2 | Verified |
 | DMC-GF1 | RW2 | Verified |
+| DMC-GF2 | RW2 | Verified |
+| DMC-GF6 | RW2 | Verified |
+| DMC-GF7 | RW2 | Verified |
+| DMC-GF8 | RW2 | Verified |
 | DMC-GH1 | RW2 | Verified |
 | DMC-GH2 | RW2 | Verified |
 | DMC-GH3 | RW2 | Verified |
 | DMC-GH4 | RW2 | Verified |
+| DMC-GM1 | RW2 | Verified |
+| DMC-GM1S | RW2 | Verified |
+| DMC-GM5 | RW2 | Verified |
+| DMC-GX1 | RW2 | Verified |
 | DMC-GX7 | RW2 | Verified |
+| DMC-GX8 | RW2 | Verified |
+| DMC-GX85 | RW2 | Verified |
 | DMC-LX1 | RAW | Verified |
 | DMC-LX7 | RW2 | Verified |
 
@@ -634,7 +693,7 @@ DNGs of phones and converters. The formats are described in [Supported files](su
 
 ## Colours known, no file tried
 
-E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2, NIKON D1, PENTAX K-m, PENTAX \*ist DL2, NX100, NX300M, GX-1S.
+E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2, NIKON D1, PENTAX K-m, PENTAX \*ist DL2, NX100, NX300M, GX-1S, DC-GF9.
 
 ## A camera is missing
 
