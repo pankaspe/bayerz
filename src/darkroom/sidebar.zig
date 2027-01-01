@@ -4511,7 +4511,8 @@ fn matchMenu(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key) Ui.Error!void {
 }
 
 /// Under the look: while a match is measured, or after one failed, a note; after one, where it
-/// was measured from and how much of it applies.
+/// was measured from. Then how much of the look or match applies (always there, so that the
+/// wheels below never move under the pointer).
 fn matchLine(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, p: Grading.Params, defaults: modules.Params) Ui.Error!void {
     const t = &ui.theme;
     const busy = if (s.match_busy) |b| b.eql(key) else false;
@@ -4524,11 +4525,23 @@ fn matchLine(ui: *Ui, mod_id: Id, s: *Sidebar, key: Key, p: Grading.Params, defa
     } else if (noted) if (s.match_note) |n| {
         try w.paragraph(ui, Id.from(mod_id, @src(), 0), .{ .str = n }, .{ .size = t.small_size, .color = t.text_dim }, .{ .top = 4 });
     };
-    if (p.match == .none) return;
-    try ui.textIn(.none, .{ .str = if (p.match == .camera) .cg_measured_camera else .cg_measured_photo }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true, .padding = .{ .top = 6 } });
+    if (p.match != .none) try ui.textIn(.none, .{ .str = if (p.match == .camera) .cg_measured_camera else .cg_measured_photo }, .{ .size = t.small_size, .color = t.text_dim }, .{ .width = .fill, .clip = true, .padding = .{ .top = 6 } });
     const params: modules.Params = .{ .colour_grading = p };
     try field(ui, mod_id, s, key, params, defaults, comptime fieldIndex(.colour_grading, "amount"));
 }
+
+/// The words over each group of looks in the menu ("None" is its first row).
+const grading_headings = blk: {
+    const groups = std.enums.values(Grading.LookGroup);
+    var out: [groups.len]w.DropdownHeading = undefined;
+    for (groups, &out) |g, *o| {
+        const first = for (Grading.looks, 1..) |l, i| {
+            if (l.group == g) break i;
+        } else unreachable;
+        o.* = .{ .before = first, .label = .{ .str = @field(Str, "look_group_" ++ @tagName(g)) } };
+    }
+    break :blk out;
+};
 
 /// Colour grading's controls: its look, the three wheels, the chosen zone's sliders, vibrance,
 /// "Grade on the photo", and the zones' ribbon among the advanced ones.
@@ -4546,11 +4559,11 @@ fn gradingBody(ui: *Ui, mod_id: Id, s: *Sidebar, c: *cv.Canvas, key: Key, inst: 
         labels[0] = .{ .str = .ceq_look_none };
         inline for (Grading.looks, 1..) |l, k| labels[k] = .{ .str = @field(Str, "look_" ++ l.name) };
         labels[labels.len - 1] = .{ .str = .value_custom };
-        const neutral = std.meta.eql(Grading.withEdgesOf(p, .{}), Grading.Params{});
+        const neutral = Grading.untouched(p);
         var sel: usize = if (neutral) 0 else if (Grading.lookOf(p)) |l| 1 + (l - &Grading.looks[0]) else labels.len - 1;
         const before = sel;
         const shown = if (sel == labels.len - 1) labels[0..] else labels[0 .. labels.len - 1];
-        if (try w.dropdown(ui, look_id, shown, &sel, .{}) and sel != before and sel < labels.len - 1) {
+        if (try w.dropdown(ui, look_id, shown, &sel, .{ .headings = &grading_headings }) and sel != before and sel < labels.len - 1) {
             const params: Grading.Params = Grading.withEdgesOf(if (sel == 0) .{} else Grading.looks[sel - 1].params, p);
             const name = if (sel == 0) "none" else Grading.looks[sel - 1].name;
             s.params = .{ .key = key, .name = name, .params = .{ .colour_grading = params }, .record = true };

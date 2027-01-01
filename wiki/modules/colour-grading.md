@@ -69,10 +69,32 @@ the history ("Adjust on the photo"). To stop, press Esc or click the button agai
 
 ## Looks
 
-The **Look** menu at the top has **Teal & orange**, **Warm shadows**, **Cool film**, **Bleach
-bypass**, **Vivid landscape** and **None**. A look sets the zones and vibrance and keeps your zone
-edges. If you change anything afterwards, it becomes Custom. The layer's row shows the name of the
-look, or otherwise how many zones have changed.
+The **Look** menu at the top has ready-made gradings, in three groups:
+
+| Group | Look | What it does |
+|---|---|---|
+| Base | **Warm shadows** | Shadows a little orange and more colourful |
+| | **Golden hour** | Amber over midtones and highlights, like late sun |
+| | **Vivid landscape** | Livelier colours, the dull ones most |
+| Cinema | **Teal & orange** | Teal shadows, warm highlights |
+| | **Bleach bypass** | Little colour, dark shadows, bright highlights |
+| | **Tungsten night** | Blue shadows, warm lights: streets and towns at night |
+| | **Cinema print** | Blue-green shadows, cream highlights, full colours |
+| | **Muted cinema** | Low colours, cool shadows |
+| Film | **Cool film** | Cool shadows, highlights slightly yellow and held back |
+| | **Soft portrait** | Peach highlights, gentle colours, lighter shadows |
+| | **Vivid slide** | Deep shadows and strong colours |
+| | **Vintage slide** | Dense, reddish shadows and warm highlights |
+| | **Faded print** | Little colour, magenta shadows, yellowed highlights |
+
+The film looks are inspired by known films; they are not measured copies of them. A grading works on
+shadows, midtones and highlights, so it can't give you a film's grain, its contrast, or the way it
+treats a single colour.
+
+A look sets the zones and vibrance and keeps your zone edges. **Amount**, just below the menu, sets
+how much of it you get: at 100 % all of it, at 40 % a hint. It works on a grading you made yourself
+too. If you change any other value, the look becomes Custom. **None** removes it. The layer's row
+shows the name of the look, or otherwise how many zones have changed.
 
 ## Match
 
@@ -95,8 +117,8 @@ rest of the edit but without this grading. The result is approximate, and you ca
 sliders like any other values.
 
 After a match, a line under the look shows where it came from (**Measured from the camera's JPEG**, or
-**from another photo**), with an **Amount**. At 100 % you get the full match; lower it to take only
-part (it scales the strengths and saturations of all the zones together). It is one entry in the
+**from another photo**), above the **Amount**. At 100 % you get the full match; lower it to take only
+part (after a match it scales the strengths and saturations of all the zones, not the light). It is one entry in the
 history ("Match: the camera", "Match: another photo"). If you then choose a look, it replaces the
 match.
 
@@ -130,7 +152,7 @@ softness of 12.
 | Shadows end | 5 to 95 | 35 | Advanced: an edge of the ribbon |
 | Highlights start | 5 to 95 | 70 | Advanced: the other edge |
 | Softness | 1 to 30 | 12 | Advanced: how wide each fade is |
-| Amount | 0 to 100 % | 100 | After a match: how much of it (strengths and saturations) |
+| Amount | 0 to 100 % | 100 | How much of the look or match applies (after a match, strengths and saturations only) |
 
 Hues are Oklab's: 25 red, 95 yellow, 145 green, 200 cyan, 260 blue, 330 magenta.
 

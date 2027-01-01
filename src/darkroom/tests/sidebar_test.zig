@@ -1993,16 +1993,30 @@ test "colour grading: an adjustment; a look; a wheel dragged, mirrored with Shif
     // A look: one entry under its name.
     try d.click("None", 0);
     try d.clickLast("Teal & orange");
-    try testing.expect(std.meta.eql(doc.edit.find(.colour_grading, "layer").?.params.colour_grading, G.looks[0].params));
+    try testing.expect(std.meta.eql(doc.edit.find(.colour_grading, "layer").?.params.colour_grading, G.lookNamed("teal_orange").?.params));
     {
         var s = try history(tmp.dir);
         defer s.deinit(testing.allocator);
         const h = s.active().history.items;
         try testing.expectEqualStrings("teal_orange", h[h.len - 1].op.preset.name);
     }
+    // Part of it: still that look.
+    var partly = G.lookNamed("teal_orange").?.params;
+    partly.amount = 40;
+    try doc.changeParams("colour_grading:layer", "amount", .{ .colour_grading = partly });
+    d.ui.requestFrame();
+    try d.run();
+    try testing.expect(d.shows("Teal & orange") and d.shows("Amount") and !d.shows("Custom"));
+    // The list has its groups' names, which choose nothing.
+    try testing.expect(!d.shows("Cinema"));
     try d.clickLast("Teal & orange");
+    try testing.expect(d.shows("Base") and d.shows("Cinema") and d.shows("Film") and d.shows("Faded print"));
+    try d.clickLast("Film");
+    try testing.expectEqual(@as(f32, 40), doc.edit.find(.colour_grading, "layer").?.params.colour_grading.amount);
+    try testing.expect(d.shows("Faded print"));
     try d.clickLast("None");
     try d.run();
+    try testing.expect(G.untouched(doc.edit.find(.colour_grading, "layer").?.params.colour_grading));
 
     // The shadows' wheel (chosen at first): a press right of its centre, halfway out, a warm
     // red; dragged, one entry when let go.

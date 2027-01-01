@@ -1070,8 +1070,16 @@ fn popupKeys(ui: *Ui, st: *PopupState) ?u32 {
 // ---------------------------------------------------------------------------------------------
 // Dropdown.
 
+/// Words over a part of a dropdown's list, not to be chosen.
+pub const DropdownHeading = struct {
+    /// The option they are over.
+    before: usize,
+    label: Label,
+};
+
 pub const DropdownOptions = struct {
     width: Size = .fill,
+    headings: []const DropdownHeading = &.{},
 };
 
 /// One of `options`, chosen from a list that opens under it (or with ← → while it has the
@@ -1131,6 +1139,9 @@ pub fn dropdown(ui: *Ui, id: Id, options: []const Label, selected: *usize, o: Dr
         st.enabled = std.math.maxInt(u64);
         st.follow(ui, id);
         for (options, 0..) |label, i| {
+            for (o.headings) |h| if (h.before == i) {
+                try ui.textIn(.none, h.label, .{ .size = t.small_size, .weight = .semibold, .color = t.text_dim }, .{ .width = .fill, .padding = .{ .left = 6, .right = 12, .top = 8, .bottom = 2 } });
+            };
             const row = rowId(id, i);
             const ri = ui.interaction(row);
             if (ri.clicks > 0) {

@@ -6,6 +6,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.8] - 2027-01-01
+
+Eight more looks in Colour grading, inspired by film and cinema.
+
+### Added
+- **Eight looks in Colour grading**: Golden hour, Tungsten night, Cinema print, Muted cinema, Soft portrait, Vivid slide, Vintage slide and Faded print. They are our own settings of the module's sliders, tuned by eye on real
+  photos: inspired by known films, not measured copies of them.
+- **The Look menu is in groups**: Base, Cinema and Film.
+- **Amount works on a look too**, and on a grading made by hand: it is always there under the Look menu, and lowers the whole effect together. A look at 40 % is still shown by its name.
+
+### Changed
+- `colour_grading.amount` also scales brilliance and vibrance when the grading does not come from a match. After a match nothing changes: it scales tints and saturations only. An edit is developed differently only if
+  the amount had been lowered from the command line, without a match, on a grading with brilliance or vibrance.
+
 ## [0.16.7] - 2027-01-01
 
 Micro Four Thirds: nearly every Olympus, OM System and Panasonic body with interchangeable lenses now opens with its own colours.
