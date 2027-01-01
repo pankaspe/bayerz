@@ -8,6 +8,7 @@ const Rect = core.Rect;
 const SensorImage = @import("SensorImage.zig");
 const Lens = SensorImage.Lens;
 const radial = @import("radial.zig");
+const halfDiagonal = radial.halfDiagonal;
 
 /// The words of the field.
 pub const Field = struct {
@@ -75,7 +76,7 @@ const Curve = struct {
 pub fn read(f: Field, picture: Picture) Lens {
     if (picture.crop.isEmpty()) return .{};
     const version = f.get(0) orelse return .{};
-    const out = (if (version >= 0x8000) compact(f, picture) else interchangeable(f, version, picture)) orelse return .{};
+    const out = (if (version >= 0x8003) compact(f, picture) else if (version >= 0x8000) firstCompact(f, picture) else interchangeable(f, version, picture)) orelse return .{};
     return if (out.valid()) out else .{};
 }
 
@@ -183,6 +184,26 @@ fn compact(f: Field, picture: Picture) ?Lens {
     return .{ .distortion = (fitted(&factors, picture, 1) orelse return null)[0] };
 }
 
+/// The PowerShots before those: whether the camera corrected, then pairs of a radius in pixels and the factor there, by the corrected radius.
+fn firstCompact(f: Field, picture: Picture) ?Lens {
+    if (f.get(3) != 2) return null;
+    const count = f.get(17) orelse return null;
+    const unity: f64 = @floatFromInt(f.get(18) orelse return null);
+    if (count < 4 or count > 7 or unity == 0) return null;
+    // By the square of the radius: between far points the factors follow it.
+    var c: Curve = .{ .len = count };
+    for (c.radii[0..count], c.values[0..count], 0..) |*r, *v, k| {
+        const radius: f64 = @floatFromInt(f.get(19 + 2 * k) orelse return null);
+        r.* = radius * radius;
+        v.* = @as(f64, @floatFromInt(f.get(20 + 2 * k) orelse return null)) / unity;
+        if (if (k == 0) r.* != 0 else !(r.* > c.radii[k - 1])) return null;
+    }
+    const reach = halfDiagonal(picture.crop);
+    var factors: [samples]f64 = undefined;
+    for (&factors, 0..) |*o, k| o.* = c.at(std.math.pow(f64, fraction(k) * reach, 2));
+    return .{ .distortion = (fitted(&factors, picture, 1) orelse return null)[0] };
+}
+
 const samples = 129;
 
 fn fraction(k: usize) f64 {
@@ -203,16 +224,12 @@ fn made(recorded: anytype, picture: Picture) ?struct { [4]f32, f64 } {
 /// A lens drawn to be corrected is not made smaller by more than `kept` to keep the borders.
 fn fitted(factors: *const [samples]f64, picture: Picture, kept: f64) ?struct { [4]f32, f64 } {
     const table: radial.Table = .{ .values = factors };
-    const short = @as(f64, @floatFromInt(@min(picture.crop.width, picture.crop.height))) / 2 / halfDiagonal(picture.crop);
+    const short = radial.shortOf(picture.crop);
     if (!radial.usable(table)) return null;
     var scale = table.scale(short);
     if (picture.drawn and scale > kept) scale = 1;
     const d = radial.fitScaled(table, scale) orelse return null;
     return .{ d, @min(1, scale * table.at(scale)) };
-}
-
-fn halfDiagonal(r: Rect) f64 {
-    return std.math.hypot(@as(f64, @floatFromInt(r.width)), @as(f64, @floatFromInt(r.height))) / 2;
 }
 
 test {

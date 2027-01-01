@@ -80,23 +80,35 @@ registrano nulla.
 
 Le compatte **PowerShot** correggono sempre l'obiettivo. Dalla G16 e dalla S120 in poi Bayerz
 elimina quasi tutta la distorsione, anche se alla focale più corta di alcuni modelli (G7 X Mark III,
-G9 X Mark II, G1 X Mark III) ne resta un po' vicino agli angoli. Le più vecchie (da G9 a G15, da S95
-a S110, SX50) si aprono senza correzione.
+G9 X Mark II, G1 X Mark III) ne resta un po' vicino agli angoli. Quelle prima
+(S95, S100, S110, G1 X) scrivono una curva più corta, e la foto si sovrappone al JPEG entro lo 0,1 %.
+Quando una di queste fotocamere ha lasciato il suo JPEG senza correzione, come fanno la G11, la G12 e
+la G15 alla focale più lunga, anche Bayerz lascia la foto com'è.
 
 Le fotocamere **Nikon** Z scrivono tre coefficienti e un interruttore che indica se la fotocamera
 corregge l'obiettivo. Un punto a distanza r dal centro dell'immagine corretta (1 all'angolo) si
 trova a r·(1 + a·r² + b·r³ + c·r⁴) in quella registrata. Il risultato concorda entro un pixel con
-quello che scrive il convertitore DNG di Adobe, su 25 foto con quattro obiettivi. Le reflex, la
-serie 1 e le Coolpix non registrano nulla che Bayerz possa usare, quindi le loro foto si aprono
-senza correzione.
+quello che scrive il convertitore DNG di Adobe, su 25 foto con quattro obiettivi. Le reflex e la
+serie 1 non registrano nulla che Bayerz possa usare, quindi le loro foto si aprono senza correzione.
+
+Le **Coolpix** dalla B700 in poi (A1000, P950, P1000, P1100) scrivono invece una curva: a diciassette
+distanze dal centro, di quanti centesimi è fuori posto un punto registrato lì. Rispetto ai JPEG delle
+fotocamere la foto coincide entro lo 0,2 %. Le più vecchie (P330, P7700, P7800) non la scrivono, e si
+aprono senza correzione.
 
 I file RAF di **Fujifilm** contengono due tabelle con valori a nove o più distanze dal centro. Una
 indica di quanti centesimi un punto è registrato troppo verso l'esterno, nel posto in cui è
 registrato, e l'altra quanta luce resta lì. Bayerz ne ricava le curve descritte sopra. Sui corpi GFX
 abbiamo confrontato il risultato con i JPEG delle fotocamere.
 
-Nei file **Pentax** e **Samsung** Bayerz non sa ancora leggere i dati dell'obiettivo, e le foto si
+Le **Samsung** NX, la EX1 e la WB2000 scrivono due coefficienti, e quello che la fotocamera ha fatto per il
+suo JPEG. Un punto a r pixel dal centro si trova a r·(1 + a·r² + b·r⁴) nell'immagine registrata. Su
+NX10, NX300 e NX mini la foto si sovrappone al JPEG della fotocamera entro lo 0,1 %. Anche la NX1 e la
+NX500 correggono i loro JPEG, ma non abbiamo trovato dove scrivono i numeri, quindi le loro foto si
 aprono senza correzione.
+
+Le **Pentax** scrivono dei numeri quando la correzione è attiva, ma non sappiamo ancora leggerli: abbiamo
+una sola foto scattata così. Per ora queste foto si aprono senza correzione.
 
 I **file DNG** (di droni, telefoni o convertitori) contengono le stesse correzioni sotto forma di
 **opcode**, piccole istruzioni per il programma che legge il file. Bayerz esegue queste:
@@ -144,6 +156,6 @@ bayerz render photo.orf -o photo.jpg --set lens.enabled=false   # spente entramb
 ```
 
 Bayerz corregge i file RAW di Olympus e OM System (ORF), Panasonic (RW2), Sony (ARW, distorsione),
-Canon (CR2, CR3), Nikon Z (NEF, distorsione) e Fujifilm (RAF), e i file DNG con gli opcode elencati
-sopra, compresi quelli dei droni DJI. Le altre fotocamere registrano le correzioni in modo diverso,
+Canon (CR2, CR3), Nikon Z e Coolpix recenti (NEF, NRW, distorsione), Samsung (SRW, distorsione) e
+Fujifilm (RAF), e i file DNG con gli opcode elencati sopra, compresi quelli dei droni DJI. Le altre fotocamere registrano le correzioni in modo diverso,
 e arriveranno in seguito.

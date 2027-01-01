@@ -62,6 +62,8 @@ pub const pentax = @import("pentax.zig");
 pub const samsung = @import("samsung.zig");
 /// Huffman-coded differences from two columns before, shared by the two.
 pub const pairs = @import("pairs.zig");
+/// Names of lenses that files tell by a number.
+pub const lens_names = @import("lens_names.zig");
 /// Lens distortion tables to polynomials.
 pub const radial = @import("radial.zig");
 /// Baseline JPEG read at an eighth of its size: each block's mean (a camera's own JPEG).

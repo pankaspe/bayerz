@@ -455,7 +455,7 @@ fn fromNikon(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?
     if (r.cfa == null) if (s.wb) |wb| balanced(&image.color, wb);
     if (note) |n| image.color.baseline_exposure -= nikon.pulledStops(n);
     image.orientation = orientationOf(m.exif);
-    image.lens = nikon.lens(r, areas.crop);
+    image.lens = nikon.lens(r, note, areas.crop);
     return image;
 }
 
@@ -473,7 +473,8 @@ fn fromSamsung(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag:
     const r = try samsung.open(m, diag);
     const s = samsung.levels(note);
     const areas = samsung.areas(note, r);
-    const image = try samsung.decode(gpa, pixels, io, r, diag);
+    var image = try samsung.decode(gpa, pixels, io, r, diag);
+    image.lens = samsung.lens(note, areas.crop);
     // Written as signed numbers, black taken off: noise below it would be the brightest of whites.
     if (r.layout == .words) for (image.pixels) |*v| {
         if (v.* >> 15 != 0) v.* = 0;

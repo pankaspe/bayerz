@@ -11,6 +11,8 @@ const olympus = @import("olympus.zig");
 const panasonic = @import("panasonic.zig");
 const canon = @import("canon.zig");
 const nikon = @import("nikon.zig");
+const pentax = @import("pentax.zig");
+const samsung = @import("samsung.zig");
 const Cr3 = @import("Cr3.zig");
 const Raf = @import("Raf.zig");
 const Metadata = @This();
@@ -61,6 +63,7 @@ pub fn read(src: ByteSource, diag: ?*Diagnostic) Error!Metadata {
         if (m.exif.lens_model == null) m.lens_range = nikon.lensRange(note);
         if (m.exif.iso == null) m.exif.iso = nikon.sensitivity(note);
     };
+    if (m.exif.lens_model == null and m.lens_range == null) m.exif.lens_model = samsung.lensName(m) orelse pentax.lensName(m);
     return m;
 }
 

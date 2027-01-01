@@ -330,6 +330,48 @@ test "a lens's distortion, when the camera corrected it" {
     }
 }
 
+/// A Coolpix's curve: per cent at the sixteenths of the way to the corner.
+fn curve(per_cent: [17]f64) [148]u8 {
+    var out: [148]u8 = @splat(0);
+    out[0..8].* = "0100".* ++ .{ 3, 2, 17, 1 };
+    for (per_cent, 0..) |v, k| {
+        std.mem.writeInt(i32, out[8 + k * 8 ..][0..4], @intFromFloat(@round(v * 100000)), .big);
+        // Zeros past the last point, one of them with its scale.
+        std.mem.writeInt(i32, out[12 + k * 8 ..][0..4], if (v == 0 and k == 16) 0 else 100000, .big);
+    }
+    return out;
+}
+
+test "a Coolpix's distortion: a curve by the radius recorded, when the camera corrected it" {
+    const gpa = testing.allocator;
+    const px = try noise(gpa, 48 * 32, 4095, 4);
+    defer gpa.free(px);
+    for ([_]f64{ 3, -25 }) |k| for ([_]u8{ 0, 1 }) |on| {
+        var v: [17]f64 = undefined;
+        for (&v, 0..) |*o, i| o.* = k * std.math.pow(f64, @as(f64, @floatFromInt(i)) / 16, 2);
+        // What no corrected point is read from is left out.
+        if (k < 0) v[15..17].* = .{ 0, 0 };
+        const file = try raw_testing.nefFile(gpa, px, 48, .{ .layout = .packed12, .bits = 12, .note = &.{.{ .tag = 0x2B, .value = .{ .undef = &("0100".* ++ .{on} ++ @as([11]u8, @splat(0))) } }}, .raw_note = &.{.{ .tag = 2, .value = .{ .undef = &curve(v) } }} });
+        defer gpa.free(file);
+        var image = try load(file);
+        defer image.deinit(gpa);
+        const d = image.lens.distortion orelse {
+            try testing.expect(on == 0);
+            continue;
+        };
+        try testing.expect(on == 1);
+        const scale: f64 = d[3];
+        // A cushion is made smaller until its corner is the recorded one; a barrel is not enlarged.
+        try testing.expectApproxEqAbs(@as(f64, if (k > 0) 1.0 / 1.03 else 1), scale, 2e-3);
+        for (1..21) |i| {
+            const r = @as(f64, @floatFromInt(i)) / 20;
+            const x = scale * r;
+            const at = x * (1 + x * x * (d[0] + x * x * (d[1] + x * x * d[2])));
+            try testing.expectApproxEqAbs(x * (1 + k / 100 * at * at), at, 1.5e-3);
+        }
+    };
+}
+
 /// Two pixels of a small raw.
 fn smallPair(y1: u12, y2: u12, blue: u12, red: u12) [6]u8 {
     var out: [6]u8 = undefined;

@@ -71,6 +71,50 @@ test "every layout, both byte orders" {
     };
 }
 
+/// A distortion field of 32 bytes: one, a·10^-12, b·10^-20, zero, the key from `from` taken off.
+fn distortion(from: usize, a: i32, b: i32) [32]u8 {
+    var out: [32]u8 = undefined;
+    for ([8]i32{ 1, 0, a, -12, b, -20, 0, 0 }, 0..) |v, k| std.mem.writeInt(i32, out[k * 4 ..][0..4], v - @as(i32, @intCast(key.value.longs[(from + k) % 11])), .big);
+    return out;
+}
+
+test "a lens's distortion, when the camera corrected it" {
+    const gpa = testing.allocator;
+    const px = try noise(gpa, 96 * 64, 4095, 2);
+    defer gpa.free(px);
+    // Strong, for so small a picture: half a diagonal of 57.7 pixels.
+    const a = -20_000_000;
+    const yes = distortion(0, a, 900_000);
+    const made = distortion(2, a, 900_000);
+    const no = distortion(0, 0, 0);
+    const not_made = distortion(2, 0, 0);
+    const Case = struct { lens: []const u8, corrected: ?[]const u8, on: bool };
+    for ([_]Case{
+        .{ .lens = &yes, .corrected = &made, .on = true },
+        .{ .lens = &yes, .corrected = null, .on = true },
+        .{ .lens = &yes, .corrected = &not_made, .on = false },
+        .{ .lens = &no, .corrected = null, .on = false },
+        .{ .lens = yes[0..28], .corrected = null, .on = false },
+    }) |c| {
+        const fields = [_]Field{ key, .{ .tag = 0xA050, .value = .{ .undef = c.lens } }, .{ .tag = 0xA057, .value = .{ .undef = c.corrected orelse "" } } };
+        const file = try raw_testing.srwFile(gpa, px, 96, .{ .note = fields[0..if (c.corrected == null) 2 else 3] });
+        defer gpa.free(file);
+        var image = try load(file);
+        defer image.deinit(gpa);
+        const d = image.lens.distortion orelse {
+            try testing.expect(!c.on);
+            continue;
+        };
+        try testing.expect(c.on);
+        // A barrel keeps its centre as large as it was.
+        try testing.expectApproxEqAbs(1, d[3], 1e-3);
+        const r2: f64 = 48 * 48 + 32 * 32;
+        const q: f64 = d[3];
+        const at = q * (1 + q * q * (d[0] + q * q * (d[1] + q * q * d[2])));
+        try testing.expectApproxEqAbs(1 + a * 1e-12 * r2 + 900_000e-20 * r2 * r2, at, 1e-4);
+    }
+}
+
 test "words are signed: noise below black is black" {
     const gpa = testing.allocator;
     var px = [_]u16{ 0, 1, 4095, 65535, 65000, 7, 8, 9 };

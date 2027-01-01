@@ -177,6 +177,33 @@ test "PowerShots: how far each radius moved" {
     try testing.expect(!read(compact(0x8002, &moved, &buffer), full).any());
 }
 
+/// A first PowerShot's field: whether it was corrected, and seven factors at equal steps of area.
+fn firstCompact(corrected: u16, k: f64, out: *[66]u8) []const u8 {
+    var w: [33]u16 = @splat(0);
+    w[0..4].* = .{ 0x8001, 66, 0, corrected };
+    w[7] = 9700;
+    w[10..13].* = .{ 1860, 6000, 4000 };
+    w[17..19].* = .{ 7, 8192 };
+    for (0..7) |i| {
+        const r2 = @as(f64, @floatFromInt(i)) / 6;
+        w[19 + 2 * i] = @intFromFloat(@round(3605.55 * @sqrt(r2)));
+        w[20 + 2 * i] = @intFromFloat(@round(8192 * (1 + k * r2)));
+    }
+    for (w, 0..) |x, i| std.mem.writeInt(u16, out[i * 2 ..][0..2], x, .little);
+    return out;
+}
+
+test "the first PowerShots: a factor by the corrected radius" {
+    var buffer: [66]u8 = undefined;
+    const fixed: canon_lens.Picture = .{ .crop = full.crop, .drawn = true };
+    const lens = read(firstCompact(2, -0.14, &buffer), fixed);
+    for ([_]f64{ 0.2, 0.5, 0.8, 1 }) |r| try testing.expectApproxEqAbs(r * (1 - 0.14 * r * r), recorded(lens, r), 5e-4);
+    try testing.expectEqual(null, lens.vignetting);
+    try testing.expect(!read(firstCompact(0, -0.14, &buffer), fixed).any());
+    const whole = firstCompact(2, -0.14, &buffer);
+    for (0..whole.len) |n| try testing.expect(!read(whole[0..n], fixed).any());
+}
+
 test "damaged fields: cut anywhere, any word any value" {
     var buffer: [max_words * 2]u8 = undefined;
     var prng: std.Random.DefaultPrng = .init(5);
@@ -205,6 +232,7 @@ fn parse(_: std.mem.Allocator, bytes: []const u8) !void {
 test "fuzz" {
     var buffer: [max_words * 2]u8 = undefined;
     var other: [400]u8 = undefined;
+    var first: [66]u8 = undefined;
     const small = field(layouts[0], .{ .falloff = &half, .distortion = &barrel, .radii = &radii }, &buffer);
-    try core.testing.fuzzParser(parse, &.{ small, compact(0x8003, &@splat(100), &other) });
+    try core.testing.fuzzParser(parse, &.{ small, compact(0x8003, &@splat(100), &other), firstCompact(2, -0.14, &first) });
 }

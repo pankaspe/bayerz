@@ -219,6 +219,20 @@ test "an index of version 2 keeps the marks, its photos to be read again" {
     try testing.expect(y.photos.items[0].edited);
 }
 
+test "an index of version 4 keeps everything, its photos to be read again for their lenses" {
+    var x = try sample(gpa);
+    defer x.deinit();
+    try x.setMarks(0, .{ .sidecar = 5, .rating = 4, .tags = "alba" });
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try x.encodeAs(&out.writer, 4);
+    var y = try Index.decode(gpa, out.written());
+    defer y.deinit();
+    for (y.photos.items) |p| try testing.expectEqual(Index.stale_mtime, p.mtime);
+    try testing.expectEqual(@as(i64, 5), y.photos.items[0].sidecar);
+    try testing.expectEqualStrings("alba", y.string(y.photos.items[0].tags));
+}
+
 test "a photo's marks set: its stars, rejected or not, the index's generation moved" {
     var x = try sample(gpa);
     defer x.deinit();
@@ -326,8 +340,7 @@ test "tags: kept, a sidecar of a version without them read again" {
     try x.encodeAs(&old.writer, 3);
     var z = try Index.decode(gpa, old.written());
     defer z.deinit();
-    // The photo itself is not read again, and keeps its stars until its sidecar is.
-    try testing.expect(z.photos.items[0].mtime != Index.stale_mtime);
+    // Its stars kept until the sidecar is read.
     try testing.expectEqual(Index.sidecar_stale, z.photos.items[0].sidecar);
     try testing.expectEqual(@as(u8, 4), z.photos.items[0].rating);
 

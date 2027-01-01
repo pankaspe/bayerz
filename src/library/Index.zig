@@ -36,10 +36,11 @@ followers: usize = 0,
 paired_of: u64 = 0,
 
 pub const magic = "BZIX";
-pub const version: u32 = 4;
+pub const version: u32 = 5;
 /// The oldest version read: version 1 had no sidecar marks nor models, version 2 did not know
 /// files of several frames (their photos read again by the next scan), version 3
-/// no tags (its sidecars read again).
+/// no tags (its sidecars read again), version 4 no names of Pentax's and Samsung's lenses (its photos
+/// read again).
 pub const oldest_version: u32 = 1;
 /// `Photo.mtime` of a photo to read again whatever its file's time.
 pub const stale_mtime: i64 = std.math.minInt(i64);
@@ -568,7 +569,7 @@ pub fn decode(gpa: Allocator, bytes: []const u8) DecodeError!Index {
             if (!core.tags.validSet(x.string(p.tags))) return error.InvalidIndex;
             if (p.sidecar == sidecar_unread and p.tags != 0) return error.InvalidIndex;
         } else if (p.sidecar != sidecar_unread and p.sidecar != no_sidecar) p.sidecar = sidecar_stale;
-        if (v < 3) p.mtime = stale_mtime;
+        if (v < 5) p.mtime = stale_mtime;
         const got = x.by_path.getOrPutAssumeCapacity(.{ .place = p.place, .path = p.path });
         if (got.found_existing) return error.InvalidIndex;
         got.value_ptr.* = @intCast(x.photos.items.len);

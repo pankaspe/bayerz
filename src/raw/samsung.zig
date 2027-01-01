@@ -20,6 +20,8 @@ const ByteSource = @import("ByteSource.zig");
 const Metadata = @import("Metadata.zig");
 const SensorImage = @import("SensorImage.zig");
 const pairs = @import("pairs.zig");
+const radial = @import("radial.zig");
+const lens_names = @import("lens_names.zig");
 const Cfa = SensorImage.Cfa;
 
 /// Why the sensor data could not be decoded.
@@ -34,11 +36,15 @@ pub const Error = error{
 /// Tags of Samsung's maker note.
 pub const tag = struct {
     /// The sensor, then the photosites with light: left, top, right, bottom (excluded).
+    pub const lens: u16 = 0xA003;
     pub const areas: u16 = 0xA010;
     pub const smart_range: u16 = 0xA012;
     pub const key: u16 = 0xA020;
     pub const white_balance: u16 = 0xA021;
     pub const black: u16 = 0xA028;
+    /// The lens's distortion, and the one the camera corrected (zeros when it did not).
+    pub const distortion: u16 = 0xA050;
+    pub const corrected: u16 = 0xA057;
 };
 
 comptime {
@@ -476,6 +482,46 @@ fn keyed(n: Tiff.Ifd, t: u16) ?[4]u32 {
     var out: [4]u32 = undefined;
     for (&out, 0..) |*o, k| o.* = std.math.cast(u32, std.math.sub(u64, v.get(k), key.get(k)) catch return null) orelse return null;
     return out;
+}
+
+/// The lens's distortion, when the camera corrected it: a point at r pixels from the centre is
+/// recorded at r·(1 + a·r² + b·r⁴). Numbers in pairs, a value and its power of ten: one, a, b, zero.
+/// Checked on the cameras' own JPEGs. The NX1 and NX500 correct theirs without saying it here.
+pub fn lens(note: ?Tiff.Ifd, crop: Rect) SensorImage.Lens {
+    const n = note orelse return .{};
+    if (crop.isEmpty()) return .{};
+    // The first bodies have the one field only. Each is added the key from a place of its own.
+    const e, const from: usize = if (n.find(tag.corrected)) |c| .{ c, 2 } else .{ n.find(tag.distortion) orelse return .{}, 0 };
+    const key = n.ints(tag.key, 11) orelse return .{};
+    const b = n.prefix(e, 32) orelse return .{};
+    if (b.len != 32 or key.len() != 11) return .{};
+    var v: [8]i32 = undefined;
+    for (&v, 0..) |*o, k| {
+        const added = std.math.cast(i32, key.get((from + k) % 11)) orelse return .{};
+        o.* = std.mem.readInt(i32, b[k * 4 ..][0..4], n.tiff.endian) +% added;
+    }
+    if (v[0] != 1 or v[1] != 0) return .{};
+    var c: [2]f64 = undefined;
+    for (&c, 1..) |*o, k| {
+        const power = v[k * 2 + 1];
+        if (power < -40 or power > 0) return .{};
+        o.* = @as(f64, @floatFromInt(v[k * 2])) * std.math.pow(f64, 10, @floatFromInt(power));
+    }
+    if (c[0] == 0 and c[1] == 0) return .{};
+    const reach = radial.halfDiagonal(crop);
+    var factors: [129]f64 = undefined;
+    for (&factors, 0..) |*o, k| {
+        const r = reach * @as(f64, @floatFromInt(k)) / (factors.len - 1);
+        o.* = 1 + r * r * (c[0] + r * r * c[1]);
+    }
+    const out: SensorImage.Lens = .{ .distortion = radial.fitUncropped(.{ .values = &factors }, radial.shortOf(crop)) };
+    return if (out.valid()) out else .{};
+}
+
+/// The name of the lens: a number in the note.
+pub fn lensName(m: Metadata) ?[]const u8 {
+    const number = (makerNote(m) orelse return null).int(tag.lens) orelse return null;
+    return lens_names.samsung(std.math.cast(u16, number) orelse return null);
 }
 
 /// The maker note of a file whose maker is Samsung: an IFD, its offsets counted from its start.

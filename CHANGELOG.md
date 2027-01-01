@@ -6,6 +6,24 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.9] - 2027-01-01
+
+Lenses: names for Pentax and Samsung, distortion undone on Samsung, on the recent Coolpix and on the older PowerShots.
+
+### Added
+- **Names of the lenses on Pentax and Samsung NX cameras**, on the Ricoh GR III and on the Samsung GX bodies, whose files only give a number: 266 lenses. They show in Info, in the Library's filters and in exported photos. A
+  number that several lenses share is left without a name, not guessed.
+- **Lens distortion undone** on the Samsung NX bodies, NX mini, Galaxy NX, EX1 and WB2000; on the Nikon Coolpix B700, A1000, P950, P1000 and P1100; on the Canon PowerShot S95, S100, S110 and G1 X. As for the other
+  brands, only when the camera corrected its own JPEG. Measured against those JPEGs on 19 files, most photos
+  line up within about 0.1 %, the A1000's within 0.2 %, a few Samsung ones within 0.4 %. The WB2000's formula is the EX1's, not compared: its sample's JPEG is cut to 16:9.
+
+### Changed
+- Photos of these cameras open with straight lines and a slightly different framing, edits made before included. To have them as they were, turn off Distortion in the Lens row.
+- The Library reads its photos again, once, to know their lenses, and makes its thumbnails again.
+
+### Known gaps
+- Pentax's distortion, and that of the Samsung NX1 and NX500, is not corrected yet: their numbers are not understood.
+
 ## [0.16.8] - 2027-01-01
 
 Eight more looks in Colour grading, inspired by film and cinema.

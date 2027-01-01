@@ -56,17 +56,27 @@ distortion is undone. The shape was only checked against Adobe's (13 pixels apar
 ### Super CCD files are refused (2026-12-25, 0.14.9, raw)
 Their photosites lie at 45 degrees: a demosaic of their own. 12 samples kept in the test folders (S2 Pro, S3 Pro, S5 Pro, S5000 to S9600, S100FS, DBP).
 
-### Pentax and Samsung: lens distortion not corrected, lens not named (2026-12-25, 0.14.7, raw)
-Pentax writes the lens as two numbers, most Samsung NX as one: naming them takes a table of ids, left out. What the files say of the
-distortion was not looked for.
+### Pentax: lens distortion not corrected (2026-12-25, 0.14.7, raw)
+The lens is named since 0.16.9. The distortion is probably in the note's 0x0236: three groups of three 16-bit numbers and a power of two (10) from byte 7, the
+first all zeros when Distortion Correction is off, the other two when the aberration's is off too. K-S2 with the DA* 50-135 at 50 mm: 52, -66, -151, and its
+JPEG reads the photo at 0.9965 of the radius in the centre, 0.9907 at 0.875. One shot with the correction on is not enough to tell the formula:
+more samples needed (any K body with it on, at several focal lengths). The Q writes another table there.
+
+### Samsung NX1 and NX500: lens distortion not corrected (2027-01-01, 0.16.9, raw)
+Their JPEGs are corrected (centre read at 0.989 and 0.990 of the radius, 0.998 at 0.875) but the fields of the other NX (0xA050, 0xA057) say nothing, and
+Adobe's converter writes no correction either. Not found elsewhere in the note (0x00A0, 0x00C0 looked at by eye).
+
+### Lens numbers shared by several lenses are not named (2027-01-01, 0.16.9, raw)
+Pentax's 3 44, 3 255, 8 255 and 11 more, most of them Sigma's and Tamron's. The focal length and aperture of the shot could choose between some of them.
 
 ### Nikon Z 6II lossy files: not identical to LibRaw (2026-12-25, 0.14.6, raw)
 Two lossy files have coded values past the end of the camera's curve, on clipped highlights. Bayerz gives the curve's last
 value (4095 or 16383), LibRaw the coded value itself (1025, 4097: a dark dot in the highlight). Kept as it is; the page of
 supported cameras says "not verified" for this body because of it.
 
-### Nikon Coolpix: lens distortion not corrected (2026-12-25, 0.14.6, raw)
-Adobe's DNGs of the A1000, P950 and P1000 carry corrections of the lens; where the NRW states them was not looked for.
+### Nikon Coolpix P330: lens distortion not corrected (2026-12-25, 0.14.6, raw)
+Its JPEG is corrected (up to 0.7 % at 0.625 of the radius), but the raw IFD has no private note (0xC7D5), where the B700, A1000, P950, P1000 and P1100 write their curve
+(read since 0.16.9). The P7700's and P7800's samples were shot with the correction off.
 
 ### Canon PowerShots: some distortion left near the corners (2026-12-28, 0.14.17, raw)
 The curves in 0x4015 give 93 to 100 % of what the cameras do. Left, at the wide end: G7 X Mark III 1.5 % of the radius at 0.78 (its true map lies halfway between
@@ -85,9 +95,6 @@ On a few 8-bit samples of one C-RAW file; 3 on the R100's, 2 on the 200D II's; 2
 Debug tests, safe tests and memcheck run together (load 20, 12 of 15 GB of memory used), the safe run stopped half way: the debug
 run ended with 1 of 1501 tests failed and no name in its log. Run again alone, debug and safe: all passed. Cause not known. Run the
 gates one at a time (`-j2`), and keep the whole log.
-
-### Canon compacts before the G16: lens distortion not corrected (2026-12-25, 0.14.5, raw)
-G15, S95, S100, S110, SX50 and G1 X (0x4015 of version 0x8001 and 0x8002): short tables, the distortion not told apart in them. The newer ones are corrected since 0.14.17.
 
 ### Canon M3: the graphics card and the processor differ on 15 samples (2026-12-25, 0.14.5, gpu)
 One EOS M3 file: 15 of 72 million 8-bit samples differ by more than one step, 22 at most; 11 other models have 1 to 3 such

@@ -76,18 +76,31 @@ oldest bodies (20D to 40D, 350D to 450D, 1000D) record nothing.
 
 The **PowerShot** compacts always correct the lens. From the G16 and S120 on, Bayerz removes nearly
 all of their distortion, though a little is left near the corners at the wide end of a few models
-(G7 X Mark III, G9 X Mark II, G1 X Mark III). Older ones (G9 to G15, S95 to S110, SX50) open
-uncorrected.
+(G7 X Mark III, G9 X Mark II, G1 X Mark III). The ones before them
+(S95, S100, S110, G1 X) write a shorter curve, and there the photo lines up with the JPEG within 0.1 %.
+When one of these cameras left its JPEG uncorrected, as the G11, G12 and the G15 at the long end do,
+Bayerz leaves the photo as it is too.
 
-**Nikon** Z cameras write three coefficients and a switch that says whether the camera corrects the lens. A point at distance r from the centre of the corrected picture (1 at the corner) lies at r·(1 + a·r² + b·r³ + c·r⁴) in the recorded one. The result agrees within a pixel with what Adobe's DNG converter writes, on 25 photos with four lenses. The reflex bodies, the 1 series and the Coolpix record nothing Bayerz can use, so their photos open uncorrected.
+**Nikon** Z cameras write three coefficients and a switch that says whether the camera corrects the lens. A point at distance r from the centre of the corrected picture (1 at the corner) lies at r·(1 + a·r² + b·r³ + c·r⁴) in the recorded one. The result agrees within a pixel with what Adobe's DNG converter writes, on 25 photos with four lenses. The reflex bodies and the 1 series record nothing Bayerz can use, so their photos open uncorrected.
+
+The **Coolpix** from the B700 on (A1000, P950, P1000, P1100) write a curve instead: at seventeen
+distances from the centre, by how many hundredths a point is recorded out of place. Against the
+cameras' own JPEGs the photo lines up within 0.2 %. The older ones (P330, P7700, P7800) don't write it,
+and open uncorrected.
 
 **Fujifilm** RAF files contain two tables with values at nine or more distances from the centre. One
 says by how many hundredths a point is recorded too far out, at the place where it is recorded, and
 the other how much light is left there. Bayerz fits the curves above to them. On the GFX bodies we
 checked the result against the cameras' own JPEGs.
 
-For **Pentax** and **Samsung** files, Bayerz can't read the lens data yet, and the photos open
+**Samsung** NX cameras, the EX1 and the WB2000 write two coefficients, and what the camera did for its own
+JPEG. A point at r pixels from the centre lies at r·(1 + a·r² + b·r⁴) in the recorded picture. On the
+NX10, NX300 and NX mini the photo lines up with the camera's JPEG within 0.1 %. The NX1 and NX500
+correct their JPEGs too, but we haven't found where they write the numbers, so their photos open
 uncorrected.
+
+**Pentax** cameras write some numbers when the correction is on, and we don't know how to read them yet:
+we have only one photo taken with it. For now these photos open uncorrected.
 
 **DNG files** (from drones, phones or converters) contain the same corrections as **opcodes**, small
 instructions for the program that reads the file. Bayerz carries out these:
@@ -135,6 +148,6 @@ bayerz render photo.orf -o photo.jpg --set lens.enabled=false   # both off
 ```
 
 Bayerz corrects RAW files from Olympus and OM System (ORF), Panasonic (RW2), Sony (ARW, distortion),
-Canon (CR2, CR3), Nikon Z (NEF, distortion) and Fujifilm (RAF), and DNG files with the opcodes
-above, including those from DJI's drones. Other cameras record their corrections differently, and
+Canon (CR2, CR3), Nikon Z and recent Coolpix (NEF, NRW, distortion), Samsung (SRW, distortion) and
+Fujifilm (RAF), and DNG files with the opcodes above, including those from DJI's drones. Other cameras record their corrections differently, and
 support for them will come.

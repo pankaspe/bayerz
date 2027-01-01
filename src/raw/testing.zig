@@ -1927,6 +1927,8 @@ pub const PefOptions = struct {
     table: ?[]const u8 = null,
     /// How the note starts: offsets from the file's start, or from its own.
     style: enum { aoc, pentax } = .pentax,
+    /// The name before a note of style `pentax`.
+    head: []const u8 = "PENTAX \x00",
 };
 
 /// A small PEF. Owned by the caller.
@@ -1957,7 +1959,7 @@ pub fn pefFile(gpa: Allocator, pixels: []const u16, width: u32, o: PefOptions) (
     exif[1] = .{ .tag = if (o.cfa != null) 0xA302 else 0xA3FF, .value = .{ .undef = &cfa } };
     var exif_at: u32 = undefined;
     if (o.style == .pentax) {
-        const head = try std.mem.concat(gpa, u8, &.{ "PENTAX \x00", mark });
+        const head = try std.mem.concat(gpa, u8, &.{ o.head, mark });
         defer gpa.free(head);
         var n: TiffBuilder = .{ .gpa = gpa, .endian = o.endian, .big = false };
         defer n.deinit();

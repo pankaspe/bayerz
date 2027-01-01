@@ -14,6 +14,7 @@ const ByteSource = @import("ByteSource.zig");
 const Metadata = @import("Metadata.zig");
 const SensorImage = @import("SensorImage.zig");
 const pairs = @import("pairs.zig");
+const lens_names = @import("lens_names.zig");
 const Cfa = SensorImage.Cfa;
 
 /// Why the sensor data could not be decoded.
@@ -30,6 +31,8 @@ pub const tag = struct {
     /// The picture's left and top, its width and height.
     pub const crop_origin: u16 = 0x0038;
     pub const crop_size: u16 = 0x0039;
+    /// The lens: two bytes, a series and a place in it.
+    pub const lens: u16 = 0x003F;
     /// Whether the picture was taken a stop darker than asked, to save the highlights.
     pub const highlights: u16 = 0x0069;
     pub const white: u16 = 0x007E;
@@ -78,11 +81,27 @@ pub fn note(m: Metadata) ?Tiff.Ifd {
 /// Bytes of a DNG's private data looked at, at most.
 const max_private = 1 << 24;
 
+/// The name of the lens: a number in the note.
+pub fn lensName(m: Metadata) ?[]const u8 {
+    const make = m.exif.make orelse return null;
+    // Samsung sold some of Pentax's bodies as its own.
+    for ([_][]const u8{ "pentax", "ricoh", "asahi", "samsung" }) |name| {
+        if (std.ascii.startsWithIgnoreCase(make, name)) break;
+    } else return null;
+    const n = note(m) orelse return null;
+    const b = n.prefix(n.find(tag.lens) orelse return null, 2) orelse return null;
+    if (b.len < 2) return null;
+    return lens_names.pentax(b[0], b[1]);
+}
+
 /// The note whose offsets count from its own start.
 fn ownNote(src: ByteSource) ?Tiff.Ifd {
-    if (!src.startsWith("PENTAX \x00")) return null;
-    const order = orderOf(src.slice(8, 2) catch return null) orelse return null;
-    const t: Tiff = .headless(src, order, 10);
+    // The names of those who sold the camera; the byte order comes right after.
+    const head = for ([_][]const u8{ "PENTAX \x00", "SAMSUNG\x00", "RICOH\x00" }) |h| {
+        if (src.startsWith(h)) break h.len;
+    } else return null;
+    const order = orderOf(src.slice(head, 2) catch return null) orelse return null;
+    const t: Tiff = .headless(src, order, head + 2);
     return t.ifd(t.first_ifd, null) catch null;
 }
 

@@ -39,6 +39,8 @@ pub const tag = struct {
     pub const color_balance_a: u16 = 0x0014;
     pub const black: u16 = 0x003D;
     pub const iso_info: u16 = 0x0025;
+    /// Whether the camera corrected the distortion (the Coolpix).
+    pub const distortion_control: u16 = 0x002B;
     pub const crop: u16 = 0x0045;
     /// Focal lengths and apertures: shortest, longest, then the widest aperture at each.
     pub const lens: u16 = 0x0084;
@@ -57,6 +59,8 @@ comptime {
 const raw_note: u16 = 0xC7D5;
 /// In it, the lens's distortion.
 const distortion: u16 = 0x0005;
+/// The same on the Coolpix, a curve.
+const distortion_curve: u16 = 0x0002;
 
 /// TIFF's compression codes.
 const codes = struct {
@@ -857,11 +861,11 @@ pub fn lensRange(n: Tiff.Ifd) ?[4]f64 {
 /// a point at radius r of the corrected picture is at r·(1 + k3·r² + k2·r³ + k1·r⁴) in the
 /// recorded one, r = 1 at the corner of `crop` (found from the corrections Adobe's converter writes
 /// for these files, within a pixel).
-pub fn lens(r: Raw, crop: Rect) SensorImage.Lens {
+pub fn lens(r: Raw, main: ?Tiff.Ifd, crop: Rect) SensorImage.Lens {
     const e = r.ifd.find(raw_note) orelse return .{};
     if (e.isInline() or crop.isEmpty()) return .{};
     const n = noteAt(r.src, e.offset) orelse return .{};
-    const b = n.bytes(distortion, 1 << 10) orelse return .{};
+    const b = n.bytes(distortion, 1 << 10) orelse return curved(n, main orelse return .{}, crop);
     if (b.len < 0x2C) return .{};
     // 0 no lens, 1 on, 2 off, 3 on whatever the setting.
     if (b[4] != 1 and b[4] != 3) return .{};
@@ -882,6 +886,43 @@ pub fn lens(r: Raw, crop: Rect) SensorImage.Lens {
     const w: f64 = @floatFromInt(crop.width);
     const h: f64 = @floatFromInt(crop.height);
     const out: SensorImage.Lens = .{ .distortion = radial.fit(.{ .values = &factors }, @min(w, h) / std.math.hypot(w, h)) };
+    return if (out.valid()) out else .{};
+}
+
+/// Points of `curved`, from the centre to the corner.
+const curve_points = 17;
+
+/// The distortion of a Coolpix: in per cent, how much nearer or farther than its place in the
+/// corrected picture a point is recorded, by the radius it is recorded at, in sixteenths of the way to
+/// the corner. Past the corner of a barrel the curve is left empty.
+fn curved(n: Tiff.Ifd, main: Tiff.Ifd, crop: Rect) SensorImage.Lens {
+    const switched = main.bytes(tag.distortion_control, 64) orelse return .{};
+    if (switched.len < 5 or switched[4] != 1) return .{};
+    const b = n.bytes(distortion_curve, 1 << 10) orelse return .{};
+    if (b.len < 8 + curve_points * 8 or !std.mem.startsWith(u8, b, "0100") or b[6] != curve_points) return .{};
+    var values: [curve_points]f64 = @splat(1);
+    for (&values, 0..) |*o, k| {
+        const f = b[8 + k * 8 ..];
+        const under = std.mem.readInt(i32, f[4..8], n.tiff.endian);
+        if (under == 0) break;
+        o.* = 1 + @as(f64, @floatFromInt(std.mem.readInt(i32, f[0..4], n.tiff.endian))) / @as(f64, @floatFromInt(under)) / 100;
+        if (!(o.* > 0.5 and o.* < 1.5)) return .{};
+    }
+    var count: usize = curve_points;
+    while (count > 0 and values[count - 1] == 1) count -= 1;
+    if (count < 8) return .{};
+    var factors: [129]f64 = undefined;
+    for (&factors, 0..) |*o, i| {
+        const r = @as(f64, @floatFromInt(i)) / (factors.len - 1);
+        o.* = 1;
+        for (0..24) |_| {
+            const x = r * o.* * (curve_points - 1);
+            // Past the last point the slope goes on.
+            const k: usize = @min(@as(usize, @intFromFloat(@min(x, curve_points))), count - 2);
+            o.* = values[k] + (values[k + 1] - values[k]) * (@min(x, curve_points) - @as(f64, @floatFromInt(k)));
+        }
+    }
+    const out: SensorImage.Lens = .{ .distortion = radial.fitUncropped(.{ .values = &factors }, radial.shortOf(crop)) };
     return if (out.valid()) out else .{};
 }
 

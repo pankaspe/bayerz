@@ -44,6 +44,25 @@ pub fn fit(table: Table, short: f64) ?[4]f32 {
     return fitScaled(table, table.scale(short));
 }
 
+/// `fit`, but a barrel is not enlarged to keep what is at its borders: the centre stays as large as
+/// recorded, as cameras that correct their own lenses do.
+pub fn fitUncropped(table: Table, short: f64) ?[4]f32 {
+    if (!usable(table)) return null;
+    return fitScaled(table, @min(1, table.scale(short)));
+}
+
+/// Half the short side of `r` in halves of its diagonal.
+pub fn shortOf(r: core.Rect) f64 {
+    const w: f64 = @floatFromInt(r.width);
+    const h: f64 = @floatFromInt(r.height);
+    return @min(w, h) / std.math.hypot(w, h);
+}
+
+/// Half the diagonal of `r`, in pixels.
+pub fn halfDiagonal(r: core.Rect) f64 {
+    return std.math.hypot(@as(f64, @floatFromInt(r.width)), @as(f64, @floatFromInt(r.height))) / 2;
+}
+
 /// Whether the factors are a lens's.
 pub fn usable(table: Table) bool {
     for (table.values) |v| if (!(v > 0.25 and v < 4)) return false;

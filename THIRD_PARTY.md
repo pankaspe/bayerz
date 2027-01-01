@@ -55,6 +55,15 @@ with where it comes from and under what terms.
   Danilchenko, read to learn the format. The meaning of the lens tables was worked out against Adobe's DNGs and the
   cameras' JPEGs. Facts about a file format, no code was copied.
 
+## Names of lenses — `src/raw/lens_names.zig`
+
+- **What:** which lens a number stands for, in the files of Pentax, Ricoh GR and Samsung NX cameras: 249 and 17 numbers with the
+  names of their lenses. Numbers that several lenses share are left out.
+- **From:** the lists of ExifTool by Phil Harvey (`Pentax.pm`, `Samsung.pm`), collected over the years by its users. ExifTool is
+  free software, under the same terms as Perl (GPL or Artistic License). Only numbers and names were taken, no code.
+- The places and the key of Samsung's distortion fields were learnt there too; what their numbers mean was worked out against
+  Adobe's DNGs and the cameras' JPEGs.
+
 ## The photographs the X-Trans demosaic was fitted on — `src/kernels/xtrans.bin`
 
 - **What:** a table of weights, made by `zig build xtrans-fit` from 24 photographs of high-resolution cameras, made smaller.
