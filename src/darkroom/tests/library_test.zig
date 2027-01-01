@@ -1,4 +1,5 @@
 const std = @import("std");
+const core = @import("bz_core");
 const darkroom = @import("../root.zig");
 const Library = darkroom.Library;
 const testing = std.testing;
@@ -19,7 +20,7 @@ test "a folder listed: folders first, then photos, RAW or not, by name; in and o
     try d.createDirPath(io, ".cache");
     try d.symLink(io, "trip", "link", .{ .is_directory = true });
     try d.symLink(io, "b.ORF", "linked.orf", .{});
-    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    const root = try core.path.realIn(d, io, ".", testing.allocator);
     defer testing.allocator.free(root);
 
     var lib: Library = .init(testing.allocator, io);
@@ -66,7 +67,7 @@ test "listing a folder fails cleanly when memory runs out" {
     defer tmp.cleanup();
     for ([_][]const u8{ "b.ORF", "A.dng" }) |n| (try tmp.dir.createFile(io, n, .{})).close(io);
     try tmp.dir.createDirPath(io, "sub");
-    const root = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    const root = try core.path.realIn(tmp.dir, io, ".", testing.allocator);
     defer testing.allocator.free(root);
     const Run = struct {
         fn run(gpa: std.mem.Allocator, folder: []const u8) !void {
@@ -150,7 +151,7 @@ fn listed(tmp: *testing.TmpDir, n: usize, folders: usize) !Library {
             try tmp.dir.createDirPath(io, try std.fmt.bufPrint(&name, "d{d:0>2}", .{i}));
         } else (try tmp.dir.createFile(io, try std.fmt.bufPrint(&name, "p{d:0>2}.orf", .{i}), .{})).close(io);
     }
-    const root = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    const root = try core.path.realIn(tmp.dir, io, ".", testing.allocator);
     defer testing.allocator.free(root);
     var lib: Library = .init(testing.allocator, io);
     errdefer lib.deinit();
@@ -251,7 +252,7 @@ test "listed again after files went: the picks and the chosen kept by name" {
     const d = tmp.dir;
     for ([_][]const u8{ "a.ORF", "b.ORF", "c.ORF", "d.ORF" }) |n| (try d.createFile(io, n, .{})).close(io);
     try d.createDirPath(io, "sub");
-    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    const root = try core.path.realIn(d, io, ".", testing.allocator);
     defer testing.allocator.free(root);
     var lib: Library = .init(testing.allocator, io);
     defer lib.deinit();
@@ -343,7 +344,7 @@ test "the timeline: every place's photos by path, in outings; picks kept by path
     // A folder opened leaves the timeline.
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    const root = try core.path.realIn(tmp.dir, io, ".", gpa);
     defer gpa.free(root);
     try lib.open(root);
     try std.testing.expect(!lib.timeline);
@@ -356,7 +357,7 @@ test "narrowed by a filter: folders stay, picks and the chosen kept by name, the
     const d = tmp.dir;
     for ([_][]const u8{ "a.ORF", "b.ORF", "c.ORF", "d.ORF" }) |n| (try d.createFile(io, n, .{})).close(io);
     try d.createDirPath(io, "sub");
-    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    const root = try core.path.realIn(d, io, ".", testing.allocator);
     defer testing.allocator.free(root);
     var lib: Library = .init(testing.allocator, io);
     defer lib.deinit();
@@ -422,7 +423,7 @@ test "series shown as stacks: closed by their most starred frame, opened in plac
     defer tmp.cleanup();
     const d = tmp.dir;
     for ([_][]const u8{ "a.ORF", "b.ORF", "c.ORF", "d.ORF", "e.ORF", "f.ORF" }) |n| (try d.createFile(io, n, .{})).close(io);
-    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    const root = try core.path.realIn(d, io, ".", testing.allocator);
     defer testing.allocator.free(root);
     var lib: Library = .init(testing.allocator, io);
     defer lib.deinit();
@@ -499,7 +500,7 @@ test "series: a photo in none is never stacked, nor is one alone" {
     const d = tmp.dir;
     for ([_][]const u8{ "a.ORF", "b.ORF" }) |n| (try d.createFile(io, n, .{})).close(io);
     try d.createDirPath(io, "sub");
-    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    const root = try core.path.realIn(d, io, ".", testing.allocator);
     defer testing.allocator.free(root);
     var lib: Library = .init(testing.allocator, io);
     defer lib.deinit();
@@ -517,7 +518,7 @@ test "RAW files of formats not read yet are listed and counted, never shown, rat
     defer tmp.cleanup();
     for ([_][]const u8{ "a.IIQ", "b.iiq", "c.3Fr", "d.ORF", "e.jpg", "f.iiq.bz" }) |n| (try tmp.dir.createFile(io, n, .{})).close(io);
     try tmp.dir.createDirPath(io, "sub");
-    const root = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    const root = try core.path.realIn(tmp.dir, io, ".", testing.allocator);
     defer testing.allocator.free(root);
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
@@ -554,7 +555,7 @@ test "a RAW and its JPEG shown as one photo, in a folder and inside a series; a 
     const d = tmp.dir;
     for ([_][]const u8{ "a.JPG", "a.ORF", "b.JPG", "b.ORF", "c.JPG", "c.ORF", "d.JPG" }) |n| (try d.createFile(io, n, .{})).close(io);
     try d.createDirPath(io, "sub");
-    const root = try d.realPathFileAlloc(io, ".", testing.allocator);
+    const root = try core.path.realIn(d, io, ".", testing.allocator);
     defer testing.allocator.free(root);
     var lib: Library = .init(testing.allocator, io);
     defer lib.deinit();

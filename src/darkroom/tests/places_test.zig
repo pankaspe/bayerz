@@ -1,4 +1,5 @@
 const std = @import("std");
+const core = @import("bz_core");
 const testing = std.testing;
 const io = testing.io;
 const gpa = testing.allocator;
@@ -8,6 +9,11 @@ fn write(d: std.Io.Dir, name: []const u8, bytes: []const u8) !void {
     var f = try d.createFile(io, name, .{});
     defer f.close(io);
     try f.writeStreamingAll(io, bytes);
+}
+
+/// Something changed in the place 0: where folders are not watched, it is asked to be read again.
+fn changedOnDisk(ps: *Places) !void {
+    if (ps.watch == null) try ps.rescan(0);
 }
 
 /// Steps until nothing is under way, or `until` holds.
@@ -37,11 +43,11 @@ test "a place added is scanned, watched, saved, and read back" {
     try write(d, "photos/2025/b.orf", "nor this");
     try write(d, "photos/2025/Alpi/c.RW2", "nor this one");
     try write(d, "photos/2025/notes.txt", "left out");
-    const base = try d.realPathFileAlloc(io, ".", gpa);
+    const base = try core.path.realIn(d, io, ".", gpa);
     defer gpa.free(base);
-    const data = try std.fs.path.join(gpa, &.{ base, "data" });
+    const data = try core.path.join(gpa, &.{ base, "data" });
     defer gpa.free(data);
-    const photos = try std.fs.path.join(gpa, &.{ base, "photos" });
+    const photos = try core.path.join(gpa, &.{ base, "photos" });
     defer gpa.free(photos);
 
     {
@@ -53,7 +59,7 @@ test "a place added is scanned, watched, saved, and read back" {
         try testing.expectEqual(@as(u16, 0), added.added);
         // Again, or a folder inside it: the same place.
         try testing.expectEqual(@as(u16, 0), (try ps.add(photos)).already);
-        const inner = try std.fs.path.join(gpa, &.{ photos, "2025" });
+        const inner = try core.path.join(gpa, &.{ photos, "2025" });
         defer gpa.free(inner);
         try testing.expectEqual(@as(u16, 0), (try ps.add(inner)).already);
         try testing.expect(ps.connected(0));
@@ -66,6 +72,7 @@ test "a place added is scanned, watched, saved, and read back" {
         // in, so it arrives whole (created then written, a slow scan could read it twice).
         try write(d, "d.dng", "new");
         try d.rename("d.dng", d, "photos/2025/Alpi/d.dng", io);
+        try changedOnDisk(&ps);
         try settle(&ps, hasFour);
         try testing.expect(ps.index.find(0, "2025/Alpi/d.dng") != null);
         try testing.expectEqual(@as(u32, 1), ps.last.?.outcome.added);
@@ -96,7 +103,7 @@ test "a sidecar saved is one scan of its place" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     try write(tmp.dir, "a.ORF", "not a raw file");
-    const base = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    const base = try core.path.realIn(tmp.dir, io, ".", gpa);
     defer gpa.free(base);
     var ps = try Places.init(gpa, io, null);
     defer ps.deinit();
@@ -120,7 +127,7 @@ test "a damaged index file is set aside for a fresh one" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     try write(tmp.dir, "index.bzx", "BZIX garbage");
-    const base = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    const base = try core.path.realIn(tmp.dir, io, ".", gpa);
     defer gpa.free(base);
     var ps = try Places.init(gpa, io, base);
     defer ps.deinit();
@@ -144,9 +151,9 @@ test "a photo's sidecar read with it: its rating and edit; a sidecar changed alo
     var pd = try d.openDir(io, "photos", .{});
     defer pd.close(io);
     try bz_edit.rating.write(gpa, io, pd, "a.ORF", .three);
-    const base = try d.realPathFileAlloc(io, ".", gpa);
+    const base = try core.path.realIn(d, io, ".", gpa);
     defer gpa.free(base);
-    const photos = try std.fs.path.join(gpa, &.{ base, "photos" });
+    const photos = try core.path.join(gpa, &.{ base, "photos" });
     defer gpa.free(photos);
 
     var ps = try Places.init(gpa, io, null);
@@ -165,6 +172,7 @@ test "a photo's sidecar read with it: its rating and edit; a sidecar changed alo
 
     // Rejected: the watch sees the sidecar, only it is read (the photo not read again).
     try bz_edit.rating.write(gpa, io, pd, "a.ORF", .rejected);
+    try changedOnDisk(&ps);
     try settle(&ps, ratedRejected);
     try testing.expectEqual(@as(u32, 0), ps.last.?.outcome.changed);
     try testing.expectEqual(@as(u32, 0), ps.last.?.outcome.added);
@@ -176,7 +184,7 @@ test "a sidecar's marks: none without one, nothing from one that cannot be read"
     defer tmp.cleanup();
     try write(tmp.dir, "x.ORF", "raw");
     try write(tmp.dir, "x.ORF.bz", "not a sidecar at all");
-    const base = try tmp.dir.realPathFileAlloc(io, ".", gpa);
+    const base = try core.path.realIn(tmp.dir, io, ".", gpa);
     defer gpa.free(base);
     const none = Places.marksOf(gpa, io, base, .{ .path = "x.ORF", .size = 3, .mtime = 0 });
     try testing.expectEqual(library.Index.Marks{}, none);
@@ -198,11 +206,11 @@ test "folders with no photo are known; one renamed, and a place renamed or in on
     try d.createDirPath(io, "arch/photos/2025");
     try d.createDirPath(io, "arch/photos/vuota");
     try write(d, "arch/photos/2025/b.orf", "not a raw file");
-    const base = try d.realPathFileAlloc(io, ".", gpa);
+    const base = try core.path.realIn(d, io, ".", gpa);
     defer gpa.free(base);
     const P = struct {
         fn of(b: []const u8, rest: []const u8) ![]const u8 {
-            return std.fs.path.join(gpa, &.{ b, rest });
+            return core.path.join(gpa, &.{ b, rest });
         }
     };
     const photos = try P.of(base, "arch/photos");

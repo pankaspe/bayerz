@@ -16,6 +16,7 @@
 //! `entries` the RAW alone.
 
 const std = @import("std");
+const core = @import("bz_core");
 const Allocator = std.mem.Allocator;
 const library = @import("bz_library");
 const Index = library.Index;
@@ -211,7 +212,7 @@ pub fn deinit(lib: *Library) void {
 /// Lists `folder` (absolute; copied). A folder that cannot be read is shown empty, `failure`
 /// saying why.
 pub fn open(lib: *Library, folder: []const u8) Allocator.Error!void {
-    std.debug.assert(std.fs.path.isAbsolute(folder));
+    std.debug.assert(core.path.isAbsolute(folder));
     const owned = try lib.gpa.dupe(u8, folder);
     if (lib.folder.len > 0) lib.gpa.free(lib.folder);
     lib.folder = owned;
@@ -399,7 +400,7 @@ const Walk = struct {
 pub fn fullPath(lib: *const Library, arena: Allocator, k: usize) Allocator.Error![]const u8 {
     const e = lib.full.items[k];
     if (lib.byPath()) return e.name;
-    return std.fs.path.join(arena, &.{ lib.folder, e.name });
+    return core.path.join(arena, &.{ lib.folder, e.name });
 }
 
 /// Each RAW of `full` put with the JPEG of its shot (`library.pairs`), `taken` their times (one
@@ -582,7 +583,7 @@ pub fn framesOf(lib: *const Library, arena: Allocator, i: usize, out: *std.Array
 pub fn pathOf(lib: *const Library, arena: Allocator, i: usize) Allocator.Error![]const u8 {
     const e = lib.entries.items[i];
     if (lib.byPath()) return e.name;
-    return std.fs.path.join(arena, &.{ lib.folder, e.name });
+    return core.path.join(arena, &.{ lib.folder, e.name });
 }
 
 /// The name an entry is shown by: the timeline's photos by their file's name.
@@ -638,12 +639,12 @@ pub fn showTimeline(lib: *Library, x: *const Index, t: library.timeline.Timeline
     for (t.outings) |o| {
         if (o.first >= n) break;
         const count = @min(o.count, n - o.first);
-        const folder = if (o.folder.len == 0) try names.dupe(u8, roots[o.place]) else try std.fs.path.join(names, &.{ roots[o.place], o.folder });
+        const folder = if (o.folder.len == 0) try names.dupe(u8, roots[o.place]) else try core.path.join(names, &.{ roots[o.place], o.folder });
         lib.sections.appendAssumeCapacity(.{ .first = o.first, .count = count, .photos = count, .start = o.start, .end = o.end, .folder = folder, .connected = connected[o.place] });
     }
     for (t.order[0..n]) |k| {
         const p = x.photos.items[k];
-        lib.entries.appendAssumeCapacity(.{ .name = try std.fs.path.join(names, &.{ roots[p.place], p.path }), .folder = false, .photo = k });
+        lib.entries.appendAssumeCapacity(.{ .name = try core.path.join(names, &.{ roots[p.place], p.path }), .folder = false, .photo = k });
     }
     try lib.keepFull();
     try lib.unpick();
@@ -899,7 +900,7 @@ pub fn go(lib: *Library, g: Go) Allocator.Error!void {
         },
         .into => |i| {
             if (i >= lib.entries.items.len or !lib.entries.items[i].folder) return;
-            const to = try std.fs.path.join(lib.gpa, &.{ lib.folder, lib.entries.items[i].name });
+            const to = try core.path.join(lib.gpa, &.{ lib.folder, lib.entries.items[i].name });
             defer lib.gpa.free(to);
             try lib.open(to);
         },

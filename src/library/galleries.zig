@@ -14,6 +14,7 @@
 //! A line that does not read is left out, the rest kept.
 
 const std = @import("std");
+const core = @import("bz_core");
 const Allocator = std.mem.Allocator;
 const Writer = std.Io.Writer;
 const Index = @import("Index.zig");
@@ -306,7 +307,7 @@ pub fn validName(name: []const u8) bool {
 }
 
 fn validPath(path: []const u8) bool {
-    if (path.len < 2 or path.len > Index.max_path or path[0] != '/') return false;
+    if (path.len < 2 or path.len > Index.max_path or !core.path.isAbsolute(path)) return false;
     return std.mem.indexOfAny(u8, path, "\n\r\x00") == null;
 }
 

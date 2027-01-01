@@ -172,7 +172,7 @@ fn quote(a: Allocator, s: anytype) @TypeOf(s) {
 /// Whether `s` is a path or a file's name.
 pub fn isName(s: []const u8) bool {
     if (s.len == 0) return false;
-    if (s[0] == '/' or s[0] == '~' or std.mem.startsWith(u8, s, "./") or std.mem.startsWith(u8, s, "../")) return true;
+    if (core.path.isAbsolute(s) or s[0] == '~' or std.mem.startsWith(u8, s, "./") or std.mem.startsWith(u8, s, "../")) return true;
     if (std.mem.startsWith(u8, s, "file:")) return true;
     return extension(s).len > 0;
 }

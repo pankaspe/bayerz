@@ -4,6 +4,7 @@
 //! asked, a report at the end.
 
 const std = @import("std");
+const core = @import("bz_core");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const platform = @import("bz_platform");
@@ -130,7 +131,7 @@ pub const Task = struct {
         // The RAW first: were it to stay, its JPEG stays too.
         const r = try t.away(path);
         if (jpeg) |j| {
-            const with = try std.fs.path.join(t.gpa, &.{ std.fs.path.dirname(path) orelse "/", j });
+            const with = try core.path.join(t.gpa, &.{ std.fs.path.dirname(path) orelse "/", j });
             defer t.gpa.free(with);
             _ = t.away(with) catch |err| switch (err) {
                 // Taken away meanwhile: what was asked.

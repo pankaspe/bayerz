@@ -9,6 +9,7 @@
 //! A line that does not read is left out, the rest kept; photos of a batch refused go nowhere.
 
 const std = @import("std");
+const core = @import("bz_core");
 const Allocator = std.mem.Allocator;
 const Writer = std.Io.Writer;
 const Recipe = @import("Recipe.zig");
@@ -118,7 +119,7 @@ pub const Queue = struct {
 };
 
 pub fn validPath(path: []const u8) bool {
-    if (path.len < 2 or path.len > max_path or path[0] != '/') return false;
+    if (path.len < 2 or path.len > max_path or !core.path.isAbsolute(path)) return false;
     return std.mem.indexOfAny(u8, path, "\n\r\x00") == null;
 }
 

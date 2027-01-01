@@ -6,6 +6,7 @@
 //! thread but the task, which touches only what it was given.
 
 const std = @import("std");
+const core = @import("bz_core");
 const Allocator = std.mem.Allocator;
 const raw = @import("bz_raw");
 const gpu = @import("bz_gpu");
@@ -465,7 +466,7 @@ fn apply(e: *Exports, t: Task) Allocator.Error!void {
         }
     } else if (task.folder) |f| {
         std.log.info("exported {s}/{s} ({d} × {d}, {d} bytes)", .{ f, task.name.?, task.size[0], task.size[1], task.bytes });
-        const file = try std.fs.path.join(e.gpa, &.{ f, task.name.? });
+        const file = try core.path.join(e.gpa, &.{ f, task.name.? });
         if (e.last_file) |x| e.gpa.free(x);
         e.last_file = file;
     }

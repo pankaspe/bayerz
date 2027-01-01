@@ -1,4 +1,5 @@
 const std = @import("std");
+const core = @import("bz_core");
 const raw = @import("bz_raw");
 const library = @import("bz_library");
 const PairTimes = @import("../PairTimes.zig");
@@ -51,7 +52,7 @@ test "a RAW takes along only the JPEG of its own shot, once both were read" {
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
-    const root = try tmp.dir.realPathFileAlloc(io, ".", a);
+    const root = try core.path.realIn(tmp.dir, io, ".", a);
     const orf = try raw.testing.orfWith(gpa, 5220, 3912, .{ .taken = shot });
     defer gpa.free(orf);
     // 1: the camera's pair; 2: a JPEG of another day; 3: one that does not say; 4: damaged.
@@ -64,8 +65,8 @@ test "a RAW takes along only the JPEG of its own shot, once both were read" {
         const bytes = if (n < 4) try jpeg(dates[n - 1]) else try gpa.dupe(u8, "not a picture");
         defer gpa.free(bytes);
         try tmp.dir.writeFile(io, .{ .sub_path = j, .data = bytes });
-        try paths.append(a, try std.fs.path.join(a, &.{ root, r }));
-        try paths.append(a, try std.fs.path.join(a, &.{ root, j }));
+        try paths.append(a, try core.path.join(a, &.{ root, r }));
+        try paths.append(a, try core.path.join(a, &.{ root, j }));
     }
     const raws = [_][]const u8{ paths.items[0], paths.items[2], paths.items[4], paths.items[6] };
 

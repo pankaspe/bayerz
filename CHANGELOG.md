@@ -6,6 +6,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.6] - 2027-01-01
+
+Groundwork for Windows: the Library can keep folders of a Windows disk. Nothing changes for who uses Bayerz on Linux.
+
+### Changed
+- **A path is written the same way on every system**, with `/` between names: `C:/Photos/2026` and `//server/share/Photos` on Windows. What the system gives is turned into that form as it comes in, and into
+  Windows' own when it goes out (the clipboard, the file dialog). The rules are in one place, `src/core/path.zig`, and those of Windows are tested on Linux too.
+
+### Fixed
+- On Windows, as far as Wine can tell: no folder could be added to the Library, which took only paths starting with `/`; galleries and the export queue refused every photo for the same reason; a RAW's JPEG was not
+  found beside it; and the log did not recognise a folder's path such as `C:/Photos`, so a copy made to be shared could have shown its name.
+
 ## [0.16.5] - 2026-12-31
 
 Groundwork for macOS and Windows: everything builds for them. Nothing changes for who uses Bayerz on Linux.

@@ -44,6 +44,8 @@ against them.
 - What only one system has goes in that system's file behind the common names (the table in
   `README.md`), not in a branch in the middle of shared code. Linux's system calls are reached
   through `core.linux` only: `std.os.linux` compiles on a Mac too, and would ask the wrong kernel.
+- Paths are written with `/` on every system (`core.path`): join them with `core.path.join`, and pass
+  what the system gives through `core.path.real` or `core.path.slashes`.
 - Bindings to the OS: declared by hand with `extern`, typed as narrowly as possible (handles as
   distinct types, not `*anyopaque` everywhere), with a test that checks layouts or calls where
   one is possible. Objective-C objects follow the frameworks' ownership rules

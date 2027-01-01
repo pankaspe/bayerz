@@ -39,6 +39,8 @@ pub const press = @import("press.zig");
 pub const linux = @import("linux.zig").linux;
 /// Who may use a file, on the systems that say it with a mode.
 pub const permissions = @import("permissions.zig").permissions;
+/// Paths as Bayerz keeps them on every system: '/' between names.
+pub const path = @import("path.zig");
 /// Data parallelism on `std.Io`.
 pub const parallel = @import("parallel.zig");
 /// Small systems of linear equations.

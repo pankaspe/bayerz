@@ -18,7 +18,7 @@ have no date to promise. We will get there on our own if we have to, only more s
 | | macOS (Apple Silicon) | Windows |
 | --- | --- | --- |
 | Builds | Yes, from any system | Yes, from any system |
-| Tests | Never run on a Mac | The engine's tests pass under Wine, about twenty of the Library's and the darkroom's don't yet; never run on a real Windows |
+| Tests | Never run on a Mac | The engine's tests pass under Wine, fourteen of the whole suite's don't yet; never run on a real Windows |
 | Graphics card | Needs a Metal backend, not started | Vulkan, as on Linux |
 | Window | Not started | A first version, seen only under Wine |
 | Opening RAW files | The program that reads them has no sandbox there yet | The same |

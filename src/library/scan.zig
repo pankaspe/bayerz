@@ -5,6 +5,7 @@
 //! same fingerprint counts as moved.
 
 const std = @import("std");
+const core = @import("bz_core");
 const Allocator = std.mem.Allocator;
 const describe = @import("bz_describe");
 const raw = @import("bz_raw");
@@ -91,7 +92,7 @@ pub fn list(gpa: Allocator, io: std.Io, root: []const u8) Allocator.Error!Listin
     while (next < l.folders.items.len) : (next += 1) {
         const rel = l.folders.items[next];
         const depth = depths.items[next];
-        const abs = if (rel.len == 0) root else try std.fs.path.join(a, &.{ root, rel });
+        const abs = if (rel.len == 0) root else try core.path.join(a, &.{ root, rel });
         var dir = std.Io.Dir.openDirAbsolute(io, abs, .{ .iterate = true }) catch {
             if (rel.len == 0) l.incomplete = true else try l.unread.append(gpa, rel);
             continue;

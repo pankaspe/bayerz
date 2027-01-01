@@ -5,6 +5,7 @@
 //! here belongs to the window's thread but the tasks, which touch only what they were given.
 
 const std = @import("std");
+const core = @import("bz_core");
 const Allocator = std.mem.Allocator;
 const isolate = @import("bz_isolate");
 const describe = @import("bz_describe");
@@ -183,7 +184,7 @@ pub fn marksOf(gpa: Allocator, io: std.Io, root: []const u8, found: scan.Found) 
 /// when it cannot be read.
 pub fn readOne(gpa: Allocator, io: std.Io, reader: Reader, root: []const u8, path: []const u8) Task.Result {
     var r: Task.Result = .{};
-    const abs = std.fs.path.join(gpa, &.{ root, path }) catch return r;
+    const abs = core.path.join(gpa, &.{ root, path }) catch return r;
     defer gpa.free(abs);
     const file = std.Io.Dir.openFileAbsolute(io, abs, .{}) catch return r;
     defer file.close(io);
@@ -297,7 +298,7 @@ pub const AddOutcome = union(enum) { added: u16, already: u16, refused: anyerror
 
 /// Adds the folder `root` (absolute) as a place, its disk found now, and scans it.
 pub fn add(ps: *Places, root: []const u8) Allocator.Error!AddOutcome {
-    const trimmed = if (root.len > 1) std.mem.trimEnd(u8, root, "/") else root;
+    const trimmed = core.path.trimEnd(core.path.here, root);
     if (ps.index.placeOf(trimmed)) |p| return .{ .already = p.place };
     // A place inside the folder: the new place takes it in.
     for (ps.index.places.items) |p| if (Index.within(trimmed, p.root) != null) return .{ .refused = error.HoldsAPlace };
@@ -349,7 +350,7 @@ pub fn folderRenamed(ps: *Places, old: []const u8, new: []const u8) Allocator.Er
             continue;
         };
         const rest = Index.within(old, root) orelse continue;
-        const to = if (rest.len == 0) try ps.gpa.dupe(u8, new) else try std.fs.path.join(ps.gpa, &.{ new, rest });
+        const to = if (rest.len == 0) try ps.gpa.dupe(u8, new) else try core.path.join(ps.gpa, &.{ new, rest });
         defer ps.gpa.free(to);
         ps.index.setRoot(k, to, disks.diskOf(ps.system.mounts, ps.system.links, to)) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -426,7 +427,7 @@ fn landed(ps: *Places, t: *Task) !bool {
             if (ps.watch) |*wt| {
                 wt.drop(t.place);
                 for (keep.folders.items) |f| {
-                    const abs = if (f.len == 0) t.root else try std.fs.path.join(ps.system_arena.allocator(), &.{ t.root, f });
+                    const abs = if (f.len == 0) t.root else try core.path.join(ps.system_arena.allocator(), &.{ t.root, f });
                     if (!try wt.add(abs, t.place)) break;
                 }
             }

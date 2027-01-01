@@ -248,7 +248,7 @@ const Photo = struct {
     /// Reads the RAW at `path` (any form) through the pool, its edit from its sidecar.
     /// On a decoder's failure, `report` says why. On the opening lane.
     fn load(gpa: Allocator, io: std.Io, pool: *isolate.Pool, path_in: []const u8, report: *isolate.Pool.Report) !*Photo {
-        const path = try std.Io.Dir.cwd().realPathFileAlloc(io, path_in, gpa);
+        const path = try core.path.real(io, path_in, gpa);
         defer gpa.free(path);
         var facts: ?Facts = null;
         var camera: Camera = .none;
@@ -2070,14 +2070,14 @@ const App = struct {
     fn restartCommand(app: *const App, arena: Allocator) ![]const []const u8 {
         const loc = app.env.update.location() orelse return error.NotManaged;
         var argv: std.ArrayList([]const u8) = .empty;
-        try argv.appendSlice(arena, &.{ try std.fs.path.join(arena, &.{ loc.root, "current", "bayerz" }), "darkroom" });
+        try argv.appendSlice(arena, &.{ try core.path.join(arena, &.{ loc.root, "current", "bayerz" }), "darkroom" });
         for (1..app.shell.tabs.count()) |at| {
             const key = app.shell.tabs.keyAt(at) orelse break;
             const path = if (app.photos.get(key)) |p| p.path else for (app.pending.items) |p| {
                 if (p.key == key) break p.path;
             } else continue;
             // As the new program will find it, whatever this one was given.
-            try argv.append(arena, std.Io.Dir.cwd().realPathFileAlloc(app.io, path, arena) catch continue);
+            try argv.append(arena, core.path.real(app.io, path, arena) catch continue);
         }
         return argv.items;
     }
@@ -2148,7 +2148,7 @@ const App = struct {
     /// `XDG_PICTURES_DIR` from `user-dirs.dirs`, in the configuration folder `dir` is in.
     fn loadPicturesFolder(app: *App, dir: []const u8) void {
         const config_home = std.fs.path.dirname(dir) orelse return;
-        const path = std.fs.path.join(app.gpa, &.{ config_home, "user-dirs.dirs" }) catch return;
+        const path = core.path.join(app.gpa, &.{ config_home, "user-dirs.dirs" }) catch return;
         defer app.gpa.free(path);
         const bytes = std.Io.Dir.cwd().readFileAlloc(app.io, path, app.gpa, .limited(64 * 1024)) catch return;
         defer app.gpa.free(bytes);
@@ -2159,7 +2159,7 @@ const App = struct {
     fn savePresets(app: *App) void {
         const dir = app.env.config_dir orelse return;
         if (dir.len == 0 or dir[0] != '/') return;
-        const path = std.fs.path.join(app.gpa, &.{ dir, bz_export.presets.file_name }) catch return;
+        const path = core.path.join(app.gpa, &.{ dir, bz_export.presets.file_name }) catch return;
         defer app.gpa.free(path);
         bz_export.presets.save(app.gpa, app.io, std.Io.Dir.cwd(), path, app.export_window.saved.items, app.export_window.recipe) catch |err|
             std.log.warn("{s}: the export presets cannot be saved ({t})", .{ path, err });
@@ -2171,7 +2171,7 @@ const App = struct {
         const dir = app.env.config_dir orelse return;
         if (dir.len == 0 or dir[0] != '/') return;
         app.loadPicturesFolder(dir);
-        const path = try std.fs.path.join(app.gpa, &.{ dir, bz_export.presets.file_name });
+        const path = try core.path.join(app.gpa, &.{ dir, bz_export.presets.file_name });
         defer app.gpa.free(path);
         switch (try bz_export.presets.load(app.gpa, app.io, std.Io.Dir.cwd(), path)) {
             .none => {},
@@ -2193,7 +2193,7 @@ const App = struct {
     fn ownPresetsPath(app: *App) Allocator.Error!?[]u8 {
         const dir = app.env.config_dir orelse return null;
         if (dir.len == 0 or dir[0] != '/') return null;
-        return try std.fs.path.join(app.gpa, &.{ dir, ModulePresets.file_name });
+        return try core.path.join(app.gpa, &.{ dir, ModulePresets.file_name });
     }
 
     /// The modules' presets read from Bayerz's folder; none when they cannot be.
@@ -2389,7 +2389,7 @@ const App = struct {
     fn open(app: *App, path: []const u8) !void {
         const tabs = &app.shell.tabs;
         // A path that cannot be resolved is still tried: its tab says why it failed.
-        const real = std.Io.Dir.cwd().realPathFileAlloc(app.io, path, app.gpa) catch null;
+        const real = core.path.real(app.io, path, app.gpa) catch null;
         defer if (real) |r| app.gpa.free(r);
         // Moved or thrown away now: an edit of it would stay behind.
         if (app.leaving(path) or (real != null and app.leaving(real.?))) return app.say_notice(.filing_busy);
@@ -3430,7 +3430,7 @@ const App = struct {
                     hint = .{ .size = ph.size, .head = ph.head };
                 };
             } else if (at) |x| {
-                const rel = if (x.inside.len == 0) e.name else try std.fs.path.join(a, &.{ x.inside, e.name });
+                const rel = if (x.inside.len == 0) e.name else try core.path.join(a, &.{ x.inside, e.name });
                 if (app.places.index.find(x.place, rel)) |k| {
                     const ph = app.places.index.photos.items[k];
                     hint = .{ .size = ph.size, .head = ph.head };
@@ -3581,7 +3581,7 @@ const App = struct {
     /// The index's photo `n`'s absolute path, in `a`.
     fn photoPath(app: *const App, a: Allocator, n: u32) ![]const u8 {
         const ph = app.places.index.photos.items[n];
-        return std.fs.path.join(a, &.{ app.placeRoot(ph.place), ph.path });
+        return core.path.join(a, &.{ app.placeRoot(ph.place), ph.path });
     }
 
     /// The index's photo with the fingerprint of `r`, if one has it.
@@ -3726,7 +3726,7 @@ const App = struct {
             if (e.folder) continue;
             const found: ?u32 = if (lib.byPath()) e.photo else blk: {
                 const pl = at.?;
-                break :blk x.find(pl.place, if (pl.inside.len == 0) e.name else try std.fs.path.join(a, &.{ pl.inside, e.name }));
+                break :blk x.find(pl.place, if (pl.inside.len == 0) e.name else try core.path.join(a, &.{ pl.inside, e.name }));
             };
             const k = found orelse continue;
             if (k >= x.photos.items.len) continue;
@@ -3838,12 +3838,12 @@ const App = struct {
         const a = ui.arena();
         var named: []const u8 = bz_export.user_dirs.fallback;
         if (app.env.config_dir) |c| if (std.fs.path.dirname(c)) |config_home| {
-            const file = try std.fs.path.join(a, &.{ config_home, "user-dirs.dirs" });
+            const file = try core.path.join(a, &.{ config_home, "user-dirs.dirs" });
             if (std.Io.Dir.cwd().readFileAlloc(app.io, file, a, .limited(64 << 10))) |bytes| {
                 if (bz_export.user_dirs.pictures(bytes)) |t| named = try a.dupe(u8, t.slice());
             } else |_| {}
         };
-        const folder = if (std.mem.startsWith(u8, named, "~/")) try std.fs.path.join(a, &.{ home, named[2..] }) else named;
+        const folder = if (std.mem.startsWith(u8, named, "~/")) try core.path.join(a, &.{ home, named[2..] }) else named;
         if (!isFolder(app.io, folder)) return null;
         if (app.places.index.placeOf(folder) != null) return null;
         return folder;
@@ -3946,7 +3946,7 @@ const App = struct {
     /// The folder `at` of the tree, absolute.
     fn treePath(app: *const App, a: Allocator, at: sources_list.At) ![]const u8 {
         const root = app.placeRoot(at.place);
-        return if (at.inside.len == 0) a.dupe(u8, root) else std.fs.path.join(a, &.{ root, at.inside });
+        return if (at.inside.len == 0) a.dupe(u8, root) else core.path.join(a, &.{ root, at.inside });
     }
 
     /// What the sidebar's list was asked.
@@ -3982,7 +3982,7 @@ const App = struct {
             .folder => |f| if (f.place < app.places.index.places.items.len) {
                 app.place_open = f.place;
                 const root = app.placeRoot(f.place);
-                const folder = try std.fs.path.join(app.gpa, &.{ root, f.inside });
+                const folder = try core.path.join(app.gpa, &.{ root, f.inside });
                 defer app.gpa.free(folder);
                 try app.libraryTo(folder);
             },
@@ -4120,7 +4120,7 @@ const App = struct {
     fn infoOf(app: *App, ui: *Ui, s: ?photo_info.Shown, path: ?[]const u8) !void {
         const data: ?*const bz_ui.scopes.Data = if (path != null) app.library_scope_data else null;
         if (try photo_info.tab(ui, ui.id(@src()), s, &app.library_scope, data)) |given| {
-            const p = if (s) |x| (if (path) |q| q else try std.fs.path.join(ui.arena(), &.{ x.folder, x.name })) else return;
+            const p = if (s) |x| (if (path) |q| q else try core.path.join(ui.arena(), &.{ x.folder, x.name })) else return;
             try app.rate(&.{p}, .{ .set = given });
             ui.requestFrame();
         }
@@ -4378,7 +4378,7 @@ const App = struct {
     /// Whether a tab shows the photo `path`, or is about to.
     fn hasTab(app: *App, path: []const u8) bool {
         if (app.shell.tabs.count() == 0) return false;
-        const real = std.Io.Dir.cwd().realPathFileAlloc(app.io, path, app.gpa) catch return false;
+        const real = core.path.real(app.io, path, app.gpa) catch return false;
         defer app.gpa.free(real);
         for (app.photos.values()) |p| if (std.mem.eql(u8, p.path, real)) return true;
         for (app.pending.items) |p| if (std.mem.eql(u8, p.path, real)) return true;
@@ -4527,7 +4527,7 @@ const App = struct {
             app.shell.log_said = .none;
             return;
         }
-        if (!try app.shownInFileManager(ui, &.{try std.fs.path.join(ui.arena(), &.{ dir, logging.file_name })})) app.shell.log_said = .no_file_manager;
+        if (!try app.shownInFileManager(ui, &.{try core.path.join(ui.arena(), &.{ dir, logging.file_name })})) app.shell.log_said = .no_file_manager;
     }
 
     /// The desktop's dialog, asked for a folder to copy (or move) the photos waiting to.
@@ -4582,7 +4582,7 @@ const App = struct {
         const a = arena.allocator();
         // Tabs keep their photos' real paths.
         var real: std.StringHashMapUnmanaged(void) = .empty;
-        for (paths) |p| try real.put(a, std.Io.Dir.cwd().realPathFileAlloc(app.io, p, a) catch p, {});
+        for (paths) |p| try real.put(a, core.path.real(app.io, p, a) catch p, {});
         var keys: std.ArrayList(u64) = .empty;
         for (app.photos.keys(), app.photos.values()) |k, p| if (real.contains(p.path)) try keys.append(a, k);
         for (app.pending.items) |p| if (real.contains(p.path)) try keys.append(a, p.key);
@@ -4598,7 +4598,7 @@ const App = struct {
         var arena: std.heap.ArenaAllocator = .init(app.gpa);
         defer arena.deinit();
         const a = arena.allocator();
-        const real = std.Io.Dir.cwd().realPathFileAlloc(app.io, folder, a) catch folder;
+        const real = core.path.real(app.io, folder, a) catch folder;
         const within = bz_library.Index.within;
         var paths: std.ArrayList([]const u8) = .empty;
         for (app.photos.values()) |p| if (within(real, p.path) != null) try paths.append(a, try a.dupe(u8, p.path));
@@ -4612,7 +4612,7 @@ const App = struct {
         const xq = app.export_queue;
         const within = bz_library.Index.within;
         // The darkroom's exports are by the real path, the Library's by the one it is reached by.
-        const real = std.Io.Dir.cwd().realPathFileAlloc(app.io, folder, app.gpa) catch |err| switch (err) {
+        const real = core.path.real(app.io, folder, app.gpa) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => null,
         };
@@ -4745,9 +4745,9 @@ const App = struct {
             return;
         };
         if (!std.mem.eql(u8, new, r.old)) {
-            const old_path = try std.fs.path.join(app.gpa, &.{ r.folder, r.old });
+            const old_path = try core.path.join(app.gpa, &.{ r.folder, r.old });
             defer app.gpa.free(old_path);
-            const new_path = try std.fs.path.join(app.gpa, &.{ r.folder, new });
+            const new_path = try core.path.join(app.gpa, &.{ r.folder, new });
             defer app.gpa.free(new_path);
             if (std.Io.Dir.cwd().statFile(app.io, new_path, .{ .follow_symlinks = false })) |_| {
                 r.problem = .rename_taken;
@@ -4782,7 +4782,7 @@ const App = struct {
         defer arena.deinit();
         const a = arena.allocator();
         const name = try a.dupe(u8, new);
-        const to = try std.fs.path.join(a, &.{ r.folder, name });
+        const to = try core.path.join(a, &.{ r.folder, name });
         if (r.what == .new_folder) {
             lib_files.makeFolder(app.io, r.folder, name) catch |err| {
                 r.problem = if (err == error.PathAlreadyExists) .folder_taken else .folder_make_failed;
@@ -4790,7 +4790,7 @@ const App = struct {
                 return;
             };
         } else if (!std.mem.eql(u8, name, r.old)) {
-            const from = try std.fs.path.join(a, &.{ r.folder, r.old });
+            const from = try core.path.join(a, &.{ r.folder, r.old });
             if (try app.exportsIn(from)) {
                 r.problem = .folder_exporting;
                 return;
@@ -4811,7 +4811,7 @@ const App = struct {
             };
             // Shown, or one inside it: the same folder by its new name.
             if (!app.library.byPath()) if (bz_library.Index.within(from, app.library.folder)) |rest| {
-                try app.libraryTo(if (rest.len == 0) to else try std.fs.path.join(a, &.{ to, rest }));
+                try app.libraryTo(if (rest.len == 0) to else try core.path.join(a, &.{ to, rest }));
             };
         }
         try app.folderChanged(r.folder);
@@ -4833,7 +4833,7 @@ const App = struct {
         const i = lib.selected orelse return null;
         if (lib.byPath() or lib.offline or i >= lib.entries.items.len or !lib.entries.items[i].folder) return null;
         if (n.photos != 0 or n.folders > 1) return null;
-        return try std.fs.path.join(a, &.{ lib.folder, lib.entries.items[i].name });
+        return try core.path.join(a, &.{ lib.folder, lib.entries.items[i].name });
     }
 
     /// Shift+Delete: the sheet that asks before the photos picked are deleted for good.
@@ -4871,7 +4871,9 @@ const App = struct {
 
     /// The paths of `paths`, a line each, to the clipboard.
     fn copyPaths(app: *App, ui: *Ui, paths: []const []const u8) !void {
-        const text = try std.mem.join(ui.arena(), "\n", paths);
+        const shown = try ui.arena().alloc([]const u8, paths.len);
+        for (shown, paths) |*s, p| s.* = try core.path.native(ui.arena(), p);
+        const text = try std.mem.join(ui.arena(), "\n", shown);
         const p = app.window orelse return app.say_notice(.file_no_clipboard);
         p.setClipboard(text) catch return app.say_notice(.file_no_clipboard);
         app.say_notice(.file_path_copied);
@@ -5114,7 +5116,7 @@ const App = struct {
             // A folder.
             const i = lib.selected orelse return;
             if (i >= lib.entries.items.len or !lib.entries.items[i].folder) return;
-            const path = try std.fs.path.join(a, &.{ lib.folder, lib.entries.items[i].name });
+            const path = try core.path.join(a, &.{ lib.folder, lib.entries.items[i].name });
             if (try m.item(.{ .str = .file_open_folder }, .{ .shortcut = .{ .str = .key_enter } })) app.library_go = .{ .into = i };
             if (try m.item(.{ .str = .file_show }, .{})) try app.showInFileManager(ui, &.{path});
             if (try m.item(.{ .str = .file_copy_path }, .{})) try app.copyPaths(ui, &.{path});
@@ -5538,7 +5540,7 @@ const App = struct {
         const a = ui.arena();
         const paths = try lib.pickedFrames(a);
         const copy = ui.mods.ctrl;
-        const folder: ?[]const u8 = if (lib.offline) null else if (app.drop_on) |on| (if (on == .folder) app.drop_path.items else null) else if (dg.into) |i| (if (!lib.byPath() and i < lib.entries.items.len) try std.fs.path.join(a, &.{ lib.folder, lib.entries.items[i].name }) else null) else null;
+        const folder: ?[]const u8 = if (lib.offline) null else if (app.drop_on) |on| (if (on == .folder) app.drop_path.items else null) else if (dg.into) |i| (if (!lib.byPath() and i < lib.entries.items.len) try core.path.join(a, &.{ lib.folder, lib.entries.items[i].name }) else null) else null;
         // Those already there stay.
         var going: std.ArrayList([]const u8) = .empty;
         if (folder) |f| for (paths) |p| if (!std.mem.eql(u8, std.fs.path.dirname(p) orelse "", f)) try going.append(a, p);
@@ -5842,7 +5844,7 @@ const App = struct {
         const e = lib.entries.items[i];
         const x = &app.places.index;
         const k: ?u32 = if (lib.byPath()) e.photo else if (app.placeOfFolder(lib.folder)) |pl| blk: {
-            const rel = if (pl.inside.len == 0) e.name else try std.fs.path.join(ui.arena(), &.{ pl.inside, e.name });
+            const rel = if (pl.inside.len == 0) e.name else try core.path.join(ui.arena(), &.{ pl.inside, e.name });
             break :blk x.find(pl.place, rel);
         } else null;
         const n = k orelse return null;
@@ -6687,7 +6689,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var thumb_pool = try isolate.Pool.init(gpa, io, .{ .argv = &.{ decoder, "--serve" }, .size = Thumbnails.chunk });
     defer thumb_pool.deinit();
     if (place) |f| {
-        const real = std.Io.Dir.cwd().realPathFileAlloc(io, f, gpa) catch return fail();
+        const real = core.path.real(io, f, gpa) catch return fail();
         defer gpa.free(real);
         switch (try places.add(real)) {
             .added, .already => {},
@@ -6724,7 +6726,7 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     var developer = try Developer.init(gpa, io, if (context) |*ctx| ctx else null);
     defer developer.deinit();
     // After the context: its developer goes before the context does.
-    const thumb_dir = if (png == null) (if (env.cache_dir) |c| try std.fs.path.join(gpa, &.{ c, "thumbs" }) else null) else null;
+    const thumb_dir = if (png == null) (if (env.cache_dir) |c| try core.path.join(gpa, &.{ c, "thumbs" }) else null) else null;
     defer if (thumb_dir) |d| gpa.free(d);
     var thumbnails = try Thumbnails.init(gpa, io, thumb_dir);
     defer thumbnails.deinit();
@@ -6786,14 +6788,15 @@ fn session(gpa: Allocator, io: std.Io, env: Env, decoder: []const u8, args: []co
     // launcher).
     if (folder_given == null) folder_given = place;
     if (folder_given) |f| {
-        const real = try std.Io.Dir.cwd().realPathFileAlloc(io, f, gpa);
+        const real = try core.path.real(io, f, gpa);
         defer gpa.free(real);
         try app.library.open(real);
     } else {
-        const real = if (files.items.len > 0) std.Io.Dir.cwd().realPathFileAlloc(io, files.items[0], gpa) catch null else null;
+        const real = if (files.items.len > 0) core.path.real(io, files.items[0], gpa) catch null else null;
         defer if (real) |x| gpa.free(x);
         const cwd = try std.process.currentPathAlloc(io, gpa);
         defer gpa.free(cwd);
+        core.path.slashes(cwd);
         const home = if (env.home) |h| (if (h.len > 0 and h[0] == '/') h else null) else null;
         const folder = if (real) |x| std.fs.path.dirname(x) orelse "/" else if (std.mem.eql(u8, cwd, "/")) home orelse cwd else cwd;
         try app.library.open(folder);
@@ -7195,7 +7198,7 @@ const Keeper = struct {
     said: bool = false,
 
     fn open(gpa: Allocator, io: std.Io, dir: []const u8) !Keeper {
-        const path = try std.fs.path.join(gpa, &.{ dir, settings.file_name });
+        const path = try core.path.join(gpa, &.{ dir, settings.file_name });
         errdefer gpa.free(path);
         var file: settings.Settings = .{};
         var frozen = false;

@@ -1,4 +1,5 @@
 const std = @import("std");
+const core = @import("bz_core");
 const pairs = @import("../pairs.zig");
 const Index = @import("../Index.zig");
 const files = @import("../files.zig");
@@ -94,11 +95,11 @@ test "the JPEGs of photos on the disk; one asked for by itself goes by itself; t
     var arena: std.heap.ArenaAllocator = .init(gpa);
     defer arena.deinit();
     const a = arena.allocator();
-    const root = try d.realPathFileAlloc(io, ".", a);
-    const ap = try std.fs.path.join(a, &.{ root, "a.ORF" });
-    const bp = try std.fs.path.join(a, &.{ root, "b.ORF" });
-    const cp = try std.fs.path.join(a, &.{ root, "c.ORF" });
-    const cj = try std.fs.path.join(a, &.{ root, "c.JPG" });
+    const root = try core.path.realIn(d, io, ".", a);
+    const ap = try core.path.join(a, &.{ root, "a.ORF" });
+    const bp = try core.path.join(a, &.{ root, "b.ORF" });
+    const cp = try core.path.join(a, &.{ root, "c.ORF" });
+    const cj = try core.path.join(a, &.{ root, "c.JPG" });
     const got = try pairs.onDisk(a, io, &.{ ap, bp, cp, cj, "/none/here.ORF" }, Taken{ .at = 7 });
     try testing.expectEqualStrings("a.JPG", got[0].?);
     for (got[1..]) |g| try testing.expect(g == null);

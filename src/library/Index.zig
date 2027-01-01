@@ -53,7 +53,7 @@ pub const max_path = 4096;
 pub const max_uuid = 64;
 
 pub const Place = struct {
-    /// Absolute folder, as it was when added (and when its disk is not known).
+    /// Absolute folder (`core.path`), as it was when added (and when its disk is not known).
     root: []const u8,
     /// The disk it lives on, when known: found again where it is mounted next.
     disk: ?Disk = null,
@@ -232,14 +232,8 @@ pub fn placeOf(x: *const Index, path: []const u8) ?struct { place: u16, inside: 
     return null;
 }
 
-/// `path` inside `folder` (both absolute), relative; null when it is not inside.
-pub fn within(folder: []const u8, path: []const u8) ?[]const u8 {
-    if (std.mem.eql(u8, folder, "/")) return path[1..];
-    if (!std.mem.startsWith(u8, path, folder)) return null;
-    if (path.len == folder.len) return "";
-    if (path[folder.len] != '/') return null;
-    return path[folder.len + 1 ..];
-}
+/// `path` inside `folder`, relative to it; null when it is not inside.
+pub const within = core.path.within;
 
 /// Takes the place numbered `place` out, with its photos; the places after it move down.
 pub fn removePlace(x: *Index, place: u16) void {
@@ -360,20 +354,11 @@ fn rehash(x: *Index) Allocator.Error!void {
 // --- Checks on texts read from the file.
 
 fn validAbsolute(p: []const u8) bool {
-    if (p.len == 0 or p.len > max_path or p[0] != '/') return false;
-    if (std.mem.eql(u8, p, "/")) return true;
-    return validRelative(p[1..]);
+    return p.len <= max_path and core.path.validAbsolute(core.path.here, p);
 }
 
-/// '/'-separated names: none empty, ".", ".." or with a NUL.
 fn validRelative(p: []const u8) bool {
-    if (p.len == 0 or p.len > max_path) return false;
-    var it = std.mem.splitScalar(u8, p, '/');
-    while (it.next()) |name| {
-        if (name.len == 0 or std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) return false;
-        if (std.mem.indexOfScalar(u8, name, 0) != null) return false;
-    }
-    return true;
+    return p.len <= max_path and core.path.validRelative(core.path.here, p);
 }
 
 fn validInside(p: []const u8) bool {

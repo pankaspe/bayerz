@@ -5,6 +5,7 @@
 //! (which goes with which is not known).
 
 const std = @import("std");
+const core = @import("bz_core");
 const Allocator = std.mem.Allocator;
 const Index = @import("Index.zig");
 const scan = @import("scan.zig");
@@ -114,8 +115,8 @@ pub fn onDisk(arena: Allocator, io: std.Io, paths: []const []const u8, times: an
         try byName(arena, files.items, jpeg);
         // The times asked only of the files that pair by name.
         for (files.items, jpeg) |*f, j| if (j) |k| {
-            f.taken = times.taken(try std.fs.path.join(arena, &.{ folder, f.path }));
-            files.items[k].taken = times.taken(try std.fs.path.join(arena, &.{ folder, files.items[k].path }));
+            f.taken = times.taken(try core.path.join(arena, &.{ folder, f.path }));
+            files.items[k].taken = times.taken(try core.path.join(arena, &.{ folder, files.items[k].path }));
         };
         try find(arena, files.items, jpeg);
         for (files.items, jpeg) |f, j| if (j) |k| try of.put(arena, f.path, files.items[k].path);
@@ -123,7 +124,7 @@ pub fn onDisk(arena: Allocator, io: std.Io, paths: []const []const u8, times: an
     for (paths, out) |p, *o| {
         const of = folders.getPtr(std.fs.path.dirname(p) orelse continue) orelse continue;
         const name = of.get(std.fs.path.basename(p)) orelse continue;
-        if (!given.contains(try std.fs.path.join(arena, &.{ std.fs.path.dirname(p).?, name }))) o.* = name;
+        if (!given.contains(try core.path.join(arena, &.{ std.fs.path.dirname(p).?, name }))) o.* = name;
     }
     return out;
 }

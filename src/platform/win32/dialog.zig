@@ -3,6 +3,7 @@
 //! its own message loop until the user closes it, so the window behind it keeps painting.
 
 const std = @import("std");
+const core = @import("bz_core");
 const Allocator = std.mem.Allocator;
 const windows = std.os.windows;
 const chooser = @import("../chooser.zig");
@@ -195,7 +196,7 @@ pub fn prepare(gpa: Allocator, options: chooser.Options) Error!Prepared {
         try check(d.vtable.SetFileTypeIndex(d, 1), "SetFileTypeIndex");
     }
     if (options.folder) |dir| folder: {
-        const path = wide(a, dir) catch |err| switch (err) {
+        const path = wide(a, try core.path.native(a, dir)) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => break :folder,
         };
@@ -238,6 +239,7 @@ pub fn openFile(gpa: Allocator, owner: ?HWND, options: chooser.Options) Error!ch
         if (it.vtable.GetDisplayName(it, SIGDN_FILESYSPATH, &name) < 0) continue;
         defer CoTaskMemFree(name);
         const utf8 = try std.unicode.wtf16LeToWtf8Alloc(gpa, std.mem.span(name.?));
+        core.path.slashes(utf8);
         paths.append(gpa, utf8) catch |err| {
             gpa.free(utf8);
             return err;

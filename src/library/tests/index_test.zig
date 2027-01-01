@@ -79,6 +79,29 @@ test "a photo put again at its path replaces it; places own the folders inside t
     try testing.expectError(error.InvalidPath, x.put(.{ .place = 7, .path = "a.orf", .size = 0, .mtime = 0, .head = 0 }));
 }
 
+test "a place at the top of a disk holds its folders; Windows paths only on Windows" {
+    var x: Index = try .init(gpa);
+    defer x.deinit();
+    if (core.path.here != .windows) {
+        try testing.expectError(error.InvalidPath, x.addPlace("C:/Photos", null));
+        return;
+    }
+    const c = try x.addPlace("C:/", null);
+    const n = try x.addPlace("//nas/photos", null);
+    try testing.expectEqual(c, try x.addPlace("C:/Photos/2026", null));
+    try testing.expectEqualStrings("Photos/2026", x.placeOf("C:/Photos/2026").?.inside);
+    try testing.expectError(error.InvalidPath, x.addPlace("D:\\Photos", null));
+    _ = try x.put(.{ .place = n, .path = "Alpi/a.orf", .size = 1, .mtime = 1, .head = 1 });
+    try testing.expectError(error.InvalidPath, x.put(.{ .place = c, .path = "..\\a.orf", .size = 1, .mtime = 1, .head = 1 }));
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    try x.encode(&out.writer);
+    var y = try Index.decode(gpa, out.written());
+    defer y.deinit();
+    try testing.expectEqualStrings("C:/", y.places.items[0].root);
+    try testing.expectEqual(@as(?u32, 0), y.find(n, "Alpi/a.orf"));
+}
+
 test "taking a place out takes its photos and renumbers the rest" {
     var x = try sample(gpa);
     defer x.deinit();
