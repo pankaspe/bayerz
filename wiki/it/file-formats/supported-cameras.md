@@ -5,7 +5,7 @@ Le fotocamere con cui abbiamo provato Bayerz, e il risultato di ognuna.
 <!-- Made by .claude/notes/cameras_it.py from the English page. -->
 
 - **Verificata**: abbiamo letto e sviluppato ogni file di prova, e ogni valore è identico a quello che legge LibRaw. I file piccoli (sRAW e mRAW di Canon, M e S di Sony, lo small raw di Nikon) contengono pixel già finiti, che ogni programma scala a modo suo, quindi li abbiamo confrontati con la foto a dimensione piena.
-- **Verificata, ma non si apre ogni tipo dei suoi file**: come sopra, ma la fotocamera può scrivere anche un tipo di RAW che Bayerz non sa ancora leggere (High Efficiency di Nikon, coperto da brevetti, o i file compressi più nuovi di Sony).
+- **Verificata, tranne…**: come sopra, ma la fotocamera può scrivere anche un tipo di RAW che Bayerz non apre: [High Efficiency](supported-files.md#nikon-high-efficiency) di Nikon, coperto da brevetti, o i nuovi file compressi di Sony. Imposta la fotocamera sulla compressione senza perdita, e le sue foto si aprono.
 - **Si apre, non verificata**: le foto si aprono e si sviluppano, ma non abbiamo potuto confermare che i valori siano identici a quelli di un altro programma.
 - **Non supportata**: la foto non si apre o non si può sviluppare. La sua scheda spiega perché e ti permette di segnalare la fotocamera.
 
@@ -362,13 +362,13 @@ Se una fotocamera non è nell'elenco, non l'abbiamo provata. Bayerz potrebbe riu
 | NIKON Z 6_2 | NEF | Si apre, non verificata |
 | NIKON Z 7 | NEF | Verificata |
 | NIKON Z 7_2 | NEF | Verificata |
-| NIKON Z 8 | NEF | Verificata, ma non si apre ogni tipo dei suoi file |
-| NIKON Z 9 | NEF | Verificata, ma non si apre ogni tipo dei suoi file |
-| NIKON Z f | NEF | Verificata, ma non si apre ogni tipo dei suoi file |
+| NIKON Z 8 | NEF | Verificata, tranne i file High Efficiency |
+| NIKON Z 9 | NEF | Verificata, tranne i file High Efficiency |
+| NIKON Z f | NEF | Verificata, tranne i file High Efficiency |
 | NIKON Z fc | NEF | Verificata |
-| NIKON Z50_2 | NEF | Verificata, ma non si apre ogni tipo dei suoi file |
-| NIKON Z5_2 | NEF | Verificata, ma non si apre ogni tipo dei suoi file |
-| NIKON Z6_3 | NEF | Verificata, ma non si apre ogni tipo dei suoi file |
+| NIKON Z50_2 | NEF | Verificata, tranne i file High Efficiency |
+| NIKON Z5_2 | NEF | Verificata, tranne i file High Efficiency |
+| NIKON Z6_3 | NEF | Verificata, tranne i file High Efficiency |
 
 ## OM System e Olympus
 
@@ -583,7 +583,7 @@ Se una fotocamera non è nell'elenco, non l'abbiamo provata. Bayerz potrebbe riu
 | ILCE-7M2 | ARW | Verificata |
 | ILCE-7M3 | ARW | Verificata |
 | ILCE-7M4 | ARW | Verificata |
-| ILCE-7M5 | ARW | Verificata, ma non si apre ogni tipo dei suoi file |
+| ILCE-7M5 | ARW | Verificata, tranne i suoi nuovi file compressi |
 | ILCE-7R | ARW | Verificata |
 | ILCE-7RM2 | ARW | Verificata |
 | ILCE-7RM3 | ARW | Verificata |

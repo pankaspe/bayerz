@@ -49,10 +49,15 @@ pub const Status = enum {
         return if (t.read == t.files) .verified else .some;
     }
 
-    fn words(s: Status) []const u8 {
+    fn words(s: Status, t: Tested) []const u8 {
         return switch (s) {
             .verified => "Verified",
-            .some => "Verified, but not every kind of its files opens",
+            .some => if (std.ascii.startsWithIgnoreCase(t.make, "NIKON"))
+                "Verified, except High Efficiency files"
+            else if (std.ascii.startsWithIgnoreCase(t.make, "SONY"))
+                "Verified, except its new compressed files"
+            else
+                "Verified, but not every kind of its files opens",
             .opens => "Opens, not verified",
             .no => "Not supported",
         };
@@ -314,8 +319,9 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
         \\- **Verified**: we read and developed every sample file, and each value is identical to the one LibRaw
         \\  reads. The small files (Canon's sRAW and mRAW, Sony's M and S, Nikon's small raw) hold finished pixels,
         \\  which each program scales in its own way, so we compared those with the full-size photo instead.
-        \\- **Verified, but not every kind of its files opens**: as above, but the camera can also write a kind of
-        \\  RAW that Bayerz can't read yet (Nikon's High Efficiency, covered by patents, or Sony's newest compressed files).
+        \\- **Verified, except…**: as above, but the camera can also write a kind of RAW that Bayerz can't open: Nikon's
+        \\  [High Efficiency](supported-files.md#nikon-high-efficiency), covered by patents, or Sony's new compressed files.
+        \\  Set the camera to lossless compression, and its photos open.
         \\- **Opens, not verified**: photos open and develop, but we couldn't confirm that the values are identical
         \\  to those of another program.
         \\- **Not supported**: the photo doesn't open or can't be developed. Its tab tells you why, and lets you report the camera.
@@ -335,7 +341,7 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
             try w.print("\n## {s}\n\n| Camera | File | Status |\n| --- | --- | --- |\n", .{try plainText(arena, brand)});
         }
         const s = Status.of(t);
-        try w.print("| {s} | {s} | {s}", .{ try plainText(arena, t.model), try plainText(arena, t.format), s.words() });
+        try w.print("| {s} | {s} | {s}", .{ try plainText(arena, t.model), try plainText(arena, t.format), s.words(t) });
         if (s == .no and t.read == t.files) try w.writeAll(if (t.colour == .none) ": colours not known" else ": read, but not developed");
         try w.writeAll(" |\n");
     }

@@ -7,8 +7,9 @@ The cameras we have tried Bayerz with, and the result for each one.
 - **Verified**: we read and developed every sample file, and each value is identical to the one LibRaw
   reads. The small files (Canon's sRAW and mRAW, Sony's M and S, Nikon's small raw) hold finished pixels,
   which each program scales in its own way, so we compared those with the full-size photo instead.
-- **Verified, but not every kind of its files opens**: as above, but the camera can also write a kind of
-  RAW that Bayerz can't read yet (Nikon's High Efficiency, covered by patents, or Sony's newest compressed files).
+- **Verified, except…**: as above, but the camera can also write a kind of RAW that Bayerz can't open: Nikon's
+  [High Efficiency](supported-files.md#nikon-high-efficiency), covered by patents, or Sony's new compressed files.
+  Set the camera to lossless compression, and its photos open.
 - **Opens, not verified**: photos open and develop, but we couldn't confirm that the values are identical
   to those of another program.
 - **Not supported**: the photo doesn't open or can't be developed. Its tab tells you why, and lets you report the camera.
@@ -369,13 +370,13 @@ DNGs of phones and converters. The formats are described in [Supported files](su
 | NIKON Z 6_2 | NEF | Opens, not verified |
 | NIKON Z 7 | NEF | Verified |
 | NIKON Z 7_2 | NEF | Verified |
-| NIKON Z 8 | NEF | Verified, but not every kind of its files opens |
-| NIKON Z 9 | NEF | Verified, but not every kind of its files opens |
-| NIKON Z f | NEF | Verified, but not every kind of its files opens |
+| NIKON Z 8 | NEF | Verified, except High Efficiency files |
+| NIKON Z 9 | NEF | Verified, except High Efficiency files |
+| NIKON Z f | NEF | Verified, except High Efficiency files |
 | NIKON Z fc | NEF | Verified |
-| NIKON Z50_2 | NEF | Verified, but not every kind of its files opens |
-| NIKON Z5_2 | NEF | Verified, but not every kind of its files opens |
-| NIKON Z6_3 | NEF | Verified, but not every kind of its files opens |
+| NIKON Z50_2 | NEF | Verified, except High Efficiency files |
+| NIKON Z5_2 | NEF | Verified, except High Efficiency files |
+| NIKON Z6_3 | NEF | Verified, except High Efficiency files |
 
 ## OM System and Olympus
 
@@ -590,7 +591,7 @@ DNGs of phones and converters. The formats are described in [Supported files](su
 | ILCE-7M2 | ARW | Verified |
 | ILCE-7M3 | ARW | Verified |
 | ILCE-7M4 | ARW | Verified |
-| ILCE-7M5 | ARW | Verified, but not every kind of its files opens |
+| ILCE-7M5 | ARW | Verified, except its new compressed files |
 | ILCE-7R | ARW | Verified |
 | ILCE-7RM2 | ARW | Verified |
 | ILCE-7RM3 | ARW | Verified |
