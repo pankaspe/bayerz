@@ -12,7 +12,7 @@ const Allocator = std.mem.Allocator;
 
 pub const magic = "BZTH";
 /// Raised as well when photos already seen come out with other colours or exposure.
-pub const version: u8 = 3;
+pub const version: u8 = 4;
 /// The longer side of a thumbnail made.
 pub const side = 384;
 /// The longer side of a thumbnail read (one a little larger is still a thumbnail).

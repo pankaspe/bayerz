@@ -179,7 +179,7 @@ fn fromRw2(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
     };
     // Format 4 and older write the levels 15 below the sensor's own.
     const extra: u64 = if (s.data_size == null and s.raw_format.? <= 4) 15 else 0;
-    const white: f32 = @floatFromInt((@as(u32, 1) << layout.bits()) - 1);
+    const white: f32 = @floatFromInt((@as(u32, 1) << s.depth(layout)) - 1);
     var black: [3]f32 = undefined;
     for (&black, written) |*o, v| {
         o.* = @floatFromInt(v +| extra);
@@ -218,7 +218,8 @@ fn fromRw2(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*D
         if (if (low) |l| l.white else camera.white) |w| {
             var above = true;
             for (levels) |l| above = above and w > l;
-            if (above and w < white and w > white / 2) image.white = @splat(w);
+            // A quarter or less would be the level of another depth.
+            if (above and w < white and w > white / 4) image.white = @splat(w);
         }
         if (if (low) |l| l.baseline_exposure else camera.baseline_exposure) |b| image.color.baseline_exposure = b;
     }

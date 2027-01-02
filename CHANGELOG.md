@@ -6,6 +6,27 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.10] - 2027-01-02
+
+Panasonic: the compacts and the recent full-frame bodies open with their own colours.
+
+### Added
+- **Colours of 36 more Panasonic cameras.** Full frame: S1H, S1 II, S1 IIE, S1R II, S5 II (and IIX) and S9. Compacts: L10, LX2, LX3, LX5, LX10, LX100, LX100 II, FX150, CM1, FZ28, FZ35, FZ45, FZ50, FZ70, FZ80, FZ100, FZ150, FZ200,
+  FZ300, FZ1000, FZ1000 II, FZ2000, TZ60, TZ70, TZ80, TZ90, TZ95, TZ100 and TZ200; and the Four Thirds L1. Under their regional names too (ZS, TX, FZ2500, FZ330, LX15, TZ99, ZS300…). Every value is identical to
+  LibRaw's on one sample file or more for each, but for the LX2, LX3, LX5, FZ200 and L1: no free sample was found, and their values come from the Leica D-LUX 3, 4 and 5, V-LUX 4 and Digilux 3, which are the same cameras.
+
+### Fixed
+- The files of the recent full-frame bodies hold 12 or 14 bits a sample, and Bayerz took them all for 16: with their colours alone they would have opened nearly black. The depth is now the one the file states.
+- **Leica D-LUX (Typ 109), D-Lux 7 and C-Lux**: at the sensitivities under the sensor's own, burnt highlights could turn pink, and the Typ 109's photos opened a stop too light.
+- **Leica Digilux 3**: its burnt highlights could turn pink. The level where its sensor stops is now measured.
+- Adobe's converter gives a level too high for the TZ200 family at ISO 100 and for the FZ28: measured on their files instead.
+
+### Changed
+- The Library makes its thumbnails again, once, so that none is left with the old colours.
+
+### Known gaps
+- On the FZ1000, FZ1000 II and CM1 the level under ISO 125 is Adobe's, never seen on a file.
+
 ## [0.16.9] - 2027-01-01
 
 Lenses: names for Pentax and Samsung, distortion undone on Samsung, on the recent Coolpix and on the older PowerShots.

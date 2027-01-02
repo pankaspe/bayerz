@@ -427,6 +427,11 @@ Se una fotocamera non è nell'elenco, non l'abbiamo provata. Bayerz potrebbe riu
 
 | Fotocamera | File | Esito |
 | --- | --- | --- |
+| DC-FZ10002 | RW2 | Verificata |
+| DC-FZ45 | RW2 | Verificata |
+| DC-FZ80 | RW2 | Verificata |
+| DC-FZ82 | RW2 | Verificata |
+| DC-FZ83 | RW2 | Verificata |
 | DC-G100 | RW2 | Verificata |
 | DC-G9 | RW2 | Verificata |
 | DC-G95 | RW2 | Verificata |
@@ -439,9 +444,40 @@ Se una fotocamera non è nell'elenco, non l'abbiamo provata. Bayerz potrebbe riu
 | DC-GH7 | RW2 | Verificata |
 | DC-GX800 | RW2 | Verificata |
 | DC-GX9 | RW2 | Verificata |
+| DC-L10 | RW2 | Verificata |
+| DC-LX100M2 | RW2 | Verificata |
 | DC-S1 | RW2 | Verificata |
+| DC-S1H | RW2 | Verificata |
+| DC-S1M2 | RW2 | Verificata |
+| DC-S1M2ES | RW2 | Verificata |
 | DC-S1R | RW2 | Verificata |
+| DC-S1RM2 | RW2 | Verificata |
 | DC-S5 | RW2 | Verificata |
+| DC-S5M2 | RW2 | Verificata |
+| DC-S5M2X | RW2 | Verificata |
+| DC-S9 | RW2 | Verificata |
+| DC-TZ202 | RW2 | Verificata |
+| DC-TZ220D | RW2 | Verificata |
+| DC-TZ90 | RW2 | Verificata |
+| DC-TZ91 | RW2 | Verificata |
+| DC-TZ95 | RW2 | Verificata |
+| DC-TZ96 | RW2 | Verificata |
+| DC-ZS300 | RW2 | Verificata |
+| DMC-CM1 | RW2 | Verificata |
+| DMC-FX150 | RW2 | Verificata |
+| DMC-FZ100 | RW2 | Verificata |
+| DMC-FZ1000 | RW2 | Verificata |
+| DMC-FZ150 | RW2 | Verificata |
+| DMC-FZ2000 | RW2 | Verificata |
+| DMC-FZ2500 | RW2 | Verificata |
+| DMC-FZ28 | RW2 | Verificata |
+| DMC-FZ300 | RW2 | Verificata |
+| DMC-FZ330 | RW2 | Verificata |
+| DMC-FZ35 | RW2 | Verificata |
+| DMC-FZ38 | RW2 | Verificata |
+| DMC-FZ45 | RW2 | Verificata |
+| DMC-FZ50 | RAW | Verificata |
+| DMC-FZ70 | RW2 | Verificata |
 | DMC-FZ8 | RAW | Verificata |
 | DMC-G10 | RW2 | Verificata |
 | DMC-G2 | RW2 | Verificata |
@@ -467,7 +503,22 @@ Se una fotocamera non è nell'elenco, non l'abbiamo provata. Bayerz potrebbe riu
 | DMC-GX8 | RW2 | Verificata |
 | DMC-GX85 | RW2 | Verificata |
 | DMC-LX1 | RAW | Verificata |
+| DMC-LX10 | RW2 | Verificata |
+| DMC-LX100 | RW2 | Verificata |
+| DMC-LX15 | RW2 | Verificata |
 | DMC-LX7 | RW2 | Verificata |
+| DMC-TX1 | RW2 | Verificata |
+| DMC-TZ100 | RW2 | Verificata |
+| DMC-TZ101 | RW2 | Verificata |
+| DMC-TZ110 | RW2 | Verificata |
+| DMC-TZ60 | RW2 | Verificata |
+| DMC-TZ61 | RW2 | Verificata |
+| DMC-TZ70 | RW2 | Verificata |
+| DMC-TZ80 | RW2 | Verificata |
+| DMC-TZ81 | RW2 | Verificata |
+| DMC-ZS100 | RW2 | Verificata |
+| DMC-ZS40 | RW2 | Verificata |
+| DMC-ZS60 | RW2 | Verificata |
 
 ## Pentax
 
@@ -685,7 +736,7 @@ Se una fotocamera non è nell'elenco, non l'abbiamo provata. Bayerz potrebbe riu
 
 ## Colori noti, nessun file provato
 
-E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2, NIKON D1, PENTAX K-m, PENTAX \*ist DL2, NX100, NX300M, GX-1S, DC-GF9.
+E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2, NIKON D1, PENTAX K-m, PENTAX \*ist DL2, NX100, NX300M, GX-1S, DC-GF9, DC-TZ200, DMC-LX2, DMC-LX3, DMC-LX5, DMC-FZ200, DMC-L1.
 
 ## Manca una fotocamera
 

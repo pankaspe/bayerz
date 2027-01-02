@@ -1201,6 +1201,8 @@ pub const Rw2Options = struct {
     stripes: []const u32 = &.{},
     initial: [4]u16 = @splat(0),
     range: u16 = 0xFFFF,
+    /// Format 8: the depth the file says.
+    bits: u16 = 16,
     curve: ?struct { [6]u32, [6]u16 } = null,
     /// Tag 0x119's 16 words (the distortion); none written when null.
     distortion: ?[16]i16 = null,
@@ -1268,7 +1270,7 @@ pub fn rw2File(gpa: Allocator, pixels: []const u16, width: u32, o: Rw2Options) (
         .format6_14 => .{ 6, 14 },
         .format7_12 => .{ 7, 12 },
         .format7_14 => .{ 7, 14 },
-        .format8 => .{ 8, 16 },
+        .format8 => .{ 8, o.bits },
         .old_words, .old_chunks => .{ 0, 12 },
     };
     const make = try std.mem.concat(gpa, u8, &.{ o.make, "\x00" });

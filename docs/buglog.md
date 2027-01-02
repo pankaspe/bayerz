@@ -10,6 +10,13 @@ what to do if it shows again.
 
 ## Open
 
+### Panasonic FZ1000, FZ1000 II, CM1: the level under ISO 125 not seen on a file (2027-01-02, 0.16.10, raw)
+Adobe keeps 4095 at ISO 80 and 100 on them (and on the Leica V-LUX Typ 114 and V-Lux 5), while the same kind of sensor stops lower there on the FZ2000, LX10 and TZ100 (Adobe's own values) and on the TZ200 family
+(3521 at ISO 100, measured on a TZ220D; Adobe says 4095 there too). If theirs does as well, burnt highlights turn pink at ISO 80 and 100. To check with one file each.
+
+### Panasonic LX2, LX3, LX5, FZ200, L1: values from the Leica twins (2027-01-02, 0.16.10, raw)
+No CC0 sample of their own. Adobe gives the twins' files the same matrices once renamed; the Panasonic files themselves were never opened.
+
 ### ORF at LOW on the author's OM-1: not seen (2027-01-01, 0.16.7, raw)
 The default exposure now comes from ImageProcessing 0x0805 (second number n: 0.5 + log2(256 / n), as Adobe's converter does on every sample and on files changed by hand). The E-M10 III and IV write 512 at ISO 100, a
 stop under their 256. No OM-1 file under ISO 200 in the archive: to check with one at LOW 80 or 100.

@@ -368,12 +368,16 @@ test "load: under the sensor's own sensitivity, the model's low white and exposu
     const gpa = testing.allocator;
     const px = try smooth(gpa, 28, 4, 12);
     defer gpa.free(px);
-    for ([_]struct { iso: u16, white: f32, exposure: f64 }{
+    for ([_]struct { model: []const u8 = "DMC-GX85", iso: u16, white: f32, exposure: f64 }{
         .{ .iso = 100, .white = 2095, .exposure = -1 },
         .{ .iso = 160, .white = 2095, .exposure = -1 },
         .{ .iso = 200, .white = 4095, .exposure = 0 },
+        // Under half the depth.
+        .{ .model = "DC-TZ200", .iso = 80, .white = 2000, .exposure = -0.4 },
+        .{ .model = "DC-ZS200", .iso = 100, .white = 3500, .exposure = 0.1 },
+        .{ .model = "DC-ZS200", .iso = 125, .white = 4095, .exposure = 0.1 },
     }) |case| {
-        const file = try raw_testing.rw2File(gpa, px, 28, .{ .layout = .format6_12, .model = "DMC-GX85", .iso = case.iso });
+        const file = try raw_testing.rw2File(gpa, px, 28, .{ .layout = .format6_12, .model = case.model, .iso = case.iso });
         defer gpa.free(file);
         var image = try loader.load(gpa, testing.io, .init(file), null);
         defer image.deinit(gpa);
@@ -639,6 +643,20 @@ test "load: format 8 levels as written, 16 bits" {
     try testing.expectEqualSlices(f32, &@as([4]f32, @splat(2048)), image.black.levels);
     try testing.expectEqual(@as([4]f32, @splat(65535)), image.white);
     try testing.expectEqual(.database, image.color.source);
+}
+
+test "load: format 8 clips where the depth the file states says" {
+    const gpa = testing.allocator;
+    const px = try wild(gpa, 12, 4, 29);
+    defer gpa.free(px);
+    // 12 bits: the S9, bursts. 14: the S1 II, the S5 II. Anything out of a sensor's: all 16.
+    for ([_]u16{ 12, 14, 16, 0, 40 }, [_]f32{ 4095, 16383, 65535, 65535, 65535 }) |bits, white| {
+        const file = try raw_testing.rw2File(gpa, px, 12, .{ .layout = .format8, .bits = bits });
+        defer gpa.free(file);
+        var image = try loader.load(gpa, testing.io, .init(file), null);
+        defer image.deinit(gpa);
+        try testing.expectEqual(@as([4]f32, @splat(white)), image.white);
+    }
 }
 
 test "load: dead sites (zeros) in the active area become the mean of their colour around them" {

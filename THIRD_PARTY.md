@@ -37,6 +37,8 @@ with where it comes from and under what terms.
 | Panasonic DMC-GH1, GF1, GH2, GH3, GH4, GX7, LX7 | Adobe DNG Converter 19.0 (Windows); GH1 white measured |
 | Panasonic DC-GH5, GH5S, GH5M2, G9, G9M2, GH6, GH7 | Adobe DNG Converter 19.0 (Windows); GH5M2 white measured, GH5S's left out |
 | Panasonic DC-S1, S1R, S5 | Adobe DNG Converter 19.0 (Windows); S1 white measured |
+| Panasonic S bodies after the S5 and S1H, compacts DMC-LX, FZ, TZ, FX, CM, DC-LX, FZ, TZ, L10 (31 models) | Adobe DNG Converter 19.0 (Windows); levels under ISO 200 by changing the samples' ISO; FZ28, and TZ200 at ISO 100, white measured |
+| Panasonic DMC-LX2, LX3, LX5, FZ200, L1 | As the Leica D-LUX 3, D-LUX 4, D-LUX 5, V-LUX 4 and Digilux 3, the same cameras; checked with Adobe DNG Converter 19.0 (Windows); L1 and Digilux 3 white measured on the Leica's file |
 | Sony DSLR, SLT, NEX, ILCE, ILCA, ILME, ZV, DSC-RX, DSC-HX, DSC-R1, UMC-R10C (98 models) | Adobe DNG Converter 19.0 (Windows); white by the file's layout, in code |
 | Canon EOS, EOS M and PowerShot writing CR2 (71 models) | Adobe DNG Converter 19.0 (Windows); white per class of ISO read from its DNGs; EOS 40D white measured; 1D Mark II and S90 without a sample of their own |
 | Canon EOS R, EOS, EOS M and PowerShot writing CR3 (26 models) | Adobe DNG Converter 19.0 (Windows); 90D, M200, M50 Mark II, R100 and V1 white by that of a body with the same sensor |

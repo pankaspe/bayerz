@@ -6238,6 +6238,7 @@
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .white = 4095,
         .baseline_exposure = -0.25,
+        .low = .{.{ .below = 200, .white = 2095, .baseline_exposure = -1.25 }},
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -6321,7 +6322,8 @@
         .make = "LEICA",
         .model = "DIGILUX 3",
         .source = "Adobe DNG Converter 19.0 (Windows)",
-        .white = 3986,
+        // Measured on 1 file: every colour stops at 3967.
+        .white = 3967,
         .baseline_exposure = -0.5,
         .calibrations = .{
             .{
@@ -6374,6 +6376,8 @@
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .white = 4095,
         .baseline_exposure = 0.1,
+        // ISO 100 measured on a TZ220D: every colour stops at 3521 (Adobe keeps 4095).
+        .low = .{ .{ .below = 125, .white = 3500, .baseline_exposure = 0.1 }, .{ .below = 100, .white = 2000, .baseline_exposure = -0.4 } },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -6391,6 +6395,7 @@
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .white = 4095,
         .baseline_exposure = 0.25,
+        .low = .{.{ .below = 200, .white = 4000, .baseline_exposure = 0.25 }},
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -8597,6 +8602,624 @@
             .{
                 .illuminant = .d65,
                 .color_matrix = .{ 0.7771, -0.302, -0.0629, -0.4029, 1.195, 0.2345, -0.0821, 0.1977, 0.6119 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-FZ10002",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.0745, -0.6036, 0.0459, -0.2974, 1.1274, 0.1932, -0.0078, 0.0806, 0.5819 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.9803, -0.4185, -0.0992, -0.4066, 1.2578, 0.1628, -0.0838, 0.1824, 0.5288 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-FZ80",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.3073, -0.6466, 0.0777, -0.1375, 0.9113, 0.2682, 0.0211, 0.0726, 0.5158 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1532, -0.4324, -0.1066, -0.2375, 1.0847, 0.1749, -0.0564, 0.1699, 0.4351 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-L10",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 65535,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.8899, -0.4935, 0.0121, -0.4391, 1.2135, 0.2544, -0.0523, 0.1884, 0.6776 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.8056, -0.3376, -0.0782, -0.4528, 1.2406, 0.2376, -0.079, 0.2517, 0.5688 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-LX100M2",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = 0.25,
+        .low = .{.{ .below = 200, .white = 4000, .baseline_exposure = 0.25 }},
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9994, -0.49, 0.0018, -0.4363, 1.3152, 0.1279, -0.0328, 0.0965, 0.5835 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.8585, -0.3127, -0.0833, -0.4005, 1.225, 0.1953, -0.065, 0.1494, 0.4862 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-S1H",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 16380,
+        .baseline_exposure = 0.1,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.1335, -0.6469, 0.0804, -0.4415, 1.2413, 0.2235, -0.0223, 0.0804, 0.6653 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.9397, -0.3719, -0.0805, -0.5425, 1.3326, 0.2309, -0.0972, 0.1715, 0.6034 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-S1M2",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 16380,
+        .baseline_exposure = -0.15,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.2797, -0.7594, 0.0829, -0.4643, 1.2619, 0.2252, -0.0237, 0.0684, 0.7487 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.073, -0.4442, -0.0922, -0.4478, 1.2504, 0.2199, -0.038, 0.1198, 0.6039 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-S1M2ES",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 16383,
+        .baseline_exposure = 0.05,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.6824, -1.1875, 0.0536, -0.4077, 1.2021, 0.2316, 0.0046, 0.0356, 0.7564 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1333, -0.4794, -0.1062, -0.3912, 1.2027, 0.2115, 0.0042, 0.0784, 0.5904 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-S1RM2",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 16380,
+        .baseline_exposure = 0.15,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.1913, -0.699, 0.0497, -0.3422, 1.1123, 0.2638, -0.0144, 0.0722, 0.6537 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.9941, -0.4056, -0.0871, -0.3745, 1.1604, 0.2433, -0.0254, 0.1132, 0.5526 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-S5M2",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 16383,
+        .baseline_exposure = -0.05,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.3022, -0.817, 0.1348, -0.3478, 1.0901, 0.2974, 0.0031, 0.0471, 0.7057 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.0308, -0.4206, -0.0783, -0.4088, 1.2102, 0.2229, -0.0125, 0.1051, 0.5912 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-S9",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = -0.05,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.2599, -0.7524, 0.072, -0.4116, 1.1989, 0.2399, -0.0184, 0.076, 0.698 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.9983, -0.389, -0.0841, -0.418, 1.2164, 0.2263, -0.0249, 0.1139, 0.5766 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-TZ200",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = 0.1,
+        // ISO 100 measured on a TZ220D: every colour stops at 3521 (Adobe keeps 4095).
+        .low = .{ .{ .below = 125, .white = 3500, .baseline_exposure = 0.1 }, .{ .below = 100, .white = 2000, .baseline_exposure = -0.4 } },
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.8468, -0.3758, -0.0141, -0.3463, 1.1363, 0.2395, -0.0363, 0.1118, 0.6076 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.779, -0.2736, -0.0755, -0.3452, 1.187, 0.1769, -0.0628, 0.1647, 0.4898 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-TZ90",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9708, -0.4136, -0.0164, -0.3559, 1.1435, 0.2421, -0.0135, 0.1147, 0.5867 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.9052, -0.3117, -0.0883, -0.3045, 1.1346, 0.1927, -0.0205, 0.152, 0.473 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DC-TZ95",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.1584, -0.5864, 0.0034, -0.2454, 1.0558, 0.2191, 0.0354, 0.0729, 0.5581 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.2194, -0.534, -0.1329, -0.3035, 1.1394, 0.1858, -0.005, 0.1418, 0.5219 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-CM1",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = -0.33,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9347, -0.4045, -0.0074, -0.3563, 1.1512, 0.2331, -0.0395, 0.1153, 0.5667 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.877, -0.3194, -0.082, -0.2871, 1.1281, 0.1803, -0.0513, 0.1552, 0.4434 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FX150",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3986,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.0669, -0.4715, 0.0083, -0.4339, 1.1185, 0.3634, -0.0621, 0.1527, 0.5906 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.9082, -0.2907, -0.0925, -0.6119, 1.3377, 0.3058, -0.1797, 0.2641, 0.5609 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FZ100",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3986,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.8481, -0.9335, -0.0326, -0.1155, 0.8936, 0.2639, 0.1226, 0.0924, 0.624 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.6197, -0.6146, -0.1761, -0.2393, 1.0765, 0.1869, 0.0366, 0.2238, 0.5248 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FZ1000",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = -0.33,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.8393, -0.3595, -0.0084, -0.396, 1.1894, 0.2333, -0.0445, 0.1208, 0.6062 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.783, -0.2696, -0.0763, -0.3325, 1.1667, 0.1866, -0.0641, 0.1712, 0.4824 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FZ150",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3956,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.346, -0.6952, 0.0669, -0.1081, 0.8584, 0.2979, 0.046, 0.0543, 0.4924 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1904, -0.4541, -0.1189, -0.2355, 1.0899, 0.1662, -0.0296, 0.1586, 0.4289 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FZ2000",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .low = .{ .{ .below = 125, .white = 3400, .baseline_exposure = 0 }, .{ .below = 100, .white = 2095, .baseline_exposure = 0 } },
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.772, -0.3126, -0.0163, -0.3867, 1.1799, 0.2339, -0.0433, 0.1183, 0.5996 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.7386, -0.2443, -0.0743, -0.3437, 1.1864, 0.1757, -0.0608, 0.166, 0.4766 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FZ28",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured: every colour stops between 3975 and 3990, Adobe's 3986 is above most.
+        .white = 3970,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.2346, -0.5884, 0.0233, -0.3747, 1.0806, 0.3402, -0.0239, 0.1145, 0.576 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.0109, -0.3488, -0.0993, -0.5412, 1.2812, 0.2916, -0.1305, 0.214, 0.5543 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FZ300",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9263, -0.3981, 0.0028, -0.3588, 1.1615, 0.2237, -0.0364, 0.1328, 0.5749 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.8378, -0.2798, -0.0769, -0.3068, 1.141, 0.1877, -0.0538, 0.1792, 0.4623 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FZ35",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3986,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.2081, -0.5143, 0.0429, -0.3176, 1.0594, 0.2993, -0.003, 0.1266, 0.496 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.9938, -0.278, -0.089, -0.4604, 1.2393, 0.248, -0.1117, 0.2304, 0.462 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FZ45",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3986,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.5103, -0.7784, -0.0173, -0.0776, 0.8139, 0.3163, 0.0879, 0.025, 0.4804 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.3639, -0.5535, -0.1371, -0.1698, 0.9633, 0.243, 0.0316, 0.1152, 0.4108 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FZ50",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3986,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9649, -0.4671, 0.0453, -0.446, 1.1161, 0.3805, -0.0752, 0.1529, 0.6811 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.7906, -0.2709, -0.0594, -0.6231, 1.3352, 0.322, -0.1923, 0.2631, 0.6538 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FZ70",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3956,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.3073, -0.6466, 0.0777, -0.1375, 0.9113, 0.2682, 0.0211, 0.0726, 0.5158 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.1532, -0.4324, -0.1066, -0.2375, 1.0847, 0.1749, -0.0564, 0.1699, 0.4351 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-LX10",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = 0.1,
+        .low = .{ .{ .below = 125, .white = 3400, .baseline_exposure = 0.1 }, .{ .below = 100, .white = 2095, .baseline_exposure = 0.1 } },
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.8468, -0.3758, -0.0141, -0.3463, 1.1363, 0.2395, -0.0363, 0.1118, 0.6076 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.779, -0.2736, -0.0755, -0.3452, 1.187, 0.1769, -0.0628, 0.1647, 0.4898 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-LX100",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = -0.25,
+        .low = .{.{ .below = 200, .white = 2095, .baseline_exposure = -1.25 }},
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9867, -0.4849, 0.0039, -0.4644, 1.2563, 0.2321, -0.0614, 0.141, 0.6834 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.8844, -0.3538, -0.0768, -0.3709, 1.1762, 0.22, -0.0698, 0.1792, 0.522 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-TZ100",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = 0.1,
+        .low = .{ .{ .below = 125, .white = 3500, .baseline_exposure = 0.1 }, .{ .below = 100, .white = 3000, .baseline_exposure = -0.4 } },
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.8468, -0.3758, -0.0141, -0.3463, 1.1363, 0.2395, -0.0363, 0.1118, 0.6076 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.779, -0.2736, -0.0755, -0.3452, 1.187, 0.1769, -0.0628, 0.1647, 0.4898 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-TZ60",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3956,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9694, -0.4422, 0.0423, -0.2524, 0.9988, 0.2964, 0.0026, 0.1012, 0.5939 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.8607, -0.2822, -0.0808, -0.3755, 1.193, 0.2049, -0.082, 0.206, 0.5224 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-TZ70",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3971,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9863, -0.4626, 0.0222, -0.2892, 1.0667, 0.2572, -0.0234, 0.1167, 0.5981 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.8802, -0.3135, -0.0789, -0.3151, 1.1468, 0.1904, -0.055, 0.1745, 0.481 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-TZ80",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 4095,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9036, -0.3699, -0.0251, -0.349, 1.141, 0.2371, -0.019, 0.1207, 0.5737 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.855, -0.2908, -0.0842, -0.3195, 1.1529, 0.1881, -0.0338, 0.1603, 0.4631 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-LX2",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3986,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9781, -0.4779, 0.0376, -0.4711, 1.1427, 0.3777, -0.073, 0.1393, 0.7137 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.8047, -0.281, -0.0624, -0.6449, 1.3519, 0.3272, -0.1701, 0.2146, 0.705 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-LX3",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3986,
+        .baseline_exposure = -0.25,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.9946, -0.4716, 0.043, -0.444, 1.1224, 0.3705, -0.0676, 0.1538, 0.6348 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.8128, -0.2668, -0.0655, -0.6134, 1.3307, 0.3161, -0.1782, 0.2568, 0.6083 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-LX5",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3986,
+        .baseline_exposure = -0.25,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 1.2034, -0.6088, 0.003, -0.0465, 0.7861, 0.3136, 0.064, 0.0751, 0.544 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 1.0909, -0.4295, -0.0948, -0.1333, 0.9306, 0.2399, 0.0022, 0.1738, 0.4582 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-FZ200",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        .white = 3956,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.8452, -0.35, 0.0533, -0.2458, 0.9488, 0.3493, -0.016, 0.0993, 0.549 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.8112, -0.2563, -0.074, -0.373, 1.1784, 0.2197, -0.0941, 0.2075, 0.4933 },
+            },
+        },
+    },
+    .{
+        .make = "Panasonic",
+        .model = "DMC-L1",
+        .source = "Adobe DNG Converter 19.0 (Windows)",
+        // Measured on 1 file: every colour stops at 3967.
+        .white = 3967,
+        .baseline_exposure = -0.5,
+        .calibrations = .{
+            .{
+                .illuminant = .standard_a,
+                .color_matrix = .{ 0.8248, -0.2304, -0.0642, -0.7029, 1.4754, 0.2453, -0.1491, 0.2353, 0.815 },
+            },
+            .{
+                .illuminant = .d65,
+                .color_matrix = .{ 0.8054, -0.1886, -0.1025, -0.8348, 1.6367, 0.204, -0.2805, 0.3542, 0.763 },
             },
         },
     },

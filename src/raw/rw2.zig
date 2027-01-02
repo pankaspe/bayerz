@@ -101,7 +101,7 @@ pub const Layout = enum {
     rows14,
     /// The first bodies: 12 bits at the top of little-endian 16-bit words.
     high12,
-    /// Format 8: Huffman-coded stripes of 16-bit samples.
+    /// Format 8: Huffman-coded stripes of samples of up to 16 bits (`Summary.depth`).
     huffman16,
 
     /// Samples in one chunk.
@@ -173,6 +173,13 @@ pub const Summary = struct {
             8 => .huffman16,
             else => null,
         };
+    }
+
+    /// The bits of a decoded sample: the layout's own, but for format 8, whose files hold 12
+    /// (S9, bursts), 14 (S1 II, S5 II) or 16 (GH6, GH7) and say which.
+    pub fn depth(s: Summary, l: Layout) u5 {
+        if (l == .huffman16) if (s.bits) |b| if (b >= 12 and b <= 16) return @intCast(b);
+        return l.bits();
     }
 };
 

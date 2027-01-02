@@ -435,6 +435,11 @@ DNGs of phones and converters. The formats are described in [Supported files](su
 
 | Camera | File | Status |
 | --- | --- | --- |
+| DC-FZ10002 | RW2 | Verified |
+| DC-FZ45 | RW2 | Verified |
+| DC-FZ80 | RW2 | Verified |
+| DC-FZ82 | RW2 | Verified |
+| DC-FZ83 | RW2 | Verified |
 | DC-G100 | RW2 | Verified |
 | DC-G9 | RW2 | Verified |
 | DC-G95 | RW2 | Verified |
@@ -447,9 +452,40 @@ DNGs of phones and converters. The formats are described in [Supported files](su
 | DC-GH7 | RW2 | Verified |
 | DC-GX800 | RW2 | Verified |
 | DC-GX9 | RW2 | Verified |
+| DC-L10 | RW2 | Verified |
+| DC-LX100M2 | RW2 | Verified |
 | DC-S1 | RW2 | Verified |
+| DC-S1H | RW2 | Verified |
+| DC-S1M2 | RW2 | Verified |
+| DC-S1M2ES | RW2 | Verified |
 | DC-S1R | RW2 | Verified |
+| DC-S1RM2 | RW2 | Verified |
 | DC-S5 | RW2 | Verified |
+| DC-S5M2 | RW2 | Verified |
+| DC-S5M2X | RW2 | Verified |
+| DC-S9 | RW2 | Verified |
+| DC-TZ202 | RW2 | Verified |
+| DC-TZ220D | RW2 | Verified |
+| DC-TZ90 | RW2 | Verified |
+| DC-TZ91 | RW2 | Verified |
+| DC-TZ95 | RW2 | Verified |
+| DC-TZ96 | RW2 | Verified |
+| DC-ZS300 | RW2 | Verified |
+| DMC-CM1 | RW2 | Verified |
+| DMC-FX150 | RW2 | Verified |
+| DMC-FZ100 | RW2 | Verified |
+| DMC-FZ1000 | RW2 | Verified |
+| DMC-FZ150 | RW2 | Verified |
+| DMC-FZ2000 | RW2 | Verified |
+| DMC-FZ2500 | RW2 | Verified |
+| DMC-FZ28 | RW2 | Verified |
+| DMC-FZ300 | RW2 | Verified |
+| DMC-FZ330 | RW2 | Verified |
+| DMC-FZ35 | RW2 | Verified |
+| DMC-FZ38 | RW2 | Verified |
+| DMC-FZ45 | RW2 | Verified |
+| DMC-FZ50 | RAW | Verified |
+| DMC-FZ70 | RW2 | Verified |
 | DMC-FZ8 | RAW | Verified |
 | DMC-G10 | RW2 | Verified |
 | DMC-G2 | RW2 | Verified |
@@ -475,7 +511,22 @@ DNGs of phones and converters. The formats are described in [Supported files](su
 | DMC-GX8 | RW2 | Verified |
 | DMC-GX85 | RW2 | Verified |
 | DMC-LX1 | RAW | Verified |
+| DMC-LX10 | RW2 | Verified |
+| DMC-LX100 | RW2 | Verified |
+| DMC-LX15 | RW2 | Verified |
 | DMC-LX7 | RW2 | Verified |
+| DMC-TX1 | RW2 | Verified |
+| DMC-TZ100 | RW2 | Verified |
+| DMC-TZ101 | RW2 | Verified |
+| DMC-TZ110 | RW2 | Verified |
+| DMC-TZ60 | RW2 | Verified |
+| DMC-TZ61 | RW2 | Verified |
+| DMC-TZ70 | RW2 | Verified |
+| DMC-TZ80 | RW2 | Verified |
+| DMC-TZ81 | RW2 | Verified |
+| DMC-ZS100 | RW2 | Verified |
+| DMC-ZS40 | RW2 | Verified |
+| DMC-ZS60 | RW2 | Verified |
 
 ## Pentax
 
@@ -693,7 +744,7 @@ DNGs of phones and converters. The formats are described in [Supported files](su
 
 ## Colours known, no file tried
 
-E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2, NIKON D1, PENTAX K-m, PENTAX \*ist DL2, NX100, NX300M, GX-1S, DC-GF9.
+E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2, NIKON D1, PENTAX K-m, PENTAX \*ist DL2, NX100, NX300M, GX-1S, DC-GF9, DC-TZ200, DMC-LX2, DMC-LX3, DMC-LX5, DMC-FZ200, DMC-L1.
 
 ## A camera is missing
 
