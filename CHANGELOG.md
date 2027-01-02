@@ -6,6 +6,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **RawDB beside raw.pixls.us**, in the tab of a photo Bayerz can't develop, in the report it prepares and in the wiki: a second place to give a sample photo, for when the first doesn't answer.
+
 ## [0.16.11] - 2027-01-02
 
 Sony: photos at the extended low sensitivities open as bright as they should, on every recent body.

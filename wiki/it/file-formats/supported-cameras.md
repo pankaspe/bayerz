@@ -740,5 +740,5 @@ E-M5MarkII, Canon EOS-1D Mark II, Canon PowerShot S90, COOLPIX P340, NIKON 1 S2,
 
 ## Manca una fotocamera
 
-1. Dai un file RAW a [raw.pixls.us](https://raw.pixls.us/), la raccolta usata da tutti i programmi liberi per i RAW. Tutto quello che contiene è pubblico in CC0, quindi chiunque può usarlo per qualsiasi scopo. Scegli una foto in cui non ci sia nulla di privato.
+1. Dai un file RAW a [raw.pixls.us](https://raw.pixls.us/), la raccolta usata da tutti i programmi liberi per i RAW. Tutto quello che contiene è pubblico in CC0, quindi chiunque può usarlo per qualsiasi scopo. Scegli una foto in cui non ci sia nulla di privato. Se il sito non risponde, usa [RawDB](https://rawdb.dnglab.org/upload): controlla ogni foto prima di pubblicarla, e le vuole ben esposte, alla luce del giorno, senza persone né auto.
 2. Apri la foto in Bayerz e premi **Segnala su GitHub**, o apri a mano una [segnalazione](https://github.com/pankaspe/bayerz/issues/new) con il nome della fotocamera.

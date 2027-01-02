@@ -125,7 +125,7 @@ We need to know how it behaves on yours, and you don't have to be a programmer t
 
 | You have | What helps us |
 | --- | --- |
-| A camera that isn't listed, or whose colours look wrong | Give a RAW file to [raw.pixls.us](https://raw.pixls.us/), where it becomes public, then open an issue with its link |
+| A camera that isn't listed, or whose colours look wrong | Give a RAW file to [raw.pixls.us](https://raw.pixls.us/) or [RawDB](https://rawdb.dnglab.org/upload), where it becomes public, then open an issue with its link |
 | An NVIDIA card | Tell us if it works at all, because nobody has tried one yet |
 | Any other distribution, desktop or screen scaling | Install it, open a few photos and tell us what looks wrong |
 | Half an hour and some photos to develop | Tell us where you got stuck, or what you couldn't find |

@@ -38,7 +38,7 @@ body:
     attributes:
       label: Link to a sample
       description: >-
-        A sample helps most. Upload one to https://raw.pixls.us and write its link here. Everything there is public under CC0,
+        A sample helps most. Upload one to https://raw.pixls.us or https://rawdb.dnglab.org/upload and write its link here. Everything there is public under CC0,
         so choose a photo with nothing private in it.
   - type: input
     id: version

@@ -42,7 +42,7 @@ per quelle modalità. Per leggerlo per esteso ferma il puntatore sulla scheda, o
 ## Se la fotocamera non è ancora supportata
 
 Se un RAW è in un formato che Bayerz non legge ancora, o viene da una fotocamera di cui non conosce
-i colori, la scheda ti dice di che file si tratta e cosa manca, e ti offre due pulsanti:
+i colori, la scheda ti dice di che file si tratta e cosa manca, e ti offre tre pulsanti:
 
 - **Segnala su GitHub** apre nel browser una nuova segnalazione, già compilata con la fotocamera, il
   tipo di file, il motivo e la versione di Bayerz. Non contiene né la foto né il suo nome. Non viene
@@ -51,6 +51,9 @@ i colori, la scheda ti dice di che file si tratta e cosa manca, e ti offre due p
 - **Apri raw.pixls.us** apre il sito che raccoglie foto di esempio per tutti i programmi RAW liberi.
   Una foto di esempio è l'aiuto più utile che puoi darci. Sarà pubblica, con licenza CC0, quindi
   sceglila senza nulla di privato.
+- **Apri RawDB** apre una seconda raccolta dello stesso tipo, utile quando la prima non risponde.
+  Controlla ogni foto prima di pubblicarla, e le vuole ben esposte, alla luce del giorno, senza
+  persone né auto.
 
 Le fotocamere che abbiamo provato finora sono in [Fotocamere
 supportate](../file-formats/supported-cameras.md).

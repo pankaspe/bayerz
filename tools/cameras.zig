@@ -363,7 +363,8 @@ pub fn page(arena: Allocator, w: *Writer, list: []const Tested) !void {
         \\
         \\1. Give a RAW file to [raw.pixls.us](https://raw.pixls.us/), the collection that all the free RAW programs
         \\   use. Everything there is public under CC0, so anyone can use it for any purpose. Choose a photo with
-        \\   nothing private in it.
+        \\   nothing private in it. If that site doesn't answer, use [RawDB](https://rawdb.dnglab.org/upload): it checks
+        \\   every photo before publishing it, and wants them well exposed, in daylight, without people or cars.
         \\2. Open the photo in Bayerz and press **Report on GitHub**, or open an
         \\   [issue](https://github.com/pankaspe/bayerz/issues/new) by hand with the camera's name.
         \\

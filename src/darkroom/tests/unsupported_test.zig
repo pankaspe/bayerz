@@ -88,7 +88,7 @@ test "the tab names the camera and asks what is clicked" {
     defer f.deinit(gpa);
     for (0..5) |_| try s.frame(&f);
     try testing.expect(s.says("photos from the SONY ILCE-7M4"));
-    inline for (.{ .{ unsupported.reportId, .report }, .{ unsupported.samplesId, .samples }, .{ unsupported.openId, .open } }) |x| {
+    inline for (.{ .{ unsupported.reportId, .report }, .{ unsupported.samplesId, .samples }, .{ unsupported.rawdbId, .rawdb }, .{ unsupported.openId, .open } }) |x| {
         try s.click(&f, x[0](s.id));
         try testing.expectEqual(@as(unsupported.Asked, x[1]), s.asked);
     }
@@ -103,6 +103,23 @@ test "the tab names the camera and asks what is clicked" {
         defer g.deinit(gpa);
         for (0..3) |_| try s.frame(&g);
         try testing.expect(s.says(x[1]));
+    }
+}
+
+test "the buttons fit beside each other in both languages" {
+    for ([_]bz_ui.strings.Language{ .english, .italian }) |language| {
+        var s: Scene = undefined;
+        try s.init();
+        defer s.ui.deinit();
+        s.ui.options.language = language;
+        var f: Failure = try .init(gpa, "format not read yet", sony);
+        defer f.deinit(gpa);
+        for (0..5) |_| try s.frame(&f);
+        const first = s.ui.interaction(unsupported.reportId(s.id)).rect orelse return error.NotShown;
+        const last = s.ui.interaction(unsupported.openId(s.id)).rect orelse return error.NotShown;
+        // The words above are 560 wide at most, in a window of 900.
+        try testing.expect(first.x >= 170 and last.x + last.w <= 730);
+        try testing.expectEqual(first.y, last.y);
     }
 }
 

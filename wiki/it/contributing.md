@@ -9,7 +9,8 @@ com'è andata, anche se ha funzionato tutto. In [Segnalare un bug](troubleshooti
 trovi come farlo direttamente dal programma.
 
 Se la tua fotocamera non è tra quelle [supportate](file-formats/supported-cameras.md), o i suoi colori
-non ti convincono, regala un suo file RAW a [raw.pixls.us](https://raw.pixls.us/), dove diventa
+non ti convincono, regala un suo file RAW a [raw.pixls.us](https://raw.pixls.us/) o a
+[RawDB](https://rawdb.dnglab.org/upload), dove diventa
 pubblico, poi [apri una segnalazione](https://github.com/pankaspe/bayerz/issues/new/choose) con il link.
 
 ## Se usi macOS o Windows

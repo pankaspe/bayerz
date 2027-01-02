@@ -3371,9 +3371,14 @@ const App = struct {
         switch (try unsupported.view(ui, ui.id(@src()), name, why)) {
             .none => {},
             .open => app.wants_dialog = true,
-            .report, .samples => |asked| {
-                const url = if (asked == .samples) unsupported.samples else try why.missing.?.url(ui.arena(), why.words);
-                why.said = if (app.browse(url)) (if (asked == .samples) null else .opened) else if (app.toClipboard(url)) (if (asked == .samples) .page_not_opened else .not_opened) else .no_clipboard;
+            .report, .samples, .rawdb => |asked| {
+                const report = asked == .report;
+                const url = switch (asked) {
+                    .samples => unsupported.samples,
+                    .rawdb => unsupported.rawdb,
+                    else => try why.missing.?.url(ui.arena(), why.words),
+                };
+                why.said = if (app.browse(url)) (if (report) .opened else null) else if (app.toClipboard(url)) (if (report) .not_opened else .page_not_opened) else .no_clipboard;
                 ui.requestFrame();
             },
         }

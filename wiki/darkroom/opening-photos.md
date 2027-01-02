@@ -43,7 +43,7 @@ to read it in full, or look in the Info tab.
 ## A camera not supported yet
 
 If a RAW is in a format Bayerz doesn't read yet, or comes from a camera whose colours it doesn't
-know, its tab tells you what the file is and what is missing, and gives you two buttons:
+know, its tab tells you what the file is and what is missing, and gives you three buttons:
 
 - **Report on GitHub** opens a new issue in your browser, already filled in with the camera, the
   kind of file, the reason and Bayerz's version. It contains neither the photo nor its name. Nothing
@@ -52,6 +52,9 @@ know, its tab tells you what the file is and what is missing, and gives you two 
 - **Open raw.pixls.us** opens the site that collects sample photos for all the free RAW programs. A
   sample is the most useful thing you can give us. It will be public, under CC0, so choose a photo
   with nothing private in it.
+- **Open RawDB** opens a second collection of the same kind, useful when the first doesn't answer. It
+  checks every photo before publishing it, and wants them well exposed, in daylight, without people
+  or cars.
 
 You can see which cameras we have tried in [Supported
 cameras](../file-formats/supported-cameras.md).

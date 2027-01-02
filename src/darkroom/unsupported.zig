@@ -14,6 +14,8 @@ const w = bz_ui.widgets;
 
 /// Where sample photos of every camera are given, under CC0.
 pub const samples = "https://raw.pixls.us/";
+/// Another such place, for when the first does not answer: it looks at each photo before showing it.
+pub const rawdb = "https://rawdb.dnglab.org/upload";
 /// The widest its words go.
 const max_width = 560;
 /// The most of a camera's name, and of an extension, kept.
@@ -51,7 +53,7 @@ pub const Missing = struct {
             \\Reason: {s}
             \\Bayerz {s}
             \\
-            \\A sample photo helps most. Give one to {s} (public, CC0) and write its link here:
+            \\A sample photo helps most. Give one to {s} or {s} (public, CC0) and write its link here:
             \\
             \\
         , .{ camera, format, switch (m.kind) {
@@ -63,7 +65,7 @@ pub const Missing = struct {
             .colours => "no colour matrix for this camera",
             .linear => "linear raw of two or four colours",
             .pattern => "neither a Bayer nor an X-Trans sensor",
-        }, core.version, samples });
+        }, core.version, samples, rawdb });
         var out: Writer.Allocating = .init(arena);
         address(&out.writer, title, body) catch return error.OutOfMemory;
         return out.written();
@@ -121,7 +123,7 @@ fn cut(s: []const u8) []const u8 {
     return s[0..n];
 }
 
-pub const Asked = enum { none, open, report, samples };
+pub const Asked = enum { none, open, report, samples, rawdb };
 
 /// The tab of the photo `name`: what is missing, or only why it cannot be opened.
 pub fn view(ui: *Ui, id: Id, name: []const u8, f: *const Failure) Ui.Error!Asked {
@@ -156,6 +158,7 @@ pub fn view(ui: *Ui, id: Id, name: []const u8, f: *const Failure) Ui.Error!Asked
     try ui.open(.none, .{ .gap = 8, .align_y = .center });
     if (try w.button(ui, reportId(id), .{ .str = .missing_report }, .{ .kind = .primary })) asked = .report;
     if (try w.button(ui, samplesId(id), .{ .str = .missing_samples }, .{})) asked = .samples;
+    if (try w.button(ui, rawdbId(id), .{ .str = .missing_rawdb }, .{})) asked = .rawdb;
     if (try w.button(ui, openId(id), .{ .str = .open_button }, .{})) asked = .open;
     ui.close();
     try ui.leaf(.none, .{ .height = .px(4) });
@@ -173,6 +176,10 @@ pub fn reportId(id: Id) Id {
 }
 
 pub fn samplesId(id: Id) Id {
+    return Id.from(id, @src(), 0);
+}
+
+pub fn rawdbId(id: Id) Id {
     return Id.from(id, @src(), 0);
 }
 
