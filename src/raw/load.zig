@@ -267,7 +267,10 @@ fn fromSony(gpa: Allocator, pixels: Allocator, io: std.Io, m: Metadata, diag: ?*
             if (above and w < white and w > white / 2) image.white = @splat(w);
         };
         if (camera.baseline_exposure) |b| image.color.baseline_exposure = b;
-        image.color.baseline_exposure -= camera.pulledStops(m.exif.iso);
+        // The newer bodies say it in the file; the others go by their sensitivity.
+        if (camera.pulled != null) {
+            image.color.baseline_exposure -= camera.pulledStops(m.exif.iso);
+        } else if (sony.brightnessStops(r)) |stops| image.color.baseline_exposure += stops;
     }
     image.orientation = orientationOf(m.exif);
     if (s.balance) |b| balanced(&image.color, b);

@@ -177,6 +177,41 @@ test "load: sensitivities under the sensor's own open darker, each model by its 
     }
 }
 
+test "load: the newer bodies say themselves how much darker a photo opens" {
+    const gpa = testing.allocator;
+    const px = try wild(gpa, 64, 48, 0xFFF, 5);
+    defer gpa.free(px);
+    // Model, sensitivity, what the file says (null: nothing), stops.
+    const Case = struct { []const u8, u16, ?u16, f64 };
+    for ([_]Case{
+        .{ "ILCE-7RM4\x00", 50, 64, -1 },
+        .{ "ILCE-7RM5\x00", 100, 128, 0 },
+        // The file, not its sensitivity.
+        .{ "ILCE-7RM5\x00", 50, 128, 0 },
+        .{ "ILCE-7RM5\x00", 50, null, 0 },
+        .{ "ILCE-6400\x00", 80, 90, std.math.log2(90.0 / 128.0) },
+        // Out of reason: as if not written.
+        .{ "ILCE-7RM5\x00", 50, 0, 0 },
+        .{ "ILCE-7RM5\x00", 50, 65535, 0 },
+        // These go by their sensitivity whatever they write.
+        .{ "ILCE-7M3\x00", 50, 128, -1 },
+        .{ "ILCE-7M3\x00", 200, 64, 0 },
+    }) |c| {
+        const said = [_]u16{c[2] orelse 0};
+        const extra = [_]raw_testing.TiffBuilder.Field{.{ .tag = 0x7316, .value = .{ .shorts = &said } }};
+        const file = try raw_testing.arwFile(gpa, px, 64, .{
+            .model = c[0],
+            .exif = &.{.{ .tag = 0x8827, .value = .{ .shorts = &.{c[1]} } }},
+            .extra = if (c[2] != null) &extra else &.{},
+        });
+        defer gpa.free(file);
+        var image = try loader.load(gpa, testing.io, .init(file), null);
+        defer image.deinit(gpa);
+        const own = CameraDb.find("SONY", c[0][0 .. c[0].len - 1]).?.baseline_exposure orelse 0;
+        try testing.expectApproxEqAbs(own + c[3], image.color.baseline_exposure, 1e-9);
+    }
+}
+
 test "load: 12-bit layouts take the levels to their depth" {
     const gpa = testing.allocator;
     const packed_file = try full(gpa, .packed12, &.{}, &.{});

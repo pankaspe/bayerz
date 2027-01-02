@@ -29,7 +29,8 @@ pub const Camera = struct {
     white_pulled: ?f32 = null,
     /// Canon: added to the exposure of a file with a black of 512 from a model that also writes 2048.
     low_black_exposure: f64 = 0,
-    /// Sony: the sensitivities under the sensor's own, which the camera makes by exposing more.
+    /// Sony: the sensitivities under the sensor's own, which the camera makes by exposing more. Only
+    /// for the bodies whose files do not say it better (`sony.brightnessStops`).
     pulled: ?Pulled = null,
 
     /// Panasonic: what the sensor clips at, and the default exposure, under the sensor's own

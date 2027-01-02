@@ -44,10 +44,6 @@ JPEG XL (52546: the S901E sample), lossy JPEG (34892), deflate and floating poin
 files carry, is not applied: Bayerz takes the default exposure (+3 EV on the Samsung) alone. Beside the JPEG in each
 file Bayerz's picture is darker and flatter (mean 0.40 against 0.50, and 0.26 against 0.45).
 
-### Sony's low sensitivities on 13 recent bodies go by analogy (2026-12-27, 0.14.13, raw)
-Adobe reads something else than the EXIF ISO on the newer full-frame bodies, not found: changing the samples' ISO changes nothing. The database gives them
-the older ones' rule, one stop under ISO 100. To check with a file of theirs at ISO 50 to 80.
-
 ### Files of several frames: only the first developed (2026-12-27, raw)
 Pentax's Pixel Shift (four frames moved by a photosite; Adobe's converter merges them) and the two frames of Fujifilm's EXR bodies, X10, X-S1 and XF1 (half the
 photosites each; Adobe's DNGs keep both). Said since 0.14.13. Merging them would give more detail and less noise, or more highlights.
@@ -889,6 +885,11 @@ driver allows.
 - **If it shows again**: rerun it alone (`bench --only raw.bits_msb`) and look at what else ran.
 
 ## Solved
+
+### Sony's low sensitivities on 13 recent bodies went by analogy (2026-12-27, 0.14.13; solved 2027-01-02, 0.16.11, raw)
+Adobe's converter did not follow the EXIF ISO on them. It follows 0x7316 of the raw image's IFD (SHORT): log2(v / 128) stops, 64 on the A7R IV's four files at ISO 50, 128 on the other 119 samples that have it. Found by
+swapping blocks between an A7R IV at ISO 50 and an A7R IVA at ISO 160, then that field alone on every body. The A7 III and the compacts with an ISO rule write it, but Adobe goes by the ISO there. Left: files of the other
+bodies at ISO 50 to 80, and what the field holds between 50 and 100 (only 64 and 128 seen).
 
 ### A RAW and a JPEG of one name paired by name alone in a folder never scanned (seen 2026-12-30, 0.15.6; fixed 2026-12-31, 0.16.2, library)
 - **Seen**: by reading, in the review before 0.16.0. Outside the Library's places the two times were not known, and not known counted as the same: an unrelated `1.dng` and `1.jpg` were moved, trashed or

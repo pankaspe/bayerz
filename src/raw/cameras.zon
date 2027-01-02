@@ -1074,7 +1074,6 @@
         .model = "ILCE-1",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.15,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1091,7 +1090,6 @@
         .model = "ILCE-1M2",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.15,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1333,7 +1331,6 @@
         .model = "ILCE-7C",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.35,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1350,7 +1347,6 @@
         .model = "ILCE-7CM2",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.35,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1367,7 +1363,6 @@
         .model = "ILCE-7CR",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.35,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1418,7 +1413,6 @@
         .model = "ILCE-7M4",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.35,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1435,7 +1429,6 @@
         .model = "ILCE-7M5",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.35,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1486,7 +1479,6 @@
         .model = "ILCE-7RM3",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.15,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1503,7 +1495,6 @@
         .model = "ILCE-7RM3A",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.15,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1521,7 +1512,6 @@
         .source = "Adobe DNG Converter 19.0 (Windows)",
         // Adobe's at ISO 50 is a stop lower; the A7R IVA, the same camera, says 0.35 above.
         .baseline_exposure = 0.35,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1538,7 +1528,6 @@
         .model = "ILCE-7RM4A",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.35,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1555,7 +1544,6 @@
         .model = "ILCE-7RM5",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.35,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1622,7 +1610,6 @@
         .model = "ILCE-9",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.35,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,
@@ -1639,7 +1626,6 @@
         .model = "ILCE-9M2",
         .source = "Adobe DNG Converter 19.0 (Windows)",
         .baseline_exposure = 0.35,
-        .pulled = .{ .below = 100, .stops = 1 },
         .calibrations = .{
             .{
                 .illuminant = .standard_a,

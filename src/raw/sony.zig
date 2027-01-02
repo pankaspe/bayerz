@@ -47,6 +47,8 @@ pub const tag = struct {
     pub const private_key: u16 = 0x7221;
     pub const black: u16 = 0x7310;
     pub const wb_rggb: u16 = 0x7313;
+    /// How bright the photo is meant to open, 128 as its sensitivity says: 64, a stop less, at ISO 50.
+    pub const brightness: u16 = 0x7316;
     // The R1's.
     pub const black_grbg: u16 = 0x7300;
     pub const wb_grbg: u16 = 0x7303;
@@ -669,6 +671,14 @@ pub fn levels(r: Raw, p: Private) Levels {
         o.* = multipliers(v);
     };
     return out;
+}
+
+/// The stops the file itself asks to open the photo by, mostly 0: under 0 at the sensitivities
+/// the camera makes by exposing more. Null for the bodies that do not write it, or a value out of reason.
+pub fn brightnessStops(r: Raw) ?f64 {
+    const v = (r.ifd orelse return null).int(tag.brightness) orelse return null;
+    if (v < 32 or v > 512) return null;
+    return std.math.log2(@as(f64, @floatFromInt(v)) / 128);
 }
 
 fn four(ifd: Tiff.Ifd, t: u16) ?[4]u32 {

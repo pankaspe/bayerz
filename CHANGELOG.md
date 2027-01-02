@@ -6,6 +6,23 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.11] - 2027-01-02
+
+Sony: photos at the extended low sensitivities open as bright as they should, on every recent body.
+
+### Fixed
+- **Sony's extended low sensitivities** (ISO 50 to 80 on most bodies, ISO 40 to 64 on the A7S III). The camera exposes these photos more than the sensitivity says and expects them to be opened darker. The recent bodies
+  write by how much in the file, in a field nobody had documented as far as we know (0x7316 of the raw image's directory: 128 is nothing, 64 a stop less), and Bayerz now reads it there. Until now it went by the sensitivity:
+  a guess on thirteen full-frame bodies (A1, A1 II, A7C, A7C II, A7CR, A7 IV, A7 V, A7R III, A7R IIIA, A7R IVA, A7R V, A9 and A9 II), and nothing at all on the A7S III, A9 III, RX1R III, FX2, FX3, FX30, ZV-E1 and the
+  APS-C bodies from the A6400 and A6100 on, the RX10 IV, HX95 and HX99, whose photos would have opened too light. Found by changing copies of our samples a field at a time and looking at what Adobe's converter makes of them, and checked on four
+  files of the A7R IV taken at ISO 50. The A7 III, the other compacts and the older bodies still go by their sensitivity, as Adobe does.
+
+### Changed
+- The Library makes its thumbnails again, once, so that none is left with the old brightness.
+
+### Known gaps
+- Apart from the A7R IV, no recent body has been seen on a file of its own taken at a low sensitivity.
+
 ## [0.16.10] - 2027-01-02
 
 Panasonic: the compacts and the recent full-frame bodies open with their own colours.
