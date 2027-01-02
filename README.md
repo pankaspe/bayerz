@@ -136,6 +136,7 @@ until you decide to. You can also [open an issue](https://github.com/pankaspe/ba
 by hand. If all went well, we would like to hear that too.
 
 To help with the code, or to try Bayerz on macOS or Windows, start from [CONTRIBUTING.md](CONTRIBUTING.md).
+[ARCHITECTURE.md](ARCHITECTURE.md) is a ten-minute map of the code.
 
 ## License
 

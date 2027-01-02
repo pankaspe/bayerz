@@ -58,6 +58,11 @@ together, we'll agree on an area that is yours.
 
 Before starting on something large, ask in an issue who is already working on it.
 
+## Find your way around the code
+
+[ARCHITECTURE.md](ARCHITECTURE.md) explains in ten minutes how Bayerz is put together, where things are, and
+what to touch to add a camera, a format or a module.
+
 ## What we ask of the code
 
 - **No third-party code.** Bayerz uses Zig's standard library and what the operating system offers.
